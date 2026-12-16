@@ -1,15 +1,17 @@
 // Independent graph engine. No filesystem, network, or third-party dependencies.
 export function normalize(raw) {
   if (!raw || !Array.isArray(raw.nodes) || !Array.isArray(raw.links ?? raw.edges)) throw Error('Expected nodes and links (or edges) arrays');
-  if(raw.nodes.length > 20000 || (raw.links ?? raw.edges).length > 100000) throw Error('Limit: 20,000 nodes / 100,000 edges');
+  if(raw.nodes.length > 200000 || (raw.links ?? raw.edges).length > 1000000) throw Error('Limit: 200,000 nodes / 1,000,000 edges');
   const ids=new Set();
   const nodes=raw.nodes.map(n=>{
     if(n.id==null || typeof n.id==='object') throw Error('Each node needs a string or number id');
     const id=String(n.id); if(ids.has(id)) throw Error('Duplicate node: '+id); ids.add(id);
-    return {id,label:String(n.label??n.name??id).slice(0,300),file:String(n.source_file??n.file??''),line:String(n.source_location??n.line??''),community:String(n.community??n.community_id??'unassigned'),language:String(n.language??'unknown')};
+    return {id,label:String(n.label??n.name??id).slice(0,300),file:String(n.source_file??n.file??''),line:String(n.source_location??n.line??''),community:String(n.community??n.community_id??'unassigned'),language:String(n.language??'unknown'),
+      fileType:String(n.file_type??'code'),external:n.external===true,callable:Boolean(n._callable||n._callable_class)};
   });
   const endpoint=v=>String(typeof v==='object' && v ? v.id : v);
-  const links=(raw.links??raw.edges).map(e=>({source:endpoint(e.source),target:endpoint(e.target),relation:String(e.relation??e.type??'RELATED'),inferred:e.inferred===true || String(e.confidence??e.provenance??e.inference_type??e.type??'').toUpperCase()==='INFERRED'}));
+  const links=(raw.links??raw.edges).map(e=>({source:endpoint(e.source),target:endpoint(e.target),relation:String(e.relation??e.type??'RELATED'),inferred:e.inferred===true || String(e.confidence??e.provenance??e.inference_type??e.type??'').toUpperCase()==='INFERRED',
+    weight:Number.isFinite(e.weight)?e.weight:1,context:e.context==null?'':String(e.context).slice(0,300),file:String(e.source_file??''),line:String(e.source_location??''),typeOnly:e.type_only===true}));
   if(links.some(e=>!ids.has(e.source)||!ids.has(e.target))) throw Error('An edge refers to a missing node');
   return {nodes,links};
 }

@@ -1,0 +1,202 @@
+// Written for this plugin: connects the studio UI to our own worker through Orca's frame API.
+import type {
+  ExportPayload,
+  GraphifyHostEvent,
+  GraphifyRpcMap,
+  GraphifyRpcMethod,
+  GraphNavigatePayload,
+  HostBridge,
+  WorkspaceInfo
+} from './../protocol';
+
+interface Disposable {
+  dispose(): void;
+}
+interface OrcaFrame {
+  plugin: { request(name: string, input?: unknown, options?: { timeoutMs?: number }): Promise<unknown> };
+  on(event: string, handler: (payload: unknown) => void): Disposable;
+  files?: {
+    saveAs(options: {
+      suggestedName?: string;
+      mimeType?: string;
+      data: string | ArrayBuffer;
+    }): Promise<{ status: 'saved' | 'cancelled' }>;
+  };
+  document?: {
+    onDidChange(handler: (doc: { content: { kind: string; text?: string } }) => void): Disposable;
+  };
+}
+interface PollResult {
+  focused: string | null;
+  modified: number | null;
+  navigation: { token: string; payload: GraphNavigatePayload } | null;
+}
+type WithWorkspace = { workspaceId?: string };
+
+declare global {
+  interface Window {
+    orca?: OrcaFrame;
+  }
+}
+
+const POLL_MS = 2500;
+const CHUNK_CHARS = 120_000;
+
+function detectSurface(): 'panel' | 'editor' {
+  return document.getElementById('root')?.dataset.surface === 'editor' ? 'editor' : 'panel';
+}
+
+function toBytes(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+export function detectHostBridge(): HostBridge {
+  const orca = window.orca;
+  if (!orca) throw new Error('Open this page from Orca');
+  const surface = detectSurface();
+  const listeners = new Set<(event: GraphifyHostEvent) => void>();
+  const emit = (event: GraphifyHostEvent): void => listeners.forEach((listener) => listener(event));
+
+  // Editor: the open file is a graph of its own, sent to the worker under a private id.
+  const documentId = `document:${crypto.randomUUID()}`;
+  let documentText: string | null = null;
+  let upload: Promise<void> | null = null;
+  let firstDocument: Promise<void> | null = null;
+
+  const sendDocument = (): Promise<void> => {
+    const text = documentText ?? '';
+    const total = Math.max(1, Math.ceil(text.length / CHUNK_CHARS));
+    const previous = upload ?? Promise.resolve();
+    upload = previous
+      .catch(() => {})
+      .then(async () => {
+        for (let index = 0; index < total; index += 1) {
+          await orca.plugin.request('studio.document', {
+            id: documentId,
+            index,
+            total,
+            text: text.slice(index * CHUNK_CHARS, (index + 1) * CHUNK_CHARS)
+          });
+        }
+      });
+    return upload;
+  };
+
+  if (surface === 'editor' && orca.document) {
+    const source = orca.document;
+    firstDocument = new Promise((resolve) => {
+      source.onDidChange((doc) => {
+        const isFirst = documentText === null;
+        documentText = doc.content.text ?? '';
+        const sent = sendDocument();
+        if (isFirst) {
+          sent.catch(() => {}).then(resolve);
+        } else {
+          sent.then(() => emit({ type: 'graph.updated', workspaceId: documentId })).catch(() => {});
+        }
+      });
+    });
+  }
+
+  // Remembered from the UI's own requests, so polling follows the workspace on screen.
+  let shown: string | null = null;
+  let polled: { workspace: string; modified: number | null; token: string | null } | null = null;
+  let focused: string | null | undefined;
+
+  const call = async (method: string, input: unknown): Promise<unknown> => {
+    // JSON has no undefined, and Orca refuses it.
+    const clean = JSON.parse(JSON.stringify(input ?? {}));
+    const options = method === 'graph.sync' ? { timeoutMs: 120_000 } : undefined;
+    try {
+      return await orca.plugin.request(method, clean, options);
+    } catch (error) {
+      // The worker stops when idle and forgets the editor's document.
+      if (documentText === null || !String(error).includes('document_expired')) throw error;
+      await sendDocument();
+      return orca.plugin.request(method, clean, options);
+    }
+  };
+
+  const poll = async (): Promise<void> => {
+    if (document.hidden || !shown || surface === 'editor') return;
+    const workspace = shown;
+    const result = (await orca.plugin.request('studio.poll', { workspaceId: workspace })) as PollResult;
+    if (workspace !== shown) return;
+    const movedTo = focused !== undefined && result.focused !== focused ? result.focused : null;
+    focused = result.focused;
+    if (movedTo && movedTo !== shown) {
+      emit({ type: 'graph.updated', workspaceId: movedTo });
+      return;
+    }
+    const token = result.navigation?.token ?? null;
+    const before = polled;
+    polled = { workspace, modified: result.modified, token };
+    if (before?.workspace !== workspace) return;
+    if (result.modified !== before.modified) emit({ type: 'graph.updated', workspaceId: workspace });
+    if (result.navigation && token !== before.token) {
+      emit({ type: 'graph.navigate', payload: result.navigation.payload });
+    }
+  };
+
+  return {
+    hostKind: 'orca',
+    surface,
+    capabilities: {
+      lineJump: false,
+      cursorSync: false,
+      workspaceSwitch: true,
+      fileSave: Boolean(orca.files),
+      chatSend: true,
+      agentLaunch: true
+    },
+    async request<K extends GraphifyRpcMethod>(
+      method: K,
+      input: GraphifyRpcMap[K]['input']
+    ): Promise<GraphifyRpcMap[K]['output']> {
+      if (method === 'workspaces.list') {
+        const list = (await call(method, input)) as WorkspaceInfo[];
+        if (!firstDocument) return list as GraphifyRpcMap[K]['output'];
+        await firstDocument;
+        const own: WorkspaceInfo = { id: documentId, name: 'This file', path: '', hasGraph: true };
+        return [own, ...list] as GraphifyRpcMap[K]['output'];
+      }
+      const output = await call(method, input);
+      if (method === 'graph.summary') shown = (output as WithWorkspace).workspaceId ?? null;
+      return output as GraphifyRpcMap[K]['output'];
+    },
+    onEvent(handler) {
+      listeners.add(handler);
+      const theme = orca.on('theme', (payload) => {
+        const mode = (payload as { colorScheme?: string } | null)?.colorScheme;
+        if (mode === 'light' || mode === 'dark') handler({ type: 'theme.changed', mode });
+      });
+      const timer = window.setInterval(() => void poll().catch(() => {}), POLL_MS);
+      return () => {
+        listeners.delete(handler);
+        theme.dispose();
+        window.clearInterval(timer);
+      };
+    },
+    async saveExport(payload: ExportPayload): Promise<{ saved: boolean }> {
+      const data = payload.encoding === 'base64' ? toBytes(payload.content) : payload.content;
+      if (orca.files) {
+        const result = await orca.files.saveAs({
+          suggestedName: payload.filename,
+          mimeType: payload.mimeType,
+          data
+        });
+        return { saved: result.status === 'saved' };
+      }
+      const url = URL.createObjectURL(new Blob([data], { type: payload.mimeType }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = payload.filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return { saved: true };
+    }
+  };
+}

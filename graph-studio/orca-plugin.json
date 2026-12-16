@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "graph-studio",
   "name": "Local Graph Studio",
-  "version": "0.2.0",
-  "description": "Local-only code graph exploration. No network or external dependencies.",
+  "version": "0.3.0",
+  "description": "Local-only code graph exploration. No network access; graphs stay in your home folder.",
   "engines": {
     "orca": ">=1.4.276"
   },
@@ -16,7 +16,7 @@
         "id": "graph-studio",
         "title": "Local Graph Studio",
         "icon": "blocks",
-        "entry": "panel/index.html",
+        "entry": "studio/panel.html",
         "ui": "html"
       }
     ],
@@ -27,7 +27,7 @@
         "filenames": [
           "graph.json"
         ],
-        "entry": "panel/index.html",
+        "entry": "studio/editor.html",
         "frame": "isolated",
         "priority": "option"
       }

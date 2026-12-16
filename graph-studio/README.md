@@ -1,32 +1,40 @@
 # Local Graph Studio
 
-개인용 Orca 코드 그래프 뷰어. 외부 패키지·네트워크 호출 없이 별도 작성했습니다.
+혼자 로컬에서 쓰는 Orca 코드 그래프 플러그인입니다.
 
-## 실행
+## 무엇을 가져왔고 무엇을 직접 만들었나
+
+| 부분 | 출처 |
+| --- | --- |
+| 화면(`studio-ui/src`의 컴포넌트·CSS·타입 정의) | [graphify-studio](https://github.com/adamrussak/graphify-studio) `d5abecf`에서 복사 (MIT, `studio-ui/LICENSE`) |
+| Orca 연결부(`studio-ui/src/bridge/index.ts`) | 직접 작성 |
+| 그래프 엔진·배치·워커·MCP(`graph-studio/src`) | 직접 작성, 외부 패키지 없음 |
+
+화면은 원본과 같은 소스로 빌드합니다. 빌드 결과에 네트워크를 호출하는 코드는 없습니다. 원본을 자동으로 따라가지 않으므로 화면을 갱신하려면 변경 내용을 읽고 직접 복사합니다.
+
+## 빌드와 확인
 
 ```sh
-orca plugin validate /Users/casentino/orca/projects/orca-plugin/graph-studio --json
-orca plugin test /Users/casentino/orca/projects/orca-plugin/graph-studio --json
-orca plugin check /Users/casentino/orca/projects/orca-plugin/graph-studio --json
-orca plugin dev load /Users/casentino/orca/projects/orca-plugin/graph-studio --json
+cd studio-ui && npm ci --ignore-scripts && npm run build   # graph-studio/studio 생성
+cd .. && orca plugin test graph-studio --json
+orca plugin check graph-studio --json
+orca plugin dev load "$PWD/graph-studio" --json            # 승인이 필요하면 명령을 알려 줍니다
+orca plugin open local.graph-studio
 ```
 
-마지막 명령은 권한 승인을 요청합니다. 검토 후 Orca가 출력한 정확한 승인 명령을 사용하세요. 승인 후 `orca plugin open local.graph-studio --panel graph-studio --json`으로 엽니다.
+`graph-studio/studio`는 빌드 결과지만 Orca가 폴더에서 바로 읽으므로 커밋합니다.
 
-현재 프로젝트의 graphify-out/graph.json을 읽거나 JSON 파일을 가져옵니다. 예제 버튼으로 데이터를 확인할 수 있습니다.
+## 사용
 
-## 구현
+- **Scan** 전체 분석(`graphify extract --force`), **Sync** 바뀐 파일만 분석(`graphify extract`), **Reload** 저장된 그래프 다시 읽기. 둘 다 `--code-only`라 LLM을 쓰지 않고, API 키가 없는 환경으로 실행합니다. 버튼 설명에 보이는 명령은 원본 문구입니다.
+- 결과는 `~/.local/share/local-graph-studio/projects/<이름>-<경로 해시>/graphify-out/`에 저장하며 프로젝트 안에는 쓰지 않습니다. 여기에 없으면 프로젝트의 기존 `graphify-out/graph.json`을 읽기만 합니다.
+- 심볼이 5,000개를 넘으면 커뮤니티 단위로 그리고, 커뮤니티를 고르면 심볼을 보여 줍니다.
+- **Ask / Send**는 에이전트 터미널에만 보냅니다. 일반 셸에는 보내지 않고, 에이전트가 답변이나 승인을 기다리는 중이면 거부합니다. 전송한 내용은 그 에이전트의 모델 제공자로 갑니다.
+- `graph.json`을 열 때 Local Graph Studio 에디터를 고르면 그 파일을 바로 봅니다.
+- MCP(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`)로 조회하면 열린 패널이 몇 초 안에 그 위치로 이동합니다. MCP 실행 경로는 이 컴퓨터의 절대 경로입니다.
 
-커뮤니티 배치, 심볼·파일 검색, 언어·커뮤니티·추론 관계 필터, 1–3 hop 연결·역방향 영향 범위, 메타데이터, 핀, 방향을 무시한 최단 경로, 연결 수 기준 검토 후보, 컨텍스트 생성 및 SVG 저장.
+## 한계
 
-프로젝트 읽기는 700 KB, 직접 가져오기는 20 MB 한도입니다. 최대 20,000개 노드·100,000개 관계를 받아 화면에는 350개 노드·1,800개 관계까지만 그립니다. 검색·탐색은 전체 인덱스를 사용합니다. 변경 후 다시 읽어야 합니다.
-
-## 0.2.0
-
-현재 워크스페이스에서 로컬 graphify 실행 파일로 전체·증분 분석을 실행합니다. 에디터에서 graph.json을 열면 문서 변경을 반영합니다. 폴더·관계 필터와 소스 열기, PNG 저장, 질문 유형 선택, 새 Codex에서 컨텍스트 열기를 제공합니다. Codex 전송은 사용자가 확인할 때 실행되며 에이전트의 모델 제공자 설정을 따릅니다.
-
-워커는 workspace:read, workspace:write, agent:read, agent:launch, terminal:send 권한을 요청합니다. 에이전트를 선택해 초안을 입력하거나 전송할 수 있습니다. 수동으로 프로젝트를 읽은 패널은 그래프 파일의 변경과 MCP 탐색 요청을 확인합니다. 로컬 stdio MCP는 실행 디렉터리의 그래프를 읽습니다. MCP 실행 파일 경로는 이 컴퓨터의 설치 위치를 사용합니다.
-
-커뮤니티가 다른 추론 관계와 내부 관계 비율, import 순환, 연결 수 상위 심볼을 표시합니다. 연결과 영향 범위는 단계별로 배치합니다. 노드 5,000개 초과 시 커뮤니티 단위로 요약합니다. 렌더러는 SVG를 사용합니다. 워커의 직접 읽기는 700 KB로 제한되므로 큰 파일은 가져오기를 사용하세요. Orca의 소스 열기 API는 파일 위치만 받습니다.
-
-검증 범위는 Orca 정적 검사와 그래프 엔진 테스트입니다. 에이전트 전송과 현재 Orca 인스턴스 안의 패널 동작은 실행 승인이 필요합니다.
+- 이 컴퓨터의 워크스페이스만 지원합니다(SSH·원격 제외).
+- Orca의 파일 열기 API에 줄 번호가 없어, 파일을 연 뒤 이동할 줄을 알려 줍니다.
+- 그래프 파일은 200 MB까지 읽습니다.

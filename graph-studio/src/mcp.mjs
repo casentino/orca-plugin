@@ -1,7 +1,7 @@
 import {publish} from './navigation.mjs';
 import {createInterface} from 'node:readline';
 import {readFile,realpath} from 'node:fs/promises';
-import path from 'node:path';
+import {readableGraph} from './location.mjs';
 import {normalize,shortest,packet} from './graph.mjs';
 
 const fields={
@@ -11,15 +11,14 @@ const fields={
   graphify_get_context:['node']
 };
 async function dispatch(method,params){
-  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.2.0'}};
+  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.3.0'}};
   if(method==='ping')return {};
   if(method==='tools/list')return {tools:Object.entries(fields).map(([name,keys])=>({
     name,description:name.replaceAll('_',' '),inputSchema:{type:'object',properties:Object.fromEntries(keys.map(key=>[key,{type:'string'}])),required:keys}
   }))};
   if(method!=='tools/call'||!Object.hasOwn(fields,params.name))throw Error('Unknown method or tool');
   const root=await realpath(process.cwd());
-  const file=await realpath(path.join(root,'graphify-out','graph.json'));
-  if(!file.startsWith(root+path.sep))throw Error('Graph outside workspace');
+  const file=await readableGraph(root);
   const graph=normalize(JSON.parse(await readFile(file,'utf8')));
   const args=params.arguments;
   function resolve(key){
