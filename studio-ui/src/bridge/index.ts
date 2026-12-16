@@ -101,10 +101,23 @@ export function detectHostBridge(): HostBridge {
     });
   }
 
+  // A tab in the floating window is an editor frame whose file names its project.
+  const ownWindow = document.getElementById('root')?.dataset.window === 'own';
+  const project = new Promise<string | null>((resolve) => {
+    if (!ownWindow || !orca.document) return resolve(null);
+    orca.document.onDidChange((doc) => {
+      try {
+        resolve(JSON.parse(doc.content.text ?? '').path ?? null);
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+
   // Remembered from the UI's own requests, so polling follows the workspace on screen.
   let shown: string | null = null;
   let polled: { workspace: string; modified: number | null; token: string | null } | null = null;
-  let focused: string | null | undefined;
+  let focused: string | null = null;
 
   const call = async (method: string, input: unknown): Promise<unknown> => {
     // JSON has no undefined, and Orca refuses it.
@@ -125,8 +138,9 @@ export function detectHostBridge(): HostBridge {
     const workspace = shown;
     const result = (await orca.plugin.request('studio.poll', { workspaceId: workspace })) as PollResult;
     if (workspace !== shown) return;
-    const movedTo = focused !== undefined && result.focused !== focused ? result.focused : null;
-    focused = result.focused;
+    // The sidebar follows the focused project; each tab keeps its own.
+    const movedTo = !ownWindow && focused && result.focused !== focused ? result.focused : null;
+    focused = result.focused ?? focused;
     if (movedTo && movedTo !== shown) {
       emit({ type: 'graph.updated', workspaceId: movedTo });
       return;
@@ -158,6 +172,11 @@ export function detectHostBridge(): HostBridge {
     ): Promise<GraphifyRpcMap[K]['output']> {
       if (method === 'workspaces.list') {
         const list = (await call(method, input)) as WorkspaceInfo[];
+        if (ownWindow) {
+          // The UI starts on the first one.
+          const root = await project;
+          list.sort((a, b) => Number(b.path === root) - Number(a.path === root));
+        }
         if (!firstDocument) return list as GraphifyRpcMap[K]['output'];
         await firstDocument;
         const own: WorkspaceInfo = { id: documentId, name: 'This file', path: '', hasGraph: true };
@@ -180,6 +199,10 @@ export function detectHostBridge(): HostBridge {
         window.clearInterval(timer);
       };
     },
+    openWindow:
+      surface === 'panel' && !ownWindow
+        ? async (workspaceId) => void (await call('studio.openWindow', { workspaceId }))
+        : undefined,
     async saveExport(payload: ExportPayload): Promise<{ saved: boolean }> {
       const data = payload.encoding === 'base64' ? toBytes(payload.content) : payload.content;
       if (orca.files) {

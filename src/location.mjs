@@ -3,10 +3,15 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 import {realpath} from 'node:fs/promises';
 
+const home = path.join(homedir(), '.local', 'share', 'local-graph-studio');
+/** Copies of the scripts Orca and agents run, at a path that stays the same across updates. */
+export const APP_FOLDER = path.join(home, 'app');
+/** One small file per project, each opened as a tab. Orca lists this folder as a workspace. */
+export const TAB_FOLDER = path.join(home, 'Graph Studio');
+
 export function graphLocation(root) {
   const key = createHash('sha256').update(root).digest('hex').slice(0,16);
-  const directory = path.join(homedir(), '.local', 'share', 'local-graph-studio',
-    'projects', path.basename(root) + '-' + key);
+  const directory = path.join(home, 'projects', path.basename(root) + '-' + key);
   return {directory, file:path.join(directory, 'graphify-out', 'graph.json')};
 }
 

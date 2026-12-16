@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "graph-studio",
   "name": "Local Graph Studio",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "description": "Local-only code graph exploration. No network access; graphs stay in your home folder.",
   "engines": {
     "orca": ">=1.4.276"
@@ -30,15 +30,32 @@
         "entry": "studio/editor.html",
         "frame": "isolated",
         "priority": "option"
+      },
+      {
+        "id": "graph-tab",
+        "title": "Graph Studio",
+        "extensions": [
+          ".graphstudio"
+        ],
+        "entry": "studio/tab.html",
+        "frame": "isolated",
+        "priority": "default"
       }
     ],
     "mcpServers": [
       {
         "name": "local-graph-studio",
-        "command": "node",
+        "command": "/bin/sh",
         "args": [
-          "/Users/casentino/orca/projects/orca-plugin/graph-studio/src/mcp.mjs"
+          "-c",
+          "ELECTRON_RUN_AS_NODE=1 exec /Applications/Orca.app/Contents/MacOS/Orca \"$HOME/.local/share/local-graph-studio/app/mcp.mjs\""
         ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "graph-studio.open-window",
+        "title": "Graph Studio: 새 창으로 열기"
       }
     ]
   },

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Opens a project's graph. Orca's right-click "Open in" menu runs this with the project's folder.
+ELECTRON_RUN_AS_NODE=1 exec /Applications/Orca.app/Contents/MacOS/Orca "$(dirname "$0")/window.mjs" "$1"

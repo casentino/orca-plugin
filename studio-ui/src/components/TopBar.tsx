@@ -8,6 +8,7 @@ import type {
 import {
   Activity,
   Download,
+  ExternalLink,
   GitBranch,
   Network,
   Play,
@@ -29,6 +30,7 @@ interface TopBarProps {
   onChangeLens: (lens: ActiveLens) => void;
   onRefresh: () => void;
   onSync: (mode: 'update' | 'extract') => void;
+  onOpenWindow?: () => void;
   onExport?: () => void;
   exportLabel: string;
   canExport: boolean;
@@ -53,6 +55,7 @@ export function TopBar({
   onChangeLens,
   onRefresh,
   onSync,
+  onOpenWindow,
   onExport,
   exportLabel,
   canExport,
@@ -303,6 +306,19 @@ export function TopBar({
           <RefreshCw size={13} aria-hidden="true" />
           {!isCompact && <span>{isRefreshing ? 'Loading...' : 'Reload'}</span>}
         </button>
+
+        {onOpenWindow && (
+          <button
+            type="button"
+            className="gs-btn"
+            onClick={onOpenWindow}
+            title="새 창으로 열기"
+            aria-label="새 창으로 열기"
+          >
+            <ExternalLink size={13} aria-hidden="true" />
+            {!isCompact && <span>새 창</span>}
+          </button>
+        )}
 
         {onExport && (
           <button

@@ -454,6 +454,14 @@ export function App({ bridge: providedBridge }: AppProps) {
         onChangeLens={setActiveLens}
         onRefresh={() => void handleRefresh()}
         onSync={(mode) => void handleSync(mode)}
+        onOpenWindow={
+          bridge.openWindow &&
+          (() => {
+            bridge.openWindow?.(activeWorkspaceId).catch((err) =>
+              showToast(err instanceof Error ? err.message : 'Could not open the window')
+            );
+          })
+        }
         onExport={activeLens === 'radar' ? undefined : handleTriggerExport}
         exportLabel={exportLabel}
         canExport={canExport}

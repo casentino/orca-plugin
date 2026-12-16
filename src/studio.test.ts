@@ -2,6 +2,12 @@ import {assert,test} from 'orca/testing'
 import {createEngine} from './engine.mjs'
 import {layout} from './layout.mjs'
 import activate from './worker.mjs'
+import {TAB_FOLDER} from './location.mjs'
+import {installApp} from './install.mjs'
+import {tabFile} from './window.mjs'
+import {mkdtemp,readdir,rm,stat} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {basename,join} from 'node:path'
 
 const node=(id:string,community:number,source_file:string,extra={})=>({id,label:id+'()',community,source_file,source_location:'L7',file_type:'code',...extra})
 const raw=()=>({built_at_commit:'abc',nodes:[node('a',0,'src/a.ts'),node('b',0,'src/b.ts'),node('c',1,'lib/c.py'),node('t',1,'tests/t.test.ts'),node('lonely',2,'lib/z.py')],links:[
@@ -49,11 +55,11 @@ test('layout is repeatable and finite, even for links between coincident nodes',
   assert.ok([...run().x,...run().y].every(Number.isFinite))
 })
 
-function host(state:string){
+function host(state:string,focused='w'){
   const handlers:any={},sent:any[]=[]
-  activate({log(){},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string,params:any){
-    if(method==='workspace.readContext')return {workspaceId:'w'}
-    if(method==='workspace.list')return {workspaces:[{id:'w',name:'w',path:'/',branch:null,hostId:'local'},{id:'far',name:'far',path:'/',branch:null,hostId:'ssh:box'}]}
+  activate({log(){},commands:{register(){}},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string,params:any){
+    if(method==='workspace.readContext')return {workspaceId:focused}
+    if(method==='workspace.list')return {workspaces:[{id:'w',name:'w',path:'/',branch:null,hostId:'local'},{id:'tab',name:'Graph Studio',path:TAB_FOLDER,branch:null,hostId:'local'},{id:'far',name:'far',path:'/',branch:null,hostId:'ssh:box'}]}
     if(method==='agents.list')return {agents:[{terminalId:'t1',agent:'claude',title:'x',state},{terminalId:'sh',agent:null,title:'zsh',state:'done'}]}
     sent.push([method,params]);return {accepted:true}
   }}} as any)
@@ -80,4 +86,27 @@ test('an editor document arrives in pieces and is asked for again once forgotten
   await handlers['studio.document']({id,index:1,total:2,text:text.slice(50)})
   assert.equal((await handlers['graph.summary']({workspaceId:id})).stats.nodes,5)
   await assert.rejects(async()=>handlers['graph.search']({workspaceId:'document:unknown-00',query:'a'}),/document_expired/)
+})
+test('the studio tab is never offered or followed as a project',async()=>{
+  assert.deepEqual((await host('done').handlers['workspaces.list']({})).map((w:any)=>w.id),['w'])
+  assert.equal((await host('done').handlers['studio.poll']({workspaceId:'w'})).focused,'w')
+  assert.equal((await host('done','tab').handlers['studio.poll']({workspaceId:'w'})).focused,null)
+})
+test('each project gets its own tab file, reused when opened again',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'graph-studio-'))
+  try{
+    const first=await tabFile('/a','app (feat/x)',folder)
+    assert.equal(basename(first),'app (feat-x).graphstudio')
+    assert.equal(await tabFile('/a','app (feat/x)',folder),first)
+    assert.equal(basename(await tabFile('/b','app (feat/x)',folder)),'app (feat-x) 2.graphstudio')
+  }finally{await rm(folder,{recursive:true})}
+})
+test('the helper scripts are copied whole, with the launcher runnable',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'graph-studio-'))
+  try{
+    await installApp(folder)
+    const names=await readdir(folder)
+    for(const name of ['mcp.mjs','window.mjs','location.mjs','open-graph'])assert.equal(names.includes(name),true)
+    assert.equal((await stat(join(folder,'open-graph'))).mode&0o111,0o111)
+  }finally{await rm(folder,{recursive:true})}
 })

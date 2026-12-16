@@ -1,2 +1,2 @@
 # Built bundle; scanning it would bury our own symbols.
-graph-studio/studio/
+studio/

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --outDir ../graph-studio/studio --emptyOutDir && cp LICENSE ../graph-studio/studio/LICENSE"
+    "build": "vite build --outDir ../studio --emptyOutDir && cp LICENSE ../studio/LICENSE"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.4",

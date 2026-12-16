@@ -520,4 +520,6 @@ export interface HostBridge {
   onEvent(handler: (event: GraphifyHostEvent) => void): () => void;
   saveExport(payload: ExportPayload): Promise<{ saved: boolean }>;
   getInitialDocument?(): Promise<string | null>;
+  /** Only the sidebar panel has this: it opens the studio in a window of its own. */
+  openWindow?(workspaceId: string): Promise<void>;
 }

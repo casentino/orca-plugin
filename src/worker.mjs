@@ -1,11 +1,13 @@
 import {execFile} from 'node:child_process';
-import {mkdir,open,readFile,realpath,stat} from 'node:fs/promises';
+import {mkdir,open,readFile,readdir,realpath,stat} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {createEngine} from './engine.mjs';
-import {graphLocation,readableGraph} from './location.mjs';
+import {TAB_FOLDER,graphLocation,readableGraph} from './location.mjs';
+import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
+import {openWindow} from './window.mjs';
 
 const run = promisify(execFile);
 const MAX_GRAPH_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
@@ -37,16 +39,38 @@ async function readGraphText(file) {
 }
 
 export default function activate(orca) {
+  installApp().catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
   const engines = new Map(), documents = new Map(), scans = new Map();
 
-  async function focusedId() { return (await orca.host.call('workspace.readContext', {}))?.workspaceId ?? null; }
-  async function localWorkspaces() {
+  const isTabFolder = w => path.resolve(w.path) === TAB_FOLDER;
+  async function listed() {
     const {workspaces} = await orca.host.call('workspace.list', {});
     return workspaces.filter(w => !w.hostId || w.hostId === 'local');
   }
+  async function localWorkspaces() { return (await listed()).filter(w => !isTabFolder(w)); }
+  // The tab's own folder has no code, so focusing it means no project is focused.
+  async function focusedId() {
+    const id = (await orca.host.call('workspace.readContext', {}))?.workspaceId ?? null;
+    return id && (await listed()).some(w => w.id === id && isTabFolder(w)) ? null : id;
+  }
+  // While only the tabs' folder is focused, show the project whose tab was opened last.
+  async function openedFrom() {
+    let newest = {at:0, root:null};
+    for (const name of await readdir(TAB_FOLDER).catch(() => [])) {
+      if (!name.endsWith('.graphstudio')) continue;
+      try {
+        const file = path.join(TAB_FOLDER, name), at = (await stat(file)).mtimeMs;
+        if (at > newest.at) newest = {at, root:JSON.parse(await readFile(file, 'utf8')).path};
+      } catch { /* not one of ours */ }
+    }
+    for (const w of newest.root ? await localWorkspaces() : []) {
+      if (await realpath(w.path).catch(() => null) === newest.root) return w.id;
+    }
+    return null;
+  }
   // Every id from a panel is looked up in Orca's own list; a path never comes from the panel.
   async function resolve(id) {
-    const wanted = id && !documents.has(id) ? id : await focusedId();
+    const wanted = id && !documents.has(id) ? id : await focusedId() ?? await openedFrom();
     if (!wanted) throw fail('Open a local workspace first');
     const workspace = (await localWorkspaces()).find(w => w.id === wanted);
     if (!workspace) throw fail('Only workspaces on this computer are supported');
@@ -114,7 +138,7 @@ export default function activate(orca) {
   const handle = (name, handler) => orca.panels.handle(name, async input => JSON.parse(JSON.stringify(await handler(input ?? {}) ?? null)));
 
   handle('workspaces.list', async () => {
-    const focused = await focusedId(), list = await localWorkspaces();
+    const focused = await focusedId() ?? await openedFrom(), list = await localWorkspaces();
     const rows = await Promise.all(list.map(async w => {
       let hasGraph = false;
       try { hasGraph = Boolean(await graphFile(await realpath(w.path))); } catch { /* a folder that is gone has no graph */ }
@@ -200,6 +224,15 @@ export default function activate(orca) {
     if (!target.startsWith(workspace.root + path.sep)) throw fail('That file is outside the workspace');
     await orca.host.call('editor.open', {workspaceId:workspace.id, path:target});
     return {opened:true, note:`Opened ${sourceFile}${line ? ` — go to line ${line}` : ''}`};
+  });
+
+  handle('studio.openWindow', async ({workspaceId}) => {
+    await openWindow((await resolve(workspaceId)).root);
+    return {opened:true};
+  });
+  orca.commands.register('graph-studio.open-window', async () => {
+    await openWindow((await resolve(null)).root);
+    return 'Opened Graph Studio in a new window';
   });
 
   // What the open panel checks for: another focused workspace, a rebuilt graph, or an MCP request.
