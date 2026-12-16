@@ -18,6 +18,8 @@ import {
   X
 } from 'lucide-react';
 
+import { MergeMenu } from './MergeMenu';
+
 export type ActiveLens = 'map' | 'dag' | 'radar';
 
 interface TopBarProps {
@@ -31,6 +33,8 @@ interface TopBarProps {
   onRefresh: () => void;
   onSync: (mode: 'update' | 'extract') => void;
   onOpenWindow?: () => void;
+  onMerge: (workspaceIds: string[]) => Promise<void>;
+  onToast: (message: string) => void;
   onExport?: () => void;
   exportLabel: string;
   canExport: boolean;
@@ -56,6 +60,8 @@ export function TopBar({
   onRefresh,
   onSync,
   onOpenWindow,
+  onMerge,
+  onToast,
   onExport,
   exportLabel,
   canExport,
@@ -306,6 +312,14 @@ export function TopBar({
           <RefreshCw size={13} aria-hidden="true" />
           {!isCompact && <span>{isRefreshing ? 'Loading...' : 'Reload'}</span>}
         </button>
+
+        <MergeMenu
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspaceId}
+          isCompact={isCompact}
+          onMerge={onMerge}
+          onToast={onToast}
+        />
 
         {onOpenWindow && (
           <button

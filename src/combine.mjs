@@ -1,0 +1,72 @@
+// Joins graphs: the backend links into one project's graph, and several projects into one.
+const segments = path => path.split('/').filter(Boolean);
+const isVariable = part => part.includes('{');
+const sameSegments = (a, b) => a.length === b.length && a.every((part, i) => isVariable(part) || isVariable(b[i]) || part === b[i])
+  && a.some((part, i) => !isVariable(part) && part === b[i]);
+
+// Which endpoint an HTTP call reaches, or which task a name means. Read from text, so always inferred.
+function connect(calls, endpoints, tasks) {
+  const byMethod = new Map();
+  for (const endpoint of endpoints) {
+    const [method, path] = endpoint.label.split(' '), item = {id:endpoint.id, parts:segments(path ?? '')};
+    if (byMethod.has(method)) byMethod.get(method).push(item); else byMethod.set(method, [item]);
+  }
+  const links = new Map();
+  for (const call of calls) {
+    let targets;
+    if (call.kind === 'task') targets = tasks.filter(t => t.name === call.name || t.name.endsWith('.' + call.name) || call.name.endsWith('.' + t.name));
+    else {
+      const parts = segments(call.path), known = [...(byMethod.get(call.method) ?? []), ...(byMethod.get('ANY') ?? [])];
+      targets = known.filter(e => sameSegments(parts, e.parts));
+      // `{BASE_URL}/orders/`: the base can hold the start of the address.
+      if (!targets.length && call.partial) targets = known.filter(e => e.parts.length > parts.length && sameSegments(parts, e.parts.slice(-parts.length)));
+    }
+    // Several services answering to one address: no way to tell which, so claim nothing.
+    if (targets.length !== 1 || targets[0].id === call.source) continue;
+    const relation = call.kind === 'task' ? 'enqueues' : 'calls_api', key = `${call.source}\n${targets[0].id}\n${relation}`;
+    if (!links.has(key)) links.set(key, {source:call.source, target:targets[0].id, relation, confidence:'INFERRED', source_file:call.source_file, source_location:call.source_location, weight:1});
+  }
+  return [...links.values()];
+}
+
+/** `backend` is what backend.py wrote; it may be older than the graph, so links to missing nodes are dropped. */
+export function withBackend(raw, backend, joined = true) {
+  if (!backend) return raw;
+  const ids = new Set(raw.nodes.map(n => String(n.id)));
+  const reached = new Set((backend.links ?? []).filter(l => ids.has(l.target)).map(l => l.source));
+  const added = (backend.nodes ?? []).filter(n => !ids.has(n.id) && reached.has(n.id));
+  for (const n of added) ids.add(n.id);
+  const calls = (backend.calls ?? []).filter(c => ids.has(c.source));
+  const tasks = Object.entries(backend.tasks ?? {}).filter(([, id]) => ids.has(id)).map(([name, id]) => ({name, id}));
+  const links = [...(backend.links ?? []), ...(joined ? connect(calls, added, tasks) : [])].filter(l => ids.has(l.source) && ids.has(l.target));
+  return {...raw, nodes:[...raw.nodes, ...added], links:[...(raw.links ?? raw.edges), ...links]};
+}
+
+/** Parts are `{name, root, raw, labels, backend}`. Files become `<project>/<path>`; `roots` maps the project back. */
+export function mergeGraphs(parts) {
+  const nodes = [], links = [], calls = [], endpoints = [], tasks = [], labels = {}, roots = new Map();
+  let communities = 0;
+  for (const part of parts) {
+    let name = part.name;
+    for (let n = 2; roots.has(name); n++) name = `${part.name}-${n}`;
+    roots.set(name, part.root);
+    const graph = withBackend(part.raw, part.backend, false), numbers = new Map();
+    const id = value => `${name}::${typeof value === 'object' && value ? value.id : value}`, file = value => value ? `${name}/${value}` : '';
+    for (const n of graph.nodes) {
+      const own = String(n.community ?? n.community_id ?? 'unassigned');
+      if (!numbers.has(own)) {
+        numbers.set(own, communities++);
+        const label = part.labels?.[own];
+        if (typeof label === 'string' && label && !/^community \S+$/i.test(label)) labels[numbers.get(own)] = `${name}: ${label}`;
+      }
+      const node = {...n, id:id(n.id), source_file:file(n.source_file ?? n.file), community:numbers.get(own)};
+      nodes.push(node);
+      if (n._origin === 'backend') endpoints.push(node);
+    }
+    const ids = new Set(graph.nodes.map(n => String(n.id)));
+    for (const l of graph.links ?? graph.edges) links.push({...l, source:id(l.source), target:id(l.target), source_file:file(l.source_file)});
+    for (const c of part.backend?.calls ?? []) if (ids.has(c.source)) calls.push({...c, source:id(c.source), source_file:file(c.source_file)});
+    for (const [task, target] of Object.entries(part.backend?.tasks ?? {})) if (ids.has(target)) tasks.push({name:task, id:id(target)});
+  }
+  return {raw:{nodes, links:[...links, ...connect(calls, endpoints, tasks)]}, labels, roots};
+}

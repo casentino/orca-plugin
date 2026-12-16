@@ -37,6 +37,13 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 
 - **Scan** 전체 분석(`graphify extract --force`), **Sync** 바뀐 파일만 분석(`graphify extract`), **Reload** 저장된 그래프 다시 읽기. 둘 다 `--code-only`라 LLM을 쓰지 않고, API 키가 없는 환경으로 실행합니다. 버튼 설명에 보이는 명령은 원본 문구입니다.
 - 결과는 `~/.local/share/local-graph-studio/projects/<이름>-<경로 해시>/graphify-out/`에 저장하며 프로젝트 안에는 쓰지 않습니다. 여기에 없으면 프로젝트의 기존 `graphify-out/graph.json`을 읽기만 합니다.
+- **백엔드 연결(Django·FastAPI)**: Sync와 Scan 뒤에 `src/backend.py`가 Python 파일을 한 번 더 읽어 graphify가 빠뜨리는 연결을 더합니다. 코드는 파싱만 하고 실행하지 않습니다. 결과는 `graph.json` 옆의 `backend.json`에 따로 저장합니다.
+  - `routes_to` API 주소 → 처리 함수. `POST /api/orders/`처럼 주소로 검색할 수 있습니다.
+  - `depends_on` FastAPI `Depends`, `enqueues` Celery·`BackgroundTasks`·`on_commit`, `schedules` Celery beat
+  - `triggers` 모델 → signal 핸들러, `sends_signal` 직접 만든 signal, `related_to` 모델 간 관계, `queries` 함수 → 모델
+  - `calls_api` HTTP 호출 → API 주소. 주소 문자열로 짝지은 추정이라 INFERRED로 표시하고, 후보가 둘 이상이면 잇지 않습니다.
+- **합쳐 보기**: 위쪽의 **합치기**에서 프로젝트를 2~12개 고르면 한 그래프로 보여주고, 서비스 사이의 API 호출과 Celery 태스크를 잇습니다. 최근 5개 조합은 프로젝트 목록에 남습니다. 이 버튼은 원본 화면에 없던 것입니다.
+- **자동 Sync**: 한 번이라도 Scan이나 Sync를 한 Git 프로젝트는, 화면에 떠 있는 동안 코드 파일이나 커밋이 바뀌면 편집이 멈춘 뒤 스스로 Sync합니다. Git이 아닌 폴더는 직접 Sync합니다.
 - 심볼이 5,000개를 넘으면 커뮤니티 단위로 그리고, 커뮤니티를 고르면 심볼을 보여 줍니다.
 - **별도 창으로 보기**: 패널 위쪽의 새 창 버튼(↗)이나 명령 팔레트의 **Graph Studio: 새 창으로 열기**를 누릅니다. 다른 프로젝트를 더 열면 같은 창에 탭으로 추가되고, 각 탭은 자기 프로젝트를 계속 보여줍니다. Orca 워크스페이스 목록에 `Graph Studio` 폴더가 하나 추가됩니다. 이 버튼은 원본 화면에 없던 것입니다.
 - **워크트리 우클릭으로 열기**: Orca에는 플러그인이 우클릭 메뉴를 추가하는 API가 없어, **다음에서 열기** 메뉴에 앱으로 한 번 등록해 씁니다. 워크트리를 우클릭하고 **다음에서 열기 → 앱 맞춤설정...** 에서 앱을 추가한 뒤, 메뉴 라벨에 `Graph Studio`, 터미널 명령에 `/Users/<사용자>/.local/share/local-graph-studio/app/open-graph`를 넣습니다. 이 스크립트와 MCP 서버는 플러그인이 켜질 때 그 폴더로 복사되므로 업데이트해도 경로가 같습니다. 설치 직후에는 패널을 한 번 열어야 생깁니다.
@@ -50,3 +57,5 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 - 이 컴퓨터의 워크스페이스만 지원합니다(SSH·원격 제외).
 - Orca의 파일 열기 API에 줄 번호가 없어, 파일을 연 뒤 이동할 줄을 알려 줍니다.
 - 그래프 파일은 200 MB까지 읽습니다.
+- 백엔드 연결은 코드에 적힌 것만 찾습니다. 실행 중에 만들어지는 주소나 설정값으로 정해지는 태스크 이름은 빠지거나 `{이름}`으로 보입니다.
+- MCP는 합친 그래프가 아니라 에이전트가 있는 프로젝트의 그래프만 조회합니다.

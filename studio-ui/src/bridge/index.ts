@@ -41,6 +41,7 @@ declare global {
 
 const POLL_MS = 2500;
 const CHUNK_CHARS = 120_000;
+const DOCUMENT_WAIT_MS = 8000;
 
 function detectSurface(): 'panel' | 'editor' {
   return document.getElementById('root')?.dataset.surface === 'editor' ? 'editor' : 'panel';
@@ -103,16 +104,39 @@ export function detectHostBridge(): HostBridge {
 
   // A tab in the floating window is an editor frame whose file names its project.
   const ownWindow = document.getElementById('root')?.dataset.window === 'own';
-  const project = new Promise<string | null>((resolve) => {
-    if (!ownWindow || !orca.document) return resolve(null);
+  const project = new Promise<string>((resolve) => {
+    if (!ownWindow || !orca.document) return;
     orca.document.onDidChange((doc) => {
       try {
-        resolve(JSON.parse(doc.content.text ?? '').path ?? null);
+        const root = JSON.parse(doc.content.text ?? '').path;
+        if (root) resolve(root);
       } catch {
-        resolve(null);
+        // Not loaded yet: the next change brings the text.
       }
     });
   });
+  // A tab must never show another project in place of its own, so it fails instead.
+  const ownFirst = async (list: WorkspaceInfo[]): Promise<WorkspaceInfo[]> => {
+    const late = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), DOCUMENT_WAIT_MS));
+    const root = await Promise.race([project, late]);
+    // Only the latest merges are listed, but a tab keeps its own; the worker still checks every project in it.
+    const own =
+      list.find((item) => item.path === root) ??
+      (root?.startsWith('merged:')
+        ? {
+            id: root,
+            name: root
+              .slice('merged:'.length)
+              .split(',')
+              .map((part) => decodeURIComponent(part).split('/').pop())
+              .join(' + '),
+            path: root,
+            hasGraph: true
+          }
+        : undefined);
+    if (!own) throw new Error("This tab's project is not open in Orca. Close the tab and open it again.");
+    return [own, ...list.filter((item) => item !== own)];
+  };
 
   // Remembered from the UI's own requests, so polling follows the workspace on screen.
   let shown: string | null = null;
@@ -172,15 +196,16 @@ export function detectHostBridge(): HostBridge {
     ): Promise<GraphifyRpcMap[K]['output']> {
       if (method === 'workspaces.list') {
         const list = (await call(method, input)) as WorkspaceInfo[];
-        if (ownWindow) {
-          // The UI starts on the first one.
-          const root = await project;
-          list.sort((a, b) => Number(b.path === root) - Number(a.path === root));
-        }
+        if (ownWindow) return (await ownFirst(list)) as GraphifyRpcMap[K]['output'];
         if (!firstDocument) return list as GraphifyRpcMap[K]['output'];
         await firstDocument;
         const own: WorkspaceInfo = { id: documentId, name: 'This file', path: '', hasGraph: true };
         return [own, ...list] as GraphifyRpcMap[K]['output'];
+      }
+      // Without an id the worker picks the focused project, which is wrong for a tab.
+      if (ownWindow && method === 'graph.summary' && !(input as WithWorkspace).workspaceId) {
+        const [own] = await ownFirst((await call('workspaces.list', {})) as WorkspaceInfo[]);
+        input = { ...input, workspaceId: own.id };
       }
       const output = await call(method, input);
       if (method === 'graph.summary') shown = (output as WithWorkspace).workspaceId ?? null;

@@ -425,6 +425,10 @@ export interface GraphifyRpcMap {
     input: Record<string, never>;
     output: WorkspaceInfo[];
   };
+  'workspaces.merge': {
+    input: { workspaceIds: string[] };
+    output: { id: string };
+  };
   'graph.summary': {
     input: {
       workspaceId?: string;

@@ -1,0 +1,23 @@
+/* Written for this plugin. theme.css stays as it was copied. */
+.gs-merge-popover {
+  max-inline-size: min(320px, calc(100vw - 24px));
+}
+.gs-merge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-block-size: 260px;
+  overflow-y: auto;
+}
+.gs-merge-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gs-merge-item[data-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

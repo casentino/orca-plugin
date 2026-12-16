@@ -1,7 +1,8 @@
 import {publish} from './navigation.mjs';
 import {createInterface} from 'node:readline';
 import {readFile,realpath} from 'node:fs/promises';
-import {readableGraph} from './location.mjs';
+import {graphLocation,readableGraph} from './location.mjs';
+import {withBackend} from './combine.mjs';
 import {normalize,shortest,packet} from './graph.mjs';
 
 const fields={
@@ -11,7 +12,7 @@ const fields={
   graphify_get_context:['node']
 };
 async function dispatch(method,params){
-  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.6.0'}};
+  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.7.0'}};
   if(method==='ping')return {};
   if(method==='tools/list')return {tools:Object.entries(fields).map(([name,keys])=>({
     name,description:name.replaceAll('_',' '),inputSchema:{type:'object',properties:Object.fromEntries(keys.map(key=>[key,{type:'string'}])),required:keys}
@@ -19,7 +20,9 @@ async function dispatch(method,params){
   if(method!=='tools/call'||!Object.hasOwn(fields,params.name))throw Error('Unknown method or tool');
   const root=await realpath(process.cwd());
   const file=await readableGraph(root);
-  const graph=normalize(JSON.parse(await readFile(file,'utf8')));
+  const own=graphLocation(root);
+  const backend=file===await realpath(own.file).catch(()=>null)?await readFile(own.backend,'utf8').then(JSON.parse).catch(()=>null):null;
+  const graph=normalize(withBackend(JSON.parse(await readFile(file,'utf8')),backend));
   const args=params.arguments;
   function resolve(key){
     const matches=graph.nodes.filter(n=>n.id===args[key]);

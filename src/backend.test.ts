@@ -1,0 +1,133 @@
+import {assert,test} from 'orca/testing'
+import {execFileSync} from 'node:child_process'
+import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {basename,dirname,join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+// The worker keeps its files under the home folder, so give it one of its own before loading it.
+const home=await realpath(await mkdtemp(join(tmpdir(),'graph-home-')))
+process.env.HOME=home
+process.on('exit',()=>{try{execFileSync('/bin/rm',['-rf',home])}catch{}})
+const {mergeGraphs,withBackend}:any=await import('./combine.mjs')
+const {createSyncer,fingerprint}:any=await import('./autosync.mjs')
+const {graphLocation}:any=await import('./location.mjs')
+const {default:activate}:any=await import('./worker.mjs')
+
+const script=join(dirname(fileURLToPath(import.meta.url)),'backend.py')
+const put=async(root:string,files:Record<string,string>)=>{for(const [name,text] of Object.entries(files)){await mkdir(dirname(join(root,name)),{recursive:true});await writeFile(join(root,name),text)}}
+
+// Stands in for graphify: one node per file, class and function, on its `def` line.
+function graphOf(files:Record<string,string>){
+  const nodes:any[]=[]
+  for(const [file,text] of Object.entries(files)){
+    nodes.push({id:file,label:basename(file),source_file:file,source_location:'L1',community:0,file_type:'code'})
+    text.split('\n').forEach((line,i)=>{const m=/^\s*(?:async def|def|class) (\w+)/.exec(line);if(m)nodes.push({id:`${file}:${m[1]}`,label:m[1],source_file:file,source_location:`L${i+1}`,community:0,file_type:'code'})})
+  }
+  return {nodes,links:[]}
+}
+async function analyse(files:Record<string,string>){
+  const root=await mkdtemp(join(home,'p-'))
+  await put(root,{...files,'graph.json':JSON.stringify(graphOf(files))})
+  execFileSync('python3',['-I',script,root,join(root,'graph.json'),join(root,'out.json')])
+  const out=JSON.parse(await readFile(join(root,'out.json'),'utf8'))
+  return {...out,has:(s:string,r:string,t:string)=>out.links.some((l:any)=>l.source===s&&l.relation===r&&l.target===t),labels:out.nodes.map((n:any)=>n.label).sort()}
+}
+
+test('FastAPI addresses include every prefix, and dependencies are linked',async()=>{
+  const r=await analyse({
+    'app/main.py':'from fastapi import FastAPI\nfrom app.orders import router as orders\napp = FastAPI()\napp.include_router(orders, prefix="/api")\n',
+    'app/deps.py':'from typing import Annotated\nfrom fastapi import Depends\ndef get_db():\n    pass\nDb = Annotated[object, Depends(get_db)]\n',
+    'app/orders.py':'from fastapi import APIRouter\nfrom app.deps import Db\nrouter = APIRouter(prefix="/orders")\n@router.post("/{order_id}/pay")\nasync def pay(order_id: int, db: Db):\n    pass\n'})
+  assert.deepEqual(r.labels,['POST /api/orders/{order_id}/pay'])
+  assert.ok(r.has('endpoint:POST /api/orders/{order_id}/pay','routes_to','app/orders.py:pay'))
+  assert.ok(r.has('app/orders.py:pay','depends_on','app/deps.py:get_db'))
+})
+test('Django addresses follow include, routers and view classes',async()=>{
+  const r=await analyse({
+    'site/urls.py':'from django.urls import include, path\nurlpatterns = [path("api/", include("shop.urls"))]\n',
+    'shop/urls.py':'from django.urls import include, path\nfrom rest_framework.routers import DefaultRouter\nfrom .views import Cart, ItemSet\nrouter = DefaultRouter()\nrouter.register("items", ItemSet)\nurlpatterns = [path("cart/<int:pk>/", Cart.as_view()), path("", include(router.urls))]\n',
+    'shop/views.py':'class Cart(APIView):\n    def get(self, request, pk):\n        pass\nclass ItemSet(ReadOnlyModelViewSet):\n    @action(detail=True, methods=["post"])\n    def restock(self, request, pk):\n        pass\n'})
+  assert.deepEqual(r.labels,['GET /api/cart/{pk}/','GET /api/items/','GET /api/items/{pk}/','POST /api/items/{pk}/restock/'])
+  assert.ok(r.has('endpoint:GET /api/cart/{pk}/','routes_to','shop/views.py:get'))
+})
+test('tasks, signals and model relations are linked',async()=>{
+  const r=await analyse({
+    'shop/models.py':'from django.db import models\nclass User(models.Model):\n    pass\nclass Order(models.Model):\n    user = models.ForeignKey("shop.User", on_delete=models.CASCADE)\n',
+    'shop/tasks.py':'from celery import shared_task\nfrom .models import Order\n@shared_task\ndef receipt(pk):\n    Order.objects.get(pk=pk)\n',
+    'shop/signals.py':'from django.db.models.signals import post_save\nfrom django.dispatch import receiver\nfrom .models import Order\nfrom .tasks import receipt\n@receiver(post_save, sender=Order)\ndef saved(instance, **kwargs):\n    receipt.delay(instance.pk)\n'})
+  assert.ok(r.has('shop/models.py:Order','related_to','shop/models.py:User'))
+  assert.ok(r.has('shop/tasks.py:receipt','queries','shop/models.py:Order'))
+  assert.ok(r.has('shop/models.py:Order','triggers','shop/signals.py:saved'))
+  assert.ok(r.has('shop/signals.py:saved','enqueues','shop/tasks.py:receipt'))
+})
+test('a file that cannot be parsed does not stop the rest',async()=>{
+  const r=await analyse({'bad.py':'def broken(:\n','ok.py':'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/ok")\ndef ok():\n    pass\n'})
+  assert.deepEqual(r.labels,['GET /ok'])
+})
+
+const n=(id:string,file:string)=>({id,label:id,source_file:file,community:0})
+const endpoint=(path:string,target:string)=>({nodes:[{id:'endpoint:GET '+path,label:'GET '+path,source_file:'u.py',community:0,_origin:'backend'}],links:[{source:'endpoint:GET '+path,target,relation:'routes_to'}]})
+test('links from an older analysis to removed code are dropped',()=>{
+  const g=withBackend({nodes:[n('a','a.py')],links:[]},{...endpoint('/x','gone'),calls:[],tasks:{}})
+  assert.deepEqual(g.nodes.map((x:any)=>x.id),['a']);assert.deepEqual(g.links,[])
+})
+test('merged projects keep equal ids apart and link a call to the one service that answers it',()=>{
+  const call={source:'f',kind:'http',method:'GET',path:'/orders/{id}',partial:true,source_file:'a.py',source_location:'L3'}
+  const web={name:'web',root:'/w',raw:{nodes:[n('f','a.py')],links:[]},backend:{nodes:[],links:[],calls:[call]}}
+  const api={name:'api',root:'/a',raw:{nodes:[n('f','a.py')],links:[]},backend:endpoint('/api/orders/{pk}','f')}
+  const one=mergeGraphs([web,api]),calls=(g:any)=>g.raw.links.filter((l:any)=>l.relation==='calls_api')
+  assert.deepEqual(one.raw.nodes.map((x:any)=>x.source_file),['web/a.py','api/a.py','api/u.py'])
+  assert.deepEqual(calls(one).map((l:any)=>[l.source,l.target,l.confidence]),[['web::f','api::endpoint:GET /api/orders/{pk}','INFERRED']])
+  const two=mergeGraphs([web,api,{...api,root:'/b'}])
+  assert.deepEqual([...two.roots],[['web','/w'],['api','/a'],['api-2','/b']])
+  assert.deepEqual(calls(two),[],'two services answer, so neither is claimed')
+})
+
+async function repo(){
+  const root=await realpath(await mkdtemp(join(home,'r-'))),git=(...args:string[])=>execFileSync('git',['-C',root,'-c','user.name=t','-c','user.email=t@t','-c','commit.gpgsign=false',...args],{stdio:'pipe'})
+  await put(root,{'a.py':'x = 1\n','notes.txt':'a\n'});git('init','-q');git('add','.');git('commit','-qm','a')
+  return {root,git}
+}
+test('the fingerprint follows code, staged or not, and ignores other files',async()=>{
+  const {root,git}=await repo(),first=await fingerprint(root)
+  await put(root,{'notes.txt':'b\n'});assert.equal(await fingerprint(root),first)
+  await put(root,{'a.py':'x = 22\n'});const edited=await fingerprint(root);assert.notEqual(edited,first)
+  git('add','.');assert.equal(await fingerprint(root),edited)
+  await put(root,{'b.py':''});assert.notEqual(await fingerprint(root),edited)
+  assert.equal(await fingerprint(home),null)
+})
+test('automatic sync waits for edits to settle, runs once, and does not repeat a failure',async()=>{
+  const root=join(home,'watched'),{file,directory}=graphLocation(root);let seen='1',time=0,ok=true,scans=0
+  const s=createSyncer({scan:async()=>{scans++;return {ok,error:'no'}},look:async()=>seen,now:()=>time}),check=async()=>{time+=10_000;await s.check(root)}
+  await check();await check();assert.equal(scans,0,'never scanned by the person')
+  await mkdir(dirname(file),{recursive:true});await writeFile(file,'{}')
+  await check();assert.equal(scans,0);await check();assert.equal(scans,1)
+  await check();await check();assert.equal(scans,1)
+  seen='2';await check();seen='3';await check();assert.equal(scans,1,'still changing')
+  ok=false;await check();assert.equal(scans,2)
+  await check();await check();assert.equal(scans,2,'same failure')
+  await rm(directory,{recursive:true})
+})
+test('the worker merges projects, and opens a merged file in its own project',async()=>{
+  const roots:string[]=[]
+  for(const name of ['web','api']){
+    const root=join(home,name),{file}=graphLocation(root);roots.push(root)
+    await put(root,{'a.py':''});await mkdir(dirname(file),{recursive:true});await writeFile(file,JSON.stringify({nodes:[n('f','a.py')],links:[]}))
+  }
+  const handlers:any={},opened:any[]=[]
+  activate({log(){},commands:{register(){}},panels:{handle:(k:string,f:any)=>{handlers[k]=f}},host:{async call(method:string,params:any){
+    if(method==='workspace.readContext')return {workspaceId:'web'}
+    if(method==='workspace.list')return {workspaces:roots.map(path=>({id:basename(path),name:basename(path),path,branch:null,hostId:'local'}))}
+    if(method==='editor.open'){opened.push(params);return {}}
+  }}})
+  const {id}=await handlers['workspaces.merge']({workspaceIds:['web','api']})
+  assert.equal((await handlers['workspaces.list']({})).find((w:any)=>w.id===id).hasGraph,true)
+  const summary=await handlers['graph.summary']({workspaceId:id})
+  assert.equal(summary.stats.nodes,2);assert.equal(summary.workspaceId,id)
+  await handlers['editor.open']({workspaceId:id,sourceFile:'api/a.py'})
+  assert.deepEqual(opened,[{workspaceId:'api',path:join(home,'api','a.py')}])
+  await assert.rejects(handlers['editor.open']({workspaceId:id,sourceFile:'api/../../web/a.py'}))
+  await assert.rejects(handlers['graph.summary']({workspaceId:'merged:'+encodeURIComponent('/etc')}))
+  assert.ok((await handlers['studio.poll']({workspaceId:id})).modified>0)
+})

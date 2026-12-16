@@ -242,6 +242,10 @@ export function SigmaMapLens({
     );
   };
 
+  // An automatic sync redraws the map; keep the person where they were looking.
+  const cameraRef = useRef<{ view: string; state: ReturnType<ReturnType<Sigma['getCamera']>['getState']> } | null>(null);
+  const view = JSON.stringify([workspaceId, selectedCommunities, language, folder, viewPreference]);
+
   // Load paginated macro graph into Graphology + Sigma
   useEffect(() => {
     let cancelled = false;
@@ -438,6 +442,7 @@ export function SigmaMapLens({
         });
 
         sigmaRef.current = renderer;
+        if (cameraRef.current?.view === view) renderer.getCamera().setState(cameraRef.current.state);
       } catch (err) {
         setWebglError(
           err instanceof Error
@@ -452,6 +457,7 @@ export function SigmaMapLens({
     return () => {
       cancelled = true;
       if (sigmaRef.current) {
+        cameraRef.current = { view, state: sigmaRef.current.getCamera().getState() };
         sigmaRef.current.kill();
         sigmaRef.current = null;
       }

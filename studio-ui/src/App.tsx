@@ -462,6 +462,12 @@ export function App({ bridge: providedBridge }: AppProps) {
             );
           })
         }
+        onMerge={async (workspaceIds) => {
+          const { id } = await bridge.request('workspaces.merge', { workspaceIds });
+          setWorkspaces(await bridge.request('workspaces.list', {}));
+          handleSelectWorkspace(id);
+        }}
+        onToast={showToast}
         onExport={activeLens === 'radar' ? undefined : handleTriggerExport}
         exportLabel={exportLabel}
         canExport={canExport}

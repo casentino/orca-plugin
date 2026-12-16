@@ -29,7 +29,7 @@ async function cli(...args) {
 
 // Named after the project, because Orca shows the file name on the tab.
 export async function tabFile(root, name, folder = TAB_FOLDER) {
-  const base = name.replace(/[^\p{L}\p{N} ._()-]+/gu, '-').slice(0, 120);
+  const base = name.replace(/[^\p{L}\p{N} ._()+-]+/gu, '-').slice(0, 120);
   await mkdir(folder, {recursive:true, mode:0o700});
   for (let n = 1; ; n += 1) {
     const file = path.join(folder, `${base}${n > 1 ? ` ${n}` : ''}.graphstudio`);
@@ -58,17 +58,20 @@ async function tabId(file) {
 
 // Orca has no plugin API for windows, so its own CLI moves the project's tab into one.
 // Later projects join the window that is already open.
-async function show(folder) {
-  const root = await realpath(folder);
+async function show(folder, name) {
+  // A merged view has a name and no folder of its own.
+  const root = name ? folder : await realpath(folder);
   const {worktrees} = await cli('worktree', 'list'), {repos} = await cli('repo', 'list');
-  let found;
-  for (const w of worktrees) {
-    if (w.hostId === 'local' && await realpath(w.path).catch(() => null) === root) { found = w; break; }
+  let found = null;
+  if (!name) {
+    for (const w of worktrees) {
+      if (w.hostId === 'local' && await realpath(w.path).catch(() => null) === root) { found = w; break; }
+    }
+    if (!found) throw Object.assign(Error('That folder is not a workspace on this computer'), {code:'action_failed'});
+    const project = repos.find(r => r.id === found.repoId)?.displayName || path.basename(root), branch = found.branch?.replace(/^refs\/heads\//, '');
+    name = branch ? `${project} (${branch})` : project;
   }
-  if (!found) throw Object.assign(Error('That folder is not a workspace on this computer'), {code:'action_failed'});
-  const project = repos.find(r => r.id === found.repoId)?.displayName || path.basename(root);
-  const branch = found.branch?.replace(/^refs\/heads\//, '');
-  const file = await tabFile(root, branch ? `${project} (${branch})` : project);
+  const file = await tabFile(root, name);
 
   if (!worktrees.some(w => w.hostId === 'local' && w.path === TAB_FOLDER)) await cli('repo', 'add', '--path', TAB_FOLDER, '--kind', 'folder');
   const openFile = ['file', 'open', file, '--worktree', `path:${TAB_FOLDER}`];
@@ -93,8 +96,8 @@ async function show(folder) {
 }
 // Two requests at once would each make a window.
 let last = Promise.resolve();
-export function openWindow(folder) {
-  last = last.catch(() => {}).then(() => show(folder));
+export function openWindow(folder, name) {
+  last = last.catch(() => {}).then(() => show(folder, name));
   return last;
 }
 

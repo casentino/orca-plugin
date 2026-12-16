@@ -9,10 +9,13 @@ export const APP_FOLDER = path.join(home, 'app');
 /** One small file per project, each opened as a tab. Orca lists this folder as a workspace. */
 export const TAB_FOLDER = path.join(home, 'Graph Studio');
 
+/** Sets of projects shown as one graph, newest first. */
+export const MERGED_FILE = path.join(home, 'merged.json');
+
 export function graphLocation(root) {
   const key = createHash('sha256').update(root).digest('hex').slice(0,16);
   const directory = path.join(home, 'projects', path.basename(root) + '-' + key);
-  return {directory, file:path.join(directory, 'graphify-out', 'graph.json')};
+  return {directory, file:path.join(directory, 'graphify-out', 'graph.json'), backend:path.join(directory, 'graphify-out', 'backend.json'), synced:path.join(directory, 'synced.json')};
 }
 
 export async function readableGraph(root) {

@@ -1,10 +1,13 @@
 import {execFile} from 'node:child_process';
-import {mkdir,open,readFile,readdir,realpath,stat} from 'node:fs/promises';
+import {mkdir,open,readFile,readdir,realpath,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {createSyncer} from './autosync.mjs';
+import {mergeGraphs,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
-import {TAB_FOLDER,graphLocation,readableGraph} from './location.mjs';
+import {MERGED_FILE,TAB_FOLDER,graphLocation,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
 import {openWindow} from './window.mjs';
@@ -14,6 +17,8 @@ const MAX_GRAPH_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 // Panels give up on a request at two minutes; answer before that and let the scan go on.
 const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
+const MERGED = 'merged:', MAX_MERGED = 12, KEPT_MERGES = 5;
+const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url));
 const PATHS = [path.join(homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin'];
 
 function fail(message, code = 'action_failed') { return Object.assign(Error(message), {code}); }
@@ -28,6 +33,16 @@ function scanEnvironment() {
   const env = {HOME, USER, LANG, LC_ALL, TMPDIR, PATH:[...PATHS, PATH].filter(Boolean).join(path.delimiter), PYTHONUTF8:'1'};
   return Object.fromEntries(Object.entries(env).filter(([, value]) => value));
 }
+// graphify brings its own Python; the one macOS has may be too old to parse the project.
+async function graphifyPython() {
+  for (const folder of PATHS) {
+    try {
+      const found = /^#!(\/\S*python\S*)/.exec(await readFile(path.join(folder, 'graphify'), 'utf8'))?.[1];
+      if (found) return found;
+    } catch { /* try the next place */ }
+  }
+  return 'python3';
+}
 async function readGraphText(file) {
   const handle = await open(file, 'r');
   try {
@@ -40,7 +55,7 @@ async function readGraphText(file) {
 
 export default function activate(orca) {
   installApp().catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
-  const engines = new Map(), documents = new Map(), scans = new Map();
+  const engines = new Map(), documents = new Map();
 
   const isTabFolder = w => path.resolve(w.path) === TAB_FOLDER;
   async function listed() {
@@ -63,6 +78,7 @@ export default function activate(orca) {
         if (at > newest.at) newest = {at, root:JSON.parse(await readFile(file, 'utf8')).path};
       } catch { /* not one of ours */ }
     }
+    if (newest.root?.startsWith(MERGED)) return newest.root;
     for (const w of newest.root ? await localWorkspaces() : []) {
       if (await realpath(w.path).catch(() => null) === newest.root) return w.id;
     }
@@ -76,31 +92,71 @@ export default function activate(orca) {
     if (!workspace) throw fail('Only workspaces on this computer are supported');
     return {id:workspace.id, name:title(workspace), root:await realpath(workspace.path)};
   }
+  // A merged id lists its projects' folders, each looked up like any other.
+  async function members(id) {
+    if (!id?.startsWith(MERGED)) return [await resolve(id)];
+    const wanted = id.slice(MERGED.length).split(',').map(decodeURIComponent), found = [];
+    for (const w of await localWorkspaces()) {
+      const root = await realpath(w.path).catch(() => null);
+      if (wanted.includes(root)) found.push({id:w.id, name:title(w), root});
+    }
+    if (found.length !== wanted.length) throw fail('One of the merged projects is not open in Orca any more. Merge again.');
+    return wanted.map(root => found.find(w => w.root === root));
+  }
+  const mergedId = roots => MERGED + roots.map(encodeURIComponent).join(',');
+  async function merges() {
+    try { return JSON.parse(await readFile(MERGED_FILE, 'utf8')).filter(Array.isArray); } catch { return []; }
+  }
   function title(w) {
     const name = w.project || w.name;
     return w.branch ? `${name} (${w.branch.replace(/^refs\/heads\//, '')})` : name;
   }
   async function graphFile(root) {
-    try { const file = await readableGraph(root); return {file, modified:(await stat(file)).mtimeMs}; }
+    try {
+      const file = await readableGraph(root), own = graphLocation(root);
+      const backend = file === await realpath(own.file).catch(() => null) ? own.backend : null;
+      const added = backend ? (await stat(backend).catch(() => null))?.mtimeMs ?? 0 : 0;
+      return {file, backend, modified:Math.max((await stat(file)).mtimeMs, added)};
+    }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+  async function readParts(found) {
+    let labels = {}, backend = null, raw;
+    try { labels = JSON.parse(await readFile(path.join(path.dirname(found.file), '.graphify_labels.json'), 'utf8')) ?? {}; } catch { /* names are optional */ }
+    if (found.backend) try { backend = JSON.parse(await readFile(found.backend, 'utf8')); } catch { /* made by the next sync */ }
+    try { raw = JSON.parse(await readGraphText(found.file)); }
+    catch (error) { throw error instanceof SyntaxError ? fail('graph.json is not valid JSON. Run Scan to rebuild it.') : error; }
+    return {raw, labels, backend};
   }
   async function engineFor(root) {
     const found = await graphFile(root);
     if (!found) return null;
     const cached = engines.get(root);
     if (cached?.file === found.file && cached.modified === found.modified) return remember(engines, root, cached, 3);
-    let labels = {};
-    try { labels = JSON.parse(await readFile(path.join(path.dirname(found.file), '.graphify_labels.json'), 'utf8')) ?? {}; } catch { /* names are optional */ }
-    let raw;
-    try { raw = JSON.parse(await readGraphText(found.file)); }
-    catch (error) { throw error instanceof SyntaxError ? fail('graph.json is not valid JSON. Run Scan to rebuild it.') : error; }
-    return remember(engines, root, {...found, engine:createEngine(raw, {labels})}, 3);
+    const {raw, labels, backend} = await readParts(found);
+    return remember(engines, root, {...found, engine:createEngine(withBackend(raw, backend), {labels})}, 3);
+  }
+  async function mergedEngine(id) {
+    const list = [];
+    for (const w of await members(id)) { const found = await graphFile(w.root); if (found) list.push({...w, found}); }
+    if (!list.length) return null;
+    const modified = list.map(w => `${w.root}:${w.found.modified}`).join('\n'), cached = engines.get(id);
+    if (cached?.modified === modified) return remember(engines, id, cached, 3);
+    const parts = [];
+    for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
+    const {raw, labels, roots} = mergeGraphs(parts);
+    return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels})}, 3);
   }
   async function engineOf(id) {
     if (id?.startsWith('document:')) {
       const document = documents.get(id);
       if (!document?.engine) throw fail('document_expired', 'unavailable');
       return {engine:document.engine, name:'graph.json'};
+    }
+    if (id?.startsWith(MERGED)) {
+      const merged = await mergedEngine(id);
+      if (!merged) throw fail('None of these projects has a graph yet. Run Scan first.');
+      return {engine:merged.engine, name:(await members(id)).map(w => w.name).join(' + ')};
     }
     const workspace = await resolve(id), loaded = await engineFor(workspace.root);
     if (!loaded) throw fail('No graph for this workspace yet. Run Scan first.');
@@ -127,7 +183,13 @@ export default function activate(orca) {
       const {engine} = await engineOf(input.workspaceId);
       return describe(input.workspaceId, 'graph.json', null, engine, null, input);
     }
-    const workspace = await resolve(input.workspaceId);
+    const wanted = input.workspaceId ?? (await focusedId() ? undefined : await openedFrom());
+    if (wanted?.startsWith(MERGED)) {
+      const name = (await members(wanted)).map(w => w.name).join(' + ');
+      try { return describe(wanted, name, null, (await mergedEngine(wanted))?.engine, null, input); }
+      catch (error) { return {...describe(wanted, name, null, null, null), error:error.message}; }
+    }
+    const workspace = await resolve(wanted);
     try {
       const loaded = await engineFor(workspace.root);
       return describe(workspace.id, workspace.name, loaded?.file ?? null, loaded?.engine, await head(workspace.root), input);
@@ -144,11 +206,24 @@ export default function activate(orca) {
       try { hasGraph = Boolean(await graphFile(await realpath(w.path))); } catch { /* a folder that is gone has no graph */ }
       return {id:w.id, name:title(w), path:w.path, branch:w.branch ?? null, hasGraph};
     }));
+    const byRoot = new Map(await Promise.all(list.map(async (w, i) => [await realpath(w.path).catch(() => w.path), rows[i]])));
+    for (const roots of await merges()) {
+      if (roots.every(root => byRoot.has(root))) rows.push({id:mergedId(roots), name:roots.map(root => byRoot.get(root).name).join(' + '), path:mergedId(roots), branch:null, hasGraph:roots.some(root => byRoot.get(root).hasGraph)});
+    }
     return rows.sort((a, b) => Number(b.id === focused) - Number(a.id === focused) || Number(b.hasGraph) - Number(a.hasGraph) || a.name.localeCompare(b.name));
+  });
+  handle('workspaces.merge', async ({workspaceIds}) => {
+    if (!Array.isArray(workspaceIds) || workspaceIds.length < 2 || workspaceIds.length > MAX_MERGED) throw fail(`Pick 2 to ${MAX_MERGED} projects`, 'invalid_params');
+    const roots = [];
+    for (const id of workspaceIds) roots.push((await resolve(String(id))).root);
+    const unique = [...new Set(roots)].sort(), id = mergedId(unique);
+    await writeFile(MERGED_FILE, JSON.stringify([unique, ...(await merges()).filter(other => mergedId(other) !== id)].slice(0, KEPT_MERGES)) + '\n', {mode:0o600});
+    return {id};
   });
   handle('graph.summary', summarize);
   handle('graph.reload', async input => {
-    if (!input.workspaceId?.startsWith('document:')) engines.delete((await resolve(input.workspaceId)).root);
+    if (input.workspaceId?.startsWith(MERGED)) engines.delete(input.workspaceId);
+    else if (!input.workspaceId?.startsWith('document:')) engines.delete((await resolve(input.workspaceId)).root);
     return summarize(input);
   });
   handle('graph.macroPage', async input => (await engineOf(input.workspaceId)).engine.macroPage(input));
@@ -174,26 +249,34 @@ export default function activate(orca) {
     return {ready:true};
   });
 
-  handle('graph.sync', async ({workspaceId, mode}) => {
-    const workspace = await resolve(workspaceId), full = mode === 'extract', {directory} = graphLocation(workspace.root);
-    if (scans.has(workspace.root)) throw fail('A scan of this workspace is already running');
+  // Sync re-reads changed files only; Scan starts over. Both write outside the project.
+  async function scan(root, full) {
+    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:scanEnvironment(), timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
     await mkdir(directory, {recursive:true, mode:0o700});
-    const started = Date.now();
-    // Sync re-reads changed files only; Scan starts over. Both write outside the project.
-    const scan = run('graphify', ['extract', workspace.root, '--code-only', '--out', directory, ...(full ? ['--force'] : [])], {cwd:directory, env:scanEnvironment(), timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000})
-      .then(({stdout}) => ({ok:true, output:stdout.slice(-2000)}), error => ({ok:false, error:error.code === 'ENOENT' ? 'The graphify command was not found. Install it, then try again.' : `graphify failed: ${String(error.stderr || error.message).trim().slice(-600)}`}))
-      .finally(() => scans.delete(workspace.root));
-    scans.set(workspace.root, scan);
+    let output;
+    try { output = (await run('graphify', ['extract', root, '--code-only', '--out', directory, ...(full ? ['--force'] : [])], options)).stdout.slice(-2000); }
+    catch (error) { return {ok:false, error:error.code === 'ENOENT' ? 'The graphify command was not found. Install it, then try again.' : `graphify failed: ${String(error.stderr || error.message).trim().slice(-600)}`}; }
+    // The graph is usable without these links, so a failure here is only logged.
+    try { output += (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend], options)).stdout; }
+    catch (error) { orca.log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); }
+    return {ok:true, output};
+  }
+  const syncer = createSyncer({scan, log:line => orca.log(line)});
+  handle('graph.sync', async ({workspaceId, mode}) => {
+    const full = mode === 'extract', started = Date.now(), list = await members(workspaceId);
+    const all = Promise.all(list.map(w => syncer.sync(w.root, full))).then(results => results.find(r => !r.ok) ?? results[0]);
     let timer;
     const late = new Promise(done => { timer = setTimeout(() => done({ok:false, error:'Still scanning. The map will refresh by itself when it is done.'}), SCAN_REPLY_MS); });
-    const result = await Promise.race([scan, late]);
+    const result = await Promise.race([all, late]);
     clearTimeout(timer);
     if (!result.ok) orca.log(`scan: ${result.error}`);
-    return {...result, mode:full ? 'extract' : 'update', durationMs:Date.now() - started, command:full ? 'graphify extract --force' : 'graphify extract', ...(result.ok && {summary:await summarize({workspaceId:workspace.id})})};
+    const shown = workspaceId?.startsWith(MERGED) ? workspaceId : list[0].id;
+    return {...result, mode:full ? 'extract' : 'update', durationMs:Date.now() - started, command:full ? 'graphify extract --force' : 'graphify extract', ...(result.ok && {summary:await summarize({workspaceId:shown})})};
   });
 
   async function agents(workspaceId) {
-    const {id} = await resolve(workspaceId), list = (await orca.host.call('agents.list', {workspaceId:id})).agents;
+    const list = [];
+    for (const {id} of await members(workspaceId)) list.push(...(await orca.host.call('agents.list', {workspaceId:id})).agents);
     const order = {done:0, working:1, waiting:2, blocked:3};
     return list.filter(a => a.terminalId && a.agent).sort((a, b) => order[a.state] - order[b.state]);
   }
@@ -213,13 +296,20 @@ export default function activate(orca) {
   });
   handle('agent.launch', async ({workspaceId, agent, prompt}) => {
     if (!AGENTS.has(agent)) throw fail('Unknown agent', 'invalid_params');
-    const {terminalId} = await orca.host.call('agent.launch', {workspaceId:(await resolve(workspaceId)).id, agent, prompt:String(prompt).slice(0, 14000)});
+    const {terminalId} = await orca.host.call('agent.launch', {workspaceId:(await members(workspaceId))[0].id, agent, prompt:String(prompt).slice(0, 14000)});
     return {ok:true, terminalId};
   });
   handle('editor.open', async ({workspaceId, sourceFile, line}) => {
-    const workspace = await resolve(workspaceId);
+    let workspace, file = String(sourceFile);
+    if (workspaceId?.startsWith(MERGED)) {
+      // Merged files are named `<project>/<path>`.
+      const {roots} = await mergedEngine(workspaceId) ?? {}, project = file.slice(0, file.indexOf('/'));
+      workspace = (await members(workspaceId)).find(w => w.root === roots?.get(project));
+      if (!workspace) throw fail(`${sourceFile} is not in these projects any more`);
+      file = file.slice(project.length + 1);
+    } else workspace = await resolve(workspaceId);
     let target;
-    try { target = await realpath(path.resolve(workspace.root, String(sourceFile))); }
+    try { target = await realpath(path.resolve(workspace.root, file)); }
     catch { throw fail(`${sourceFile} is not in this workspace any more`); }
     if (!target.startsWith(workspace.root + path.sep)) throw fail('That file is outside the workspace');
     await orca.host.call('editor.open', {workspaceId:workspace.id, path:target});
@@ -227,7 +317,8 @@ export default function activate(orca) {
   });
 
   handle('studio.openWindow', async ({workspaceId}) => {
-    await openWindow((await resolve(workspaceId)).root);
+    if (workspaceId?.startsWith(MERGED)) await openWindow(workspaceId, (await members(workspaceId)).map(w => path.basename(w.root)).join(' + '));
+    else await openWindow((await resolve(workspaceId)).root);
     return {opened:true};
   });
   orca.commands.register('graph-studio.open-window', async () => {
@@ -239,7 +330,14 @@ export default function activate(orca) {
   handle('studio.poll', async ({workspaceId}) => {
     const focused = await focusedId();
     if (!workspaceId || workspaceId.startsWith('document:')) return {focused, modified:null, navigation:null};
-    const {root} = await resolve(workspaceId), action = await latest(root);
+    const list = await members(workspaceId);
+    // Only what someone is looking at is kept up to date, and never while this request waits.
+    for (const w of list) syncer.check(w.root);
+    if (workspaceId.startsWith(MERGED)) {
+      const times = await Promise.all(list.map(async w => (await graphFile(w.root))?.modified ?? 0));
+      return {focused, modified:times.reduce((sum, time) => sum + time, 0), navigation:null};
+    }
+    const {root} = list[0], action = await latest(root);
     let navigation = null;
     if (action?.ids?.length) {
       const ids = action.ids, note = 'Shown by your agent';
