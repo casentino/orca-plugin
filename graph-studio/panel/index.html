@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="./style.css"></head>
+<body>
+<header><span class="eyebrow">LOCAL · NO NETWORK</span><h1>Graph Studio</h1><p>코드의 연결을 탐색하세요.</p></header>
+<section class="toolbar"><button id="load">현재 프로젝트 읽기</button><label class="button">JSON 가져오기<input id="import" type="file" accept=".json,application/json" hidden></label><button id="update">증분 분석</button><button id="scan">전체 분석</button><button id="demo">예제</button></section>
+<p id="status" role="status">graphify-out/graph.json을 읽거나 JSON 파일을 가져오세요.</p>
+<section class="filters"><input id="search" aria-label="심볼 검색" placeholder="심볼 · 파일 검색"><select id="community" aria-label="커뮤니티"><option value="">모든 커뮤니티</option></select><select id="language" aria-label="언어"><option value="">모든 언어</option></select><select id="folder" aria-label="폴더"></select><select id="relation" aria-label="관계"></select><label><input id="inferred" type="checkbox" checked>추론 관계 포함</label></section>
+<nav aria-label="그래프 보기"><button data-lens="map" aria-pressed="true">커뮤니티</button><button data-lens="ego">연결</button><button data-lens="blast">영향 범위</button><button data-lens="risk">리스크</button><select id="depth" aria-label="탐색 깊이"><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select></nav>
+<div id="metrics"></div><main><svg id="graph" viewBox="0 0 900 650" role="img" aria-label="코드 관계 그래프"></svg><div id="risks" hidden></div></main>
+<section><h2>심볼</h2><select id="symbols" aria-label="심볼 선택"></select><div id="inspector">노드를 선택하면 관계와 소스 위치가 표시됩니다.</div><button id="pin">선택 핀 고정 / 해제</button></section>
+<section><h2>핀과 경로</h2><div id="pins">고정한 심볼이 없습니다.</div><button id="path">두 핀 사이 최단 경로</button><button id="context">컨텍스트 만들기</button><button id="source">소스 열기</button><select id="task"><option>Explain</option><option>Refactor</option><option>Break Cycle</option><option>Write Tests</option><option>Trace Flow</option></select><button id="agents">에이전트 목록</button><select id="target" aria-label="대상 에이전트"></select><button id="draft">초안 입력</button><button id="send">지금 전송</button><button id="ask">새 Codex에 질문</button><button id="png">PNG 저장</button><button id="export">SVG 저장</button><textarea id="packet" aria-label="복사할 코드 컨텍스트" readonly placeholder="컨텍스트를 만든 뒤 선택하여 복사하세요."></textarea></section>
+<script type="module" src="./main.mjs"></script></body></html>

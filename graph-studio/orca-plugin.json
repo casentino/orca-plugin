@@ -1,0 +1,62 @@
+{
+  "manifestVersion": 2,
+  "id": "graph-studio",
+  "name": "Local Graph Studio",
+  "version": "0.2.0",
+  "description": "Local-only code graph exploration. No network or external dependencies.",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "graph-studio",
+        "title": "Local Graph Studio",
+        "icon": "blocks",
+        "entry": "panel/index.html",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "graph-editor",
+        "title": "Local Graph Studio",
+        "filenames": [
+          "graph.json"
+        ],
+        "entry": "panel/index.html",
+        "frame": "isolated",
+        "priority": "option"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "local-graph-studio",
+        "command": "node",
+        "args": [
+          "/Users/casentino/orca/projects/orca-plugin/graph-studio/src/mcp.mjs"
+        ]
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ]
+}
