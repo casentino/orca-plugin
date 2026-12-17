@@ -21,10 +21,6 @@
   opacity: 0.5;
   cursor: default;
 }
-.gs-tests-none {
-  font-size: 11px;
-  color: var(--gs-muted);
-}
 .gs-search-hit-note {
   font-size: 11px;
   color: var(--gs-muted);
@@ -538,4 +534,187 @@ span.gs-flow-fold {
   word-break: keep-all;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+/* Call drawing: one card per file, one connection point per row. Heights match cardLayout.ts. */
+.gs-file-card {
+  box-sizing: border-box;
+  inline-size: 296px;
+  block-size: 100%;
+  border: 1px solid var(--gs-border);
+  border-block-start: 3px solid;
+  border-radius: 8px;
+  background: var(--gs-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  cursor: default;
+  /* The graph library turns the pointer off on nodes that cannot be moved. */
+  pointer-events: all;
+}
+.gs-file-card--focus {
+  outline: 2px solid var(--gs-accent);
+  outline-offset: 1px;
+}
+.gs-file-card--faded {
+  opacity: 0.35;
+}
+.gs-file-card-head {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  block-size: 42px;
+  padding-inline: 10px 6px;
+  border-block-end: 1px solid var(--gs-border);
+}
+.gs-file-card-name {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.gs-file-card-name > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-file-card-name strong {
+  font-size: 12.5px;
+}
+.gs-file-card-name span {
+  font-size: 10.5px;
+  color: var(--gs-muted);
+}
+.gs-file-card-layer {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.gs-file-card-btn {
+  flex: none;
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-file-card-btn:hover {
+  background: var(--gs-surface-2);
+  color: var(--gs-fg);
+}
+.gs-file-card-row {
+  position: relative;
+  block-size: 26px;
+}
+.gs-file-card-row > button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  block-size: 100%;
+  padding-inline: 12px;
+  border: 0;
+  background: none;
+  color: var(--gs-fg);
+  font-family: var(--gs-font-mono);
+  font-size: 11.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.gs-file-card-row > button:hover {
+  background: var(--gs-surface-2);
+}
+.gs-file-card-row > button > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-file-card-row > button > em {
+  flex: none;
+  font-style: normal;
+  color: var(--gs-muted);
+}
+.gs-file-card-row > .gs-file-card-picked {
+  background: color-mix(in srgb, var(--gs-accent) 14%, transparent);
+  font-weight: 600;
+}
+.gs-file-card-row > .gs-file-card-dim {
+  opacity: 0.35;
+}
+.gs-file-card-row > .gs-file-card-more {
+  font-family: inherit;
+  color: var(--gs-muted);
+}
+.gs-file-card-row .react-flow__handle {
+  inline-size: 7px;
+  block-size: 7px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  border: 1px solid var(--gs-surface);
+  background: var(--gs-muted);
+}
+.gs-file-card-row .gs-end-unused {
+  opacity: 0;
+}
+.gs-file-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  block-size: 30px;
+  padding-inline: 8px;
+}
+.gs-method {
+  flex: none;
+  font-size: 10px;
+  color: #0284c7;
+}
+.gs-method--get {
+  color: #059669;
+}
+.gs-method--delete {
+  color: #e11d48;
+}
+.gs-method--put,
+.gs-method--patch {
+  color: #d97706;
+}
+.gs-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-cards-empty {
+  position: absolute;
+  inset: 40% 24px auto;
+  z-index: 5;
+  text-align: center;
+  color: var(--gs-muted);
+}
+.gs-cards-legend {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-start: 54px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 9px;
+  border: 1px solid var(--gs-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--gs-surface) 92%, transparent);
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-cards-legend i {
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline-end: 4px;
+  border-radius: 2px;
 }

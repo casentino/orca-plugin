@@ -399,6 +399,35 @@ export interface FeatureArea {
   project: string;
   folder: string;
 }
+/** A method, function, class or address in a file card. */
+export interface CardRow {
+  id: string;
+  label: string;
+  owner: string | null;
+  line: number | null;
+  addresses: string[];
+  picked?: boolean;
+}
+export interface FileCard {
+  /** The file's own node, or its first row when the graph has none. */
+  id: string;
+  file: string;
+  layer: string | null;
+  focus: boolean;
+  /** Files one step further on that are not drawn. */
+  further: { up?: number; down?: number } | null;
+  rows: CardRow[];
+  more: CardRow[];
+}
+export interface CardsResult {
+  cards: FileCard[];
+  links: Array<{ from: string; fromFile: string; to: string; toFile: string; relation: string; inferred: boolean; at: unknown; times: number }>;
+  /** Calls between code in the same file. */
+  inner: Array<{ from: string; to: string }>;
+  hidden: number;
+  depth?: number;
+  cut?: boolean;
+}
 export interface FeatureUnit {
   id: string;
   name: string;
@@ -512,6 +541,10 @@ export interface GraphifyRpcMap {
   'graph.flow': {
     input: { workspaceId: string; nodeId: string; up: boolean };
     output: FlowResult | null;
+  };
+  'graph.cards': {
+    input: { workspaceId: string; mode: SubgraphMode; nodeId?: string; targetNodeId?: string; unitId?: string; communityId?: string; depth?: number; includeInferred?: boolean; expanded?: string[] };
+    output: CardsResult | null;
   };
   'features.list': {
     input: { workspaceId: string };

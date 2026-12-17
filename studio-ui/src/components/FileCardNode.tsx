@@ -1,0 +1,85 @@
+// Written for this plugin: one file in the call drawing, with a connection point on every row.
+import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
+import { ArrowLeft, ArrowRight, FileCode2, LocateFixed } from 'lucide-react';
+import { MORE, layerColor, ownerOf, rowText, rowsOf, type FileCardData } from '../utils/cardLayout.js';
+
+const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
+  <>
+    <Handle type="target" id={`in:${id}`} position={Position.Left} isConnectable={false} className={ends.has(`${file}|in:${id}`) ? '' : 'gs-end-unused'} />
+    <Handle type="source" id={`out:${id}`} position={Position.Right} isConnectable={false} className={ends.has(`${file}|out:${id}`) || ends.has(`${file}|beside:${id}`) ? '' : 'gs-end-unused'} />
+    <Handle type="target" id={`beside:${id}`} position={Position.Right} isConnectable={false} className="gs-end-unused" />
+  </>
+);
+
+export function FileCardNode({ data }: NodeProps) {
+  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther } = data as FileCardData;
+  const parts = card.file.split('/');
+  const name = parts.pop() ?? card.file;
+  const color = layerColor(card.layer);
+  const owner = ownerOf(card);
+  const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
+  return (
+    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color }}>
+      <div className="gs-file-card-head" data-tip={card.file}>
+        <div className="gs-file-card-name">
+          <strong>{name}</strong>
+          <span>{owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}</span>
+        </div>
+        {card.layer && (
+          <span className="gs-file-card-layer" style={{ color }}>
+            {card.layer}
+          </span>
+        )}
+        <button type="button" className="gs-file-card-btn nodrag" data-tip="이 파일을 가운데 두고 앞뒤를 다시 그립니다." aria-label={`${name} 가운데로`} onClick={() => onCenter(card.id)}>
+          <LocateFixed size={13} aria-hidden="true" />
+        </button>
+        <button type="button" className="gs-file-card-btn nodrag" data-tip="편집기에서 파일을 엽니다." aria-label={`${name} 열기`} onClick={() => onOpenEditor(card.file)}>
+          <FileCode2 size={13} aria-hidden="true" />
+        </button>
+      </div>
+      {rowsOf(card, open).map((row) => {
+        const { method, text, full } = rowText(row, owner);
+        return (
+          <div key={row.id} className="gs-file-card-row" onMouseEnter={() => onHover(row.id)} onMouseLeave={() => onHover(null)}>
+            <Ends id={row.id} file={card.file} ends={ends} />
+            <button type="button" className={`nodrag${row.picked ? ' gs-file-card-picked' : ''}${lit && !lit.has(row.id) ? ' gs-file-card-dim' : ''}`} data-tip={`${full}${row.line ? `\n${row.line}번째 줄` : ''}\n눌러서 상세를 엽니다.`} onClick={() => onPick(row.id)}>
+              {method && <b className={`gs-method gs-method--${method.toLowerCase()}`}>{method}</b>}
+              <span>{text}</span>
+              {row.addresses.length > 1 && <em>+{row.addresses.length - 1}</em>}
+            </button>
+          </div>
+        );
+      })}
+      {card.more.length > 0 && (
+        <div className="gs-file-card-row">
+          <Ends id={MORE} file={card.file} ends={ends} />
+          <button type="button" className="nodrag gs-file-card-more" data-tip={open ? '중요한 것만 남기고 접습니다.' : '이 파일에서 이어지는 나머지 코드도 보여줍니다.'} onClick={() => onToggleRows(card.file)}>
+            {open ? '접기' : `+ ${card.more.length}개`}
+          </button>
+        </div>
+      )}
+      {card.further && (
+        <div className="gs-file-card-foot">
+          {card.further.up ? (
+            <button type="button" className="gs-mini-btn nodrag" data-tip="이 파일을 부르는 파일을 더 그립니다." onClick={() => onFurther('up', card.file)}>
+              <ArrowLeft size={11} aria-hidden="true" /> {card.further.up}개 더
+            </button>
+          ) : (
+            <span />
+          )}
+          {card.further.down ? (
+            <button type="button" className="gs-mini-btn nodrag" data-tip="이 파일이 부르는 파일을 더 그립니다." onClick={() => onFurther('down', card.file)}>
+              {card.further.down}개 더 <ArrowRight size={11} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A call to code in the same file: a short bend along the right side of the card. */
+export function BesideEdge({ id, sourceX, sourceY, targetX, targetY, style }: EdgeProps) {
+  const bend = 14 + Math.min(20, Math.abs(targetY - sourceY) / 5);
+  return <path id={id} className="react-flow__edge-path" style={style} fill="none" d={`M ${sourceX} ${sourceY} C ${sourceX + bend} ${sourceY}, ${targetX + bend} ${targetY}, ${targetX} ${targetY}`} />;
+}

@@ -1,12 +1,12 @@
 // One piece of code and what it runs, in the order it is written, as a tree. Pure, like the engine.
-const RUNS = new Set(['routes_to','calls','indirect_call','calls_api','depends_on','enqueues','schedules','triggers','sends_signal','queries','dispatches_to']);
-const INSIDE = new Set(['contains','method','defines']);
+export const RUNS = new Set(['routes_to','calls','indirect_call','calls_api','depends_on','enqueues','schedules','triggers','sends_signal','queries','dispatches_to']);
+export const INSIDE = new Set(['contains','method','defines']);
 // What these point to is run as a whole, so a class shows its methods.
 const WHOLE = new Set(['routes_to','depends_on','enqueues','schedules','triggers']);
 // Code that helps everywhere and says little about this one flow.
 const HELPER_FOLDER = /(^|\/)(core|commons?|utils?|shared|libs?|helpers?|extensions?|config|constants|exceptions?|errors?|di|designsystem|design-system|hds[\w-]*)\//i;
-const HELPER_FILE = /(^|\/)(exceptions?|errors?|constants?|enums?|utils?|helpers?|types?|[\w-]*\+?Extensions?)\.\w+$/i;
-const TEST = /(^|\/)(tests?|__tests__|spec|androidTest)\/|[._-](test|spec)\.|(^|\/)test_/i;
+export const HELPER_FILE = /(^|\/)(exceptions?|errors?|constants?|enums?|utils?|helpers?|types?|[\w-]*\+?Extensions?)\.\w+$/i;
+export const TEST = /(^|\/)(tests?|__tests__|spec|androidTest)\/|[._-](test|spec)\.|(^|\/)test_/i;
 const EVERYWHERE = 25, MAX_NODES = 400, MAX_DEPTH = 10, MAX_CALLERS = 30;
 
 const LAYERS = [
@@ -23,7 +23,8 @@ const LAYERS = [
   [/(^|\/)(api-)?hooks?\/|(^|\/)use[A-Z]\w*\.\w+$/, '훅'],
   [/(^|\/)components?\//, '화면 조각']
 ];
-const layerOf = n => n.id.startsWith('endpoint:') || n.id.includes('::endpoint:') ? 'API 주소' : LAYERS.find(([pattern]) => pattern.test(n.file))?.[1] ?? null;
+export const isAddress = n => n.id.startsWith('endpoint:') || n.id.includes('::endpoint:');
+export const layerOf = n => isAddress(n) ? 'API 주소' : LAYERS.find(([pattern]) => pattern.test(n.file))?.[1] ?? null;
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
 export function createFlow({byId, outgoing, incoming}) {
@@ -76,8 +77,8 @@ export function createFlow({byId, outgoing, incoming}) {
       const peer = up ? link.from : link.to;
       if (!RUNS.has(link.relation) || own.has(peer) || (TEST.test(peer.file) && !TEST.test(n.file))) continue;
       const at = number(link.line), known = found.get(peer);
-      if (known) { known.times++; if (at && (!known.at || at < known.at)) known.at = at; }
-      else found.set(peer, {node:peer, relation:link.relation, at, file:link.file || part.file, inferred:link.inferred, times:1});
+      if (known) { known.times++; known.into?.add(part.id); if (at && (!known.at || at < known.at)) known.at = at; }
+      else found.set(peer, {node:peer, relation:link.relation, at, file:link.file || part.file, inferred:link.inferred, times:1, ...(up && whole && {into:new Set([part.id])})});
     }
     if (up) for (const step of [...found.values()]) if (mountedTwice(step.node, found)) found.delete(step.node);
     return [...found.values()].sort((a, b) => up ? a.node.file.localeCompare(b.node.file) || (a.at ?? 0) - (b.at ?? 0) : (a.at ?? 1e9) - (b.at ?? 1e9));
@@ -88,7 +89,7 @@ export function createFlow({byId, outgoing, incoming}) {
     if (!start) return null;
     let total = 0, cut = false;
     const make = (n, step) => ({id:n.id, label:n.label, owner:owner(n), file:n.file || null, line:number(n.line), layer:layerOf(n),
-      relation:step?.relation ?? null, at:step?.at ? {file:step.file, line:step.at} : null, inferred:step?.inferred ?? false, times:step?.times ?? 1, again:false, children:[], helpers:[]});
+      relation:step?.relation ?? null, at:step?.at ? {file:step.file, line:step.at} : null, inferred:step?.inferred ?? false, times:step?.times ?? 1, again:false, ...(step?.into && {into:[...step.into]}), children:[], helpers:[]});
     const root = make(start), seen = new Set([start]), queue = [[start, root, 0, true]];
     // Breadth first, so something used twice is spelled out where it comes first from the top.
     for (let i = 0; i < queue.length; i++) {

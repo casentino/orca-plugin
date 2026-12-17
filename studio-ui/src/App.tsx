@@ -8,8 +8,8 @@ import type {
   WorkspaceInfo
 } from './protocol';
 import { detectHostBridge } from './bridge/index.js';
+import { CardLens } from './components/CardLens.js';
 import { FeatureLens } from './components/FeatureLens.js';
-import { FlowDagLens } from './components/FlowDagLens.js';
 import { FlowLens } from './components/FlowLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
@@ -50,7 +50,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const [chosenLens, setActiveLens] = useState<ActiveLens>('features');
   const [featureId, setFeatureId] = useState<string | null>(null);
-  const [dagMode, setDagMode] = useState<SubgraphMode>('ego');
+  const [dagMode, setDagMode] = useState<SubgraphMode>('community');
   const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
   const [dagTargetNodeId, setDagTargetNodeId] = useState<string | null>(null);
   const [dagCommunityId, setDagCommunityId] = useState<string | null>(null);
@@ -398,10 +398,15 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge, activeWorkspaceId, activeLanguage, activeFolder]
   );
 
-  const handleSelectSearchHit = useCallback((hit: SearchHit) => {
-    setSelectedNodeId(hit.id);
-    setDagFocusNodeId(hit.id);
-  }, []);
+  const handleSelectSearchHit = useCallback(
+    (hit: SearchHit) => {
+      // These two draw what was picked; the details would only cover it.
+      setSelectedNodeId(chosenLens === 'dag' || chosenLens === 'flow' ? null : hit.id);
+      setDagFocusNodeId(hit.id);
+      setDagMode((mode) => (mode === 'community' ? 'ego' : mode));
+    },
+    [chosenLens]
+  );
 
   const handleOpenEditor = useCallback(
     async (sourceFile: string, line?: number) => {
@@ -425,6 +430,8 @@ export function App({ bridge: providedBridge }: AppProps) {
     },
     [bridge, activeWorkspaceId, showToast]
   );
+
+  const openEditor = useCallback((file: string, line?: number) => void handleOpenEditor(file, line), [handleOpenEditor]);
 
   const handleRegisterExport = useCallback((fn: (() => Promise<void>) | null) => {
     exportFnRef.current = fn;
@@ -556,23 +563,21 @@ export function App({ bridge: providedBridge }: AppProps) {
             )}
 
             {activeLens === 'dag' && (
-              <FlowDagLens
+              <CardLens
                 bridge={bridge}
                 workspaceId={summary.workspaceId}
                 summary={summary}
-                language={activeLanguage}
-                folder={activeFolder}
                 mode={dagMode}
                 onChangeMode={setDagMode}
                 focusNodeId={dagFocusNodeId}
                 onChangeFocusNode={setDagFocusNodeId}
                 externalTargetNodeId={dagTargetNodeId}
+                unitId={featureId}
+                onChangeUnitId={setFeatureId}
                 communityId={dagCommunityId}
                 onChangeCommunityId={setDagCommunityId}
-                pinnedIds={pinnedIds}
-                onTogglePin={togglePinNode}
                 onSelectNode={setSelectedNodeId}
-                onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
+                onOpenEditor={openEditor}
                 onRegisterExport={handleRegisterExport}
                 onToast={showToast}
               />

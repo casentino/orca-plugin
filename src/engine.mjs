@@ -1,5 +1,6 @@
 // Answers everything the studio UI asks about a graph. Pure: no filesystem, network or packages.
 import {createCalls} from './calls.mjs';
+import {createCards} from './cards.mjs';
 import {createFlow} from './flow.mjs';
 import {normalize} from './graph.mjs';
 
@@ -31,7 +32,7 @@ function color(i) {
 }
 const count = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 const confidence = link => link.inferred ? 'INFERRED' : 'EXTRACTED';
-const isTest = file => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.|(^|\/)test_/i.test(file);
+const isTest = file => /(^|\/)(tests?|__tests__|spec|androidTest)\/|[._-](test|spec)\.|(^|\/)test_/i.test(file);
 // Says where code sits or what it loads, not what runs it.
 const STRUCTURE = new Set(['contains','method','defines','declares','imports','imports_from','re_exports','rationale_for']);
 // Question words, and the particles Korean adds to a noun: neither appears in code or its comments.
@@ -41,8 +42,11 @@ const lineNumber = text => { const match = /\d+/.exec(text); return match ? Numb
 const location = n => n.file ? n.file + (n.line ? ':' + n.line : '') : 'external';
 const clamp = (value, low, high, fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, Math.floor(value))) : fallback;
 
-export function createEngine(raw, {labels = {}} = {}) {
-  const graph = normalize(raw), {nodes, links} = graph;
+/** With `hideTests`, tests are nowhere to be seen; only an agent asking about some code is still told which ones reach it. */
+export function createEngine(raw, {labels = {}, hideTests = false} = {}) {
+  const graph = normalize(raw), tests = new Map(), fromTests = new Map();
+  if (hideTests && !graph.nodes.every(n => isTest(n.file))) for (const n of graph.nodes) if (isTest(n.file)) tests.set(n.id, n);
+  const nodes = graph.nodes.filter(n => !tests.has(n.id)), links = graph.links.filter(l => !tests.has(l.source) && !tests.has(l.target));
   const byId = new Map(), incoming = [], outgoing = [], byFile = new Map(), communities = new Map();
   nodes.forEach((n, i) => {
     n.index = i; n.in = 0; n.out = 0;
@@ -60,6 +64,10 @@ export function createEngine(raw, {labels = {}} = {}) {
     link.from.out++; link.to.in++;
   });
   for (const n of nodes) n.degree = n.in + n.out;
+  if (tests.size) for (const link of graph.links) if (tests.has(link.source)) {
+    link.from = tests.get(link.source); link.to = tests.get(link.target) ?? byId.get(link.target);
+    if (fromTests.has(link.to)) fromTests.get(link.to).push(link); else fromTests.set(link.to, [link]);
+  }
   const byDegree = (a, b) => b.degree - a.degree || a.index - b.index;
   const ordered = [...communities.values()].sort((a, b) => b.members.length - a.members.length);
   ordered.forEach((community, i) => {
@@ -236,7 +244,7 @@ export function createEngine(raw, {labels = {}} = {}) {
     frontier = frontier.map(n => [n, false]);
     for (let hop = 1; hop <= 5 && frontier.length; hop++) {
       const next = [];
-      for (const [n, guessed] of frontier) for (const link of incoming[n.index]) {
+      for (const [n, guessed] of frontier) for (const link of [...(incoming[n.index] ?? []), ...(fromTests.get(n) ?? [])]) {
         const peer = link.from, test = isTest(peer.file), isFile = peer.file.endsWith(peer.label);
         // In JavaScript the calls sit in unnamed callbacks, so the import is all that is known.
         const imported = test && isFile && link.relation === 'imports';
@@ -250,7 +258,7 @@ export function createEngine(raw, {labels = {}} = {}) {
     }
     const named = new Set([...found.keys()].filter(n => !n.file.endsWith(n.label)).map(n => n.file));
     return [...found].filter(([n]) => !n.file.endsWith(n.label) || !named.has(n.file))
-      .sort((a, b) => a[1].hop - b[1].hop || Number(a[1].inferred) - Number(b[1].inferred) || a[0].index - b[0].index)
+      .sort((a, b) => a[1].hop - b[1].hop || Number(a[1].inferred) - Number(b[1].inferred) || (a[0].index ?? 0) - (b[0].index ?? 0))
       .map(([n, {hop, inferred}]) => ({id:n.id, label:n.label, confidence:inferred ? 'INFERRED' : 'EXTRACTED', hop, ...(n.file && {sourceFile:n.file}), ...(n.line && {sourceLocation:n.line})}));
   }
 
@@ -339,9 +347,9 @@ export function createEngine(raw, {labels = {}} = {}) {
         lines.push('', `${name} (${list.length}${list.length > 15 ? ', first 15' : ''}):`);
         for (const link of [...list].sort((a, b) => byDegree(a[side], b[side])).slice(0, 15)) { nodeCount++; lines.push(`- ${mention(link[side])} — ${link.relation}${link.inferred ? ' (inferred)' : ''}`); }
       }
-      const tests = isTest(n.file) ? [] : testsOf(n);
-      if (tests.length) lines.push('', `Tests that reach it (${tests.length}${tests.length > 15 ? ', nearest 15' : ''}):`);
-      for (const t of tests.slice(0, 15)) lines.push(`- ${mention(byId.get(t.id))}${t.confidence === 'INFERRED' ? ' (inferred)' : ''}`);
+      const reaching = isTest(n.file) ? [] : testsOf(n);
+      if (reaching.length) lines.push('', `Tests that reach it (${reaching.length}${reaching.length > 15 ? ', nearest 15' : ''}):`);
+      for (const t of reaching.slice(0, 15)) lines.push(`- ${mention(byId.get(t.id) ?? tests.get(t.id))}${t.confidence === 'INFERRED' ? ' (inferred)' : ''}`);
     } else if (request.kind === 'subgraph') {
       const sub = subgraph({...request, mode:request.subgraphMode ?? 'ego'}), focus = byId.get(sub.focusId);
       title = `${{ego:'Call flow', blast:'Blast radius', path:'Shortest path', community:'Community'}[sub.mode]}: ${focus?.label ?? communities.get(String(request.communityId))?.label ?? 'graph'}`;
@@ -380,6 +388,9 @@ export function createEngine(raw, {labels = {}} = {}) {
     return {title, markdown, tokenEstimate:Math.ceil(markdown.length / 4), nodeCount, fileCount:files.size};
   }
 
-  return {summary, subgraph, nodeDetail, search, context, flow:createFlow({byId, outgoing, incoming}), callsOf:createCalls({links, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
+  const flow = createFlow({byId, outgoing, incoming}), draw = createCards({nodes, byId, outgoing, incoming, flow});
+  /** A community is drawn from the files its members sit in. */
+  const cards = request => draw(request.mode === 'community' && !request.files ? {...request, files:new Set((communities.get(String(request.communityId ?? ordered[0]?.id))?.members ?? []).map(n => n.file))} : request);
+  return {summary, subgraph, nodeDetail, search, context, flow, cards, callsOf:createCalls({links, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
     version:raw.graph?.graphify_version == null ? null : String(raw.graph.graphify_version), schema:raw.graph?.schema_version == null ? null : String(raw.graph.schema_version)};
 }

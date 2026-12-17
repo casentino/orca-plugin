@@ -1,106 +1,45 @@
-import type { Edge, Node } from '@xyflow/react';
-import { DAG_NODE_HEIGHT, DAG_NODE_WIDTH, type FlowNodeCardData } from './flowTransform.js';
+import type { Edge } from '@xyflow/react';
+import { CARD_WIDTH, HEAD_HEIGHT, MORE, ROW_HEIGHT, layerColor, ownerOf, rowText, rowsOf, type CardNode } from './cardLayout.js';
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+const escapeXml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function serializeDagToSvg(
-  nodes: Array<Node<FlowNodeCardData>>,
-  edges: Edge[],
-  title = 'Graphify Call-Flow DAG'
-): string {
-  const padding = 40;
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-
-  for (const n of nodes) {
-    minX = Math.min(minX, n.position.x);
-    minY = Math.min(minY, n.position.y);
-    maxX = Math.max(maxX, n.position.x + DAG_NODE_WIDTH);
-    maxY = Math.max(maxY, n.position.y + DAG_NODE_HEIGHT);
-  }
-
-  if (!Number.isFinite(minX)) {
-    minX = 0;
-    minY = 0;
-    maxX = 480;
-    maxY = 240;
-  }
-
-  const width = Math.max(320, Math.round(maxX - minX + padding * 2));
-  const height = Math.max(200, Math.round(maxY - minY + padding * 2));
-  const offsetX = padding - minX;
-  const offsetY = padding - minY;
-
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
-
-  const edgeSvg = edges
-    .map((e) => {
-      const s = nodeById.get(e.source);
-      const t = nodeById.get(e.target);
-      if (!s || !t) return '';
-      const x1 = Math.round(s.position.x + offsetX + DAG_NODE_WIDTH);
-      const y1 = Math.round(s.position.y + offsetY + DAG_NODE_HEIGHT / 2);
-      const x2 = Math.round(t.position.x + offsetX);
-      const y2 = Math.round(t.position.y + offsetY + DAG_NODE_HEIGHT / 2);
-      const midX = Math.round((x1 + x2) / 2);
-      const inferred = e.animated;
-      const stroke = inferred ? '#f59e0b' : '#34d399';
-      const dash = inferred ? ' stroke-dasharray="5 4"' : '';
-      const label = typeof e.label === 'string' ? e.label : '';
-      const lx = Math.round((x1 + x2) / 2);
-      const ly = Math.round((y1 + y2) / 2) - 6;
-      return [
-        `<path d="M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="2"${dash} marker-end="url(#gs-arrow)" />`,
-        label
-          ? `<text x="${lx}" y="${ly}" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="10">${escapeXml(label)}</text>`
-          : ''
-      ].join('');
-    })
-    .join('\n  ');
-
-  const nodeSvg = nodes
-    .map((n) => {
-      const x = Math.round(n.position.x + offsetX);
-      const y = Math.round(n.position.y + offsetY);
-      const accent = n.data.communityColor || '#38bdf8';
-      const role = n.data.node.role.toUpperCase();
-      const filePart = n.data.node.sourceFile
-        ? n.data.node.sourceFile.split('/').pop() ?? n.data.node.sourceFile
-        : 'symbol';
-      const loc = n.data.node.sourceLocation ? `:${n.data.node.sourceLocation}` : '';
-      return [
-        `<g transform="translate(${x}, ${y})">`,
-        `<rect width="${DAG_NODE_WIDTH}" height="${DAG_NODE_HEIGHT}" rx="10" fill="#121826" stroke="${n.data.isFocus ? '#38bdf8' : '#334155'}" stroke-width="${n.data.isFocus ? 2 : 1}" />`,
-        `<rect width="4" height="${DAG_NODE_HEIGHT}" rx="2" fill="${escapeXml(accent)}" />`,
-        `<text x="14" y="26" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">${escapeXml(n.data.node.label.slice(0, 26))}</text>`,
-        `<text x="${DAG_NODE_WIDTH - 10}" y="25" text-anchor="end" fill="#94a3b8" font-family="sans-serif" font-size="9" font-weight="600">${escapeXml(role)}</text>`,
-        `<text x="14" y="50" fill="#94a3b8" font-family="monospace" font-size="10">${escapeXml(`${filePart}${loc}`.slice(0, 32))}</text>`,
-        `<text x="14" y="70" fill="#64748b" font-family="sans-serif" font-size="10">deg ${n.data.node.degree} · hop ${n.data.node.hop}</text>`,
-        `</g>`
-      ].join('');
-    })
-    .join('\n  ');
-
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-    `  <title>${escapeXml(title)}</title>`,
-    `  <defs>`,
-    `    <marker id="gs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">`,
-    `      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />`,
-    `    </marker>`,
-    `  </defs>`,
-    `  <rect width="${width}" height="${height}" fill="#0b0f17" />`,
-    `  ${edgeSvg}`,
-    `  ${nodeSvg}`,
-    `</svg>`
-  ].join('\n');
+export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[]): string {
+  const pad = 40;
+  const left = Math.min(...nodes.map((n) => n.position.x)) - pad;
+  const top = Math.min(...nodes.map((n) => n.position.y)) - pad;
+  const width = Math.max(...nodes.map((n) => n.position.x + CARD_WIDTH)) + pad - left;
+  const height = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0))) + pad - top;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const rowY = (n: CardNode, handle: string): number => {
+    const id = handle.slice(handle.indexOf(':') + 1);
+    const rows = rowsOf(n.data.card, n.data.open);
+    const i = id === MORE ? rows.length : rows.findIndex((row) => row.id === id);
+    return n.position.y + HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2;
+  };
+  const lines = edges.map((e) => {
+    const from = byId.get(e.source);
+    const to = byId.get(e.target);
+    if (!from || !to) return '';
+    const beside = e.type === 'beside';
+    const x1 = from.position.x + CARD_WIDTH;
+    const y1 = rowY(from, e.sourceHandle ?? '');
+    const x2 = beside ? x1 : to.position.x;
+    const y2 = rowY(to, e.targetHandle ?? '');
+    const bend = beside ? 24 : Math.max(40, Math.abs(x2 - x1) / 2);
+    const dash = e.style?.strokeDasharray ? ' stroke-dasharray="5 4"' : '';
+    return `<path d="M ${x1} ${y1} C ${x1 + bend} ${y1}, ${beside ? x2 + bend : x2 - bend} ${y2}, ${x2} ${y2}" fill="none" stroke="${dash ? '#d97706' : '#64748b'}" stroke-width="1.4"${dash}${beside ? '' : ' marker-end="url(#a)"'} />`;
+  });
+  const cards = nodes.map((n) => {
+    const { card, open } = n.data;
+    const parts = card.file.split('/');
+    const name = parts.pop() ?? card.file;
+    const color = layerColor(card.layer);
+    const rows = rowsOf(card, open).map((row, i) => {
+      const { method, text } = rowText(row, ownerOf(card));
+      return `<text x="12" y="${HEAD_HEIGHT + i * ROW_HEIGHT + 17}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, 42))}</text>`;
+    });
+    const more = card.more.length && !open ? `<text x="12" y="${HEAD_HEIGHT + card.rows.length * ROW_HEIGHT + 17}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
+    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${CARD_WIDTH}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${CARD_WIDTH}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${CARD_WIDTH - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}</g>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#f8fafc" />${lines.join('')}${cards.join('')}</svg>`;
 }

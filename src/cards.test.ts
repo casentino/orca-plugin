@@ -1,0 +1,51 @@
+import {assert,test} from 'orca/testing'
+import {createEngine} from './engine.mjs'
+
+const n=(id:string,label:string,source_file:string,line=1)=>({id,label,community:0,source_file,source_location:'L'+line,file_type:'code'})
+const link=(source:string,target:string,relation='calls',extra={})=>({source,target,relation,source_location:'L9',...extra})
+const graph=()=>({nodes:[n('endpoint:a','GET /orders','shop/urls.py'),n('endpoint:b','GET /v14/orders','shop/urls.py'),n('viewfile','views.py','orders/views.py'),n('view','OrderView','orders/views.py',3),n('get','.get()','orders/views.py',5),n('build','._build()','orders/views.py',9),
+  n('service','OrderService','orders/services.py',2),n('load','.load()','orders/services.py',4),n('save','.save()','orders/services.py',8),n('order','Order','orders/models.py'),n('job','run_job()','jobs/tasks.py'),
+  n('log','log()','core/utils/log.py'),n('test','test_get()','orders/tests/test_a.py')],
+links:[link('viewfile','view','contains'),link('view','get','method'),link('view','build','method'),link('service','load','method'),link('service','save','method'),link('endpoint:a','get','routes_to'),link('endpoint:b','get','routes_to'),
+  link('get','build'),link('build','load'),link('load','order','queries'),link('job','save','calls',{confidence:'INFERRED'}),link('get','log'),link('test','get'),link('viewfile','service','imports')]})
+const engine=():any=>createEngine(graph(),{hideTests:true})
+const card=(r:any,file:string)=>r.cards.find((c:any)=>c.file===file)
+const lines=(r:any)=>r.links.map((l:any)=>`${l.from}>${l.to}`).sort()
+
+test('files are cards, and lines run from method to method; imports, helpers and tests stay out',()=>{
+  const r=engine().cards({nodeId:'get',depth:3})
+  assert.deepEqual(r.cards.map((c:any)=>c.file),['orders/views.py','orders/services.py','orders/models.py'])
+  assert.deepEqual(lines(r),['build>load','load>order']);assert.deepEqual(r.inner,[{from:'get',to:'build'}])
+  assert.deepEqual(card(r,'orders/views.py').rows.map((x:any)=>[x.id,x.addresses,x.picked]),[['get',['GET /v14/orders'],true],['build',[],false]])
+  assert.equal(card(r,'orders/views.py').id,'viewfile')
+})
+test('an address starts at the code that answers it',()=>{
+  const r=engine().cards({nodeId:'endpoint:a'});assert.equal(r.cards.find((c:any)=>c.focus).file,'orders/views.py');assert.equal(r.depth,3)
+})
+test('a caller of a class is drawn to the method it calls, and can be left out when only guessed',()=>{
+  assert.deepEqual(lines(engine().cards({nodeId:'service',depth:1})),['build>load','job>save','load>order'])
+  assert.deepEqual(lines(engine().cards({nodeId:'service',depth:1,includeInferred:false})),['build>load','load>order'])
+})
+test('what is not drawn is counted on its card and can be opened from there',()=>{
+  const near=engine().cards({nodeId:'get',depth:1});assert.deepEqual(card(near,'orders/services.py').further,{down:1})
+  const more=engine().cards({nodeId:'get',depth:1,expanded:['down:orders/services.py']})
+  assert.ok(card(more,'orders/models.py'));assert.equal(card(more,'orders/services.py').further,null)
+})
+test('the impact of a change only goes back to callers',()=>{
+  assert.deepEqual(engine().cards({mode:'blast',nodeId:'order'}).cards.map((c:any)=>c.file),['orders/models.py','orders/services.py','orders/views.py'])
+})
+test('folded rows carry all a row needs, so they can be opened',()=>{
+  const many={nodes:[n('hub','hub()','a/hub.py'),...Array.from({length:8},(_,i)=>n('f'+i,`f${i}()`,'b/many.py',i+1))],links:Array.from({length:8},(_,i)=>link('hub','f'+i))}
+  const c=card((createEngine(many) as any).cards({nodeId:'hub',depth:1}),'b/many.py');assert.equal(c.rows.length,5);assert.equal(c.more.length,3)
+  assert.deepEqual(Object.keys(c.more[0]),Object.keys(c.rows[0]));assert.deepEqual(c.more[0].addresses,[])
+})
+test('a domain shows its own files and the way between two is drawn end to end',()=>{
+  const e=engine(),r=e.cards({mode:'community',files:new Set(['orders/views.py','orders/services.py','orders/models.py'])})
+  assert.equal(r.cards.length,3);assert.equal(r.hidden,0);assert.deepEqual(lines(e.cards({mode:'path',nodeId:'get',targetNodeId:'order'})),['build>load','load>order'])
+  assert.equal(e.cards({nodeId:'gone'}),null);assert.deepEqual(e.cards({mode:'community',files:new Set()}).cards,[])
+})
+test('hidden tests leave no trace on screen, but an agent still hears which ones reach the code',()=>{
+  const e=engine();assert.deepEqual(e.search({query:'test_get'}).hits,[]);assert.ok(!JSON.stringify(e.nodeDetail('get').incoming).includes('test_get'))
+  assert.match(e.context({kind:'node',nodeId:'get'}).markdown,/Tests that reach it \(1\)[\s\S]*test_get/)
+  const only={nodes:[n('t','test_a()','tests/test_a.py')],links:[]};assert.equal((createEngine(only,{hideTests:true}) as any).summary().stats.nodes,1)
+})

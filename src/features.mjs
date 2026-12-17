@@ -34,6 +34,11 @@ export function createFeatures(projects, merged) {
       const unit = unitAt(path);
       return unit && unit.kind !== 'shared' ? {id:unit.key, name:unit.name} : null;
     },
+    /** The files of one unit, as the graph names them. */
+    filesOf(id) {
+      const unit = units.get(id);
+      return unit ? new Set(unit.files.map(i => { const file = projects[unit.project].features.files[i][0]; return merged ? `${unit.projectName}/${file}` : file; })) : null;
+    },
     /** What a unit calls and what calls it. `callsOf` comes from the engine, which knows units only by their key. */
     calls(id, callsOf) {
       if (!units.has(id)) return null;

@@ -200,7 +200,7 @@ export function TopBar({
         <button
           type="button"
           role="tab"
-          data-tip="코드 하나의 앞뒤 연결을 그림으로 보고, 고치면 영향받는 곳을 찾습니다." aria-selected={activeLens === 'dag'}
+          data-tip="파일 안의 API 주소와 메서드가 어떻게 이어지는지 그림으로 보고, 고치면 영향받는 곳을 찾습니다." aria-selected={activeLens === 'dag'}
           className="gs-tab"
           onClick={() => onChangeLens('dag')}
         >
@@ -382,7 +382,9 @@ export function TopBar({
         )}
       </div>
 
+      {/* Elsewhere it only narrows the search, so it shows there when it is in use. */}
       {summary?.loaded &&
+        (activeLens === 'radar' || activeLanguage || activeFolder) &&
         ((summary.availableLanguages?.length ?? 0) > 1 ||
           (summary.availableFolders?.length ?? 0) > 1) && (
           <div className="gs-filter-bar" role="region" aria-label="Language and folder filters">
@@ -401,7 +403,7 @@ export function TopBar({
                     key={lang.id}
                     type="button"
                     className="gs-chip"
-                    data-tip={`${lang.label} 코드만 봅니다. 다시 누르면 모두 봅니다.\nCall Flow와 Risk Radar, 검색에 적용됩니다.`} aria-pressed={activeLanguage === lang.id}
+                    data-tip={`${lang.label} 코드만 봅니다. 다시 누르면 모두 봅니다.\n검색과 Risk Radar에 적용됩니다.`} aria-pressed={activeLanguage === lang.id}
                     onClick={() => onChangeLanguage(activeLanguage === lang.id ? null : lang.id)}
                   >
                     <span>{lang.label}</span>
@@ -413,7 +415,7 @@ export function TopBar({
 
             {(summary.availableFolders?.length ?? 0) > 1 && (
               <select
-                data-tip="고른 폴더의 코드만 봅니다. Call Flow와 Risk Radar, 검색에 적용됩니다." aria-label="Folder filter"
+                data-tip="고른 폴더의 코드만 봅니다. 검색과 Risk Radar에 적용됩니다." aria-label="Folder filter"
                 className="gs-select"
                 value={activeFolder ?? ''}
                 onChange={(e) => onChangeFolder(e.target.value || null)}

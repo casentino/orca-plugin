@@ -140,7 +140,7 @@ export default function activate(orca) {
     const cached = engines.get(root);
     if (cached?.file === found.file && cached.modified === found.modified) return remember(engines, root, cached, 3);
     const {raw, labels, backend} = await readParts(found);
-    return remember(engines, root, {...found, engine:createEngine(withBackend(raw, backend), {labels})}, 3);
+    return remember(engines, root, {...found, engine:createEngine(withBackend(raw, backend), {labels, hideTests:true})}, 3);
   }
   async function mergedEngine(id) {
     const list = [];
@@ -154,7 +154,7 @@ export default function activate(orca) {
     const parts = [];
     for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
     const {raw, labels, roots} = mergeGraphs(parts);
-    return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels})}, 3);
+    return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels, hideTests:true})}, 3);
   }
   async function engineOf(id) {
     if (id?.startsWith('document:')) {
@@ -253,7 +253,7 @@ export default function activate(orca) {
     if (index + 1 < total) { remember(documents, id, {...documents.get(id), upload}, 4); return {ready:false}; }
     let raw;
     try { raw = JSON.parse(upload.parts.join('')); } catch { throw fail('This file is not valid JSON'); }
-    remember(documents, id, {engine:createEngine(raw)}, 4);
+    remember(documents, id, {engine:createEngine(raw, {hideTests:true})}, 4);
     return {ready:true};
   });
 
@@ -317,6 +317,11 @@ export default function activate(orca) {
     const place = item => { item.place = item.file ? features?.placeOf(item.file) ?? null : null; item.children.forEach(place); item.helpers.forEach(place); };
     if (features) place(flow.root);
     return flow;
+  });
+  handle('graph.cards', async ({workspaceId, unitId, ...request}) => {
+    const {engine} = await engineOf(workspaceId);
+    const files = request.mode === 'community' && unitId ? (await cachedFeatures(workspaceId)).filesOf(String(unitId)) : null;
+    return engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], files:files ?? undefined});
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));

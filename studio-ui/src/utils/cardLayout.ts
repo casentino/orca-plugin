@@ -1,0 +1,163 @@
+// Turns the files and calls from the engine into a drawing: where each card sits, and which row a line leaves from.
+import type { CardRow, CardsResult, FileCard } from './../protocol';
+import { MarkerType, type Edge, type Node } from '@xyflow/react';
+import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
+
+export const CARD_WIDTH = 296;
+export const HEAD_HEIGHT = 46;
+export const ROW_HEIGHT = 26;
+const FOOT_HEIGHT = 30;
+const PADDING = 6;
+export const MORE = 'more';
+
+export interface FileCardData extends Record<string, unknown> {
+  card: FileCard;
+  open: boolean;
+  /** Connection points with a line on them; the others would only be noise. */
+  ends: Set<string>;
+  /** Rows on the hovered way; null when nothing is hovered. */
+  lit: Set<string> | null;
+  onHover: (rowId: string | null) => void;
+  onPick: (rowId: string) => void;
+  onCenter: (nodeId: string) => void;
+  onOpenEditor: (file: string, line?: number) => void;
+  onToggleRows: (file: string) => void;
+  onFurther: (side: 'up' | 'down', file: string) => void;
+}
+export type CardNode = Node<FileCardData>;
+
+const elk = new ELK();
+const METHOD = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ANY) /;
+
+export const LAYER_COLOR: Record<string, string> = {
+  처리: '#0284c7', 화면: '#0284c7', 서비스: '#7c3aed', 유스케이스: '#7c3aed', 상태: '#7c3aed', 훅: '#7c3aed', 모델: '#d97706', 저장소: '#d97706',
+  형식: '#64748b', 작업: '#db2777', 'API 호출': '#059669', '화면 조각': '#0891b2'
+};
+export const layerColor = (layer: string | null): string => (layer && LAYER_COLOR[layer]) || '#94a3b8';
+
+/** The class most rows belong to goes to the top of the card, so the rows have room for the method. */
+export function ownerOf(card: FileCard): string | null {
+  const rows = [...card.rows, ...card.more];
+  const tally = new Map<string, number>();
+  for (const row of rows) if (row.owner) tally.set(row.owner, (tally.get(row.owner) ?? 0) + 1);
+  return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/** The end of an address says what it is about, so a long one loses its beginning. */
+export function rowText(row: CardRow, shared: string | null = null): { method: string | null; text: string; full: string } {
+  const name = (row.owner && row.owner !== shared && !row.addresses.length ? `${row.owner}.` : '') + row.label.replace(/^\./, '');
+  const address = row.addresses[0];
+  if (!address) return { method: null, text: name, full: `${row.owner ? `${row.owner}.` : ''}${row.label.replace(/^\./, '')}` };
+  const method = METHOD.exec(address)?.[1] ?? null;
+  const path = method ? address.slice(method.length + 1) : address;
+  const parts = path.split('/').filter(Boolean);
+  let kept = parts.length;
+  while (kept > 1 && parts.slice(-kept).join('/').length > 30) kept -= 1;
+  return { method, text: kept < parts.length ? `…/${parts.slice(-kept).join('/')}` : path, full: `${row.addresses.join('\n')}\n${row.owner ? `${row.owner}.` : ''}${row.label.replace(/^\./, '')}` };
+}
+
+export const rowsOf = (card: FileCard, open: boolean): CardRow[] => (open ? [...card.rows, ...card.more] : card.rows);
+const heightOf = (card: FileCard, open: boolean): number =>
+  HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING;
+
+/** Everything that leads to a row and everything it leads to, through the code beside it as well. */
+export function wayThrough(result: CardsResult, id: string): Set<string> {
+  const found = new Set([id]);
+  for (const [from, to] of [['from', 'to'], ['to', 'from']] as const) {
+    const queue = [id];
+    const seen = new Set(queue);
+    while (queue.length) {
+      const here = queue.pop()!;
+      for (const link of [...result.links, ...result.inner]) {
+        if (link[from] !== here || seen.has(link[to])) continue;
+        seen.add(link[to]);
+        found.add(link[to]);
+        queue.push(link[to]);
+      }
+    }
+  }
+  return found;
+}
+
+/** What a line ends at: the row itself, or the folded rest of its card. */
+function handles(result: CardsResult, opened: Set<string>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const card of result.cards) {
+    for (const row of card.rows) map.set(row.id, row.id);
+    for (const row of card.more) map.set(row.id, opened.has(card.file) ? row.id : MORE);
+  }
+  return map;
+}
+
+export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<string> | null): Edge[] {
+  const handle = handles(result, opened);
+  const edges = new Map<string, Edge & { on: boolean }>();
+  for (const link of result.links) {
+    const source = handle.get(link.from) ?? MORE;
+    const target = handle.get(link.to) ?? MORE;
+    const id = `${link.fromFile}|${source}>${link.toFile}|${target}`;
+    const on = !lit || (lit.has(link.from) && lit.has(link.to));
+    const known = edges.get(id);
+    if (known && (known.on || !on)) continue;
+    const color = lit && on ? 'var(--gs-accent)' : link.inferred ? 'var(--gs-inferred)' : 'var(--gs-muted)';
+    edges.set(id, {
+      id, on, source: link.fromFile, target: link.toFile, sourceHandle: `out:${source}`, targetHandle: `in:${target}`,
+      zIndex: lit && on ? 2 : 0,
+      markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
+      style: { stroke: color, strokeWidth: lit && on ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: link.inferred ? '5 4' : undefined }
+    });
+  }
+  for (const link of result.inner) {
+    const source = handle.get(link.from);
+    const target = handle.get(link.to);
+    const file = result.cards.find((card) => [...card.rows, ...card.more].some((row) => row.id === link.from))?.file;
+    if (!source || !target || source === target || source === MORE || target === MORE || !file) continue;
+    const id = `${file}|${source}~${target}`;
+    const on = !lit || (lit.has(link.from) && lit.has(link.to));
+    edges.set(id, {
+      id, on, type: 'beside', source: file, target: file, sourceHandle: `out:${source}`, targetHandle: `beside:${target}`, zIndex: 3,
+      style: { stroke: lit && on ? 'var(--gs-accent)' : 'var(--gs-muted)', strokeWidth: 1.4, opacity: on ? 0.9 : 0.12 }
+    });
+  }
+  return [...edges.values()];
+}
+
+export async function layoutCards(result: CardsResult, opened: Set<string>): Promise<Map<string, { x: number; y: number; height: number }>> {
+  const handle = handles(result, opened);
+  const port = (side: string, file: string, id: string) => `${side}|${file}|${id}`;
+  const graph: ElkNode = {
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': 'RIGHT',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '110',
+      'elk.spacing.nodeNode': '26',
+      'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+      'elk.layered.crossingMinimization.thoroughness': '20'
+    },
+    children: result.cards.map((card) => {
+      const open = opened.has(card.file);
+      const ids = [...rowsOf(card, open).map((row) => row.id), ...(card.more.length ? [MORE] : [])];
+      return {
+        id: card.file,
+        width: CARD_WIDTH,
+        height: heightOf(card, open),
+        layoutOptions: { 'elk.portConstraints': 'FIXED_POS' },
+        ports: ids.flatMap((id, i) => {
+          const y = HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2;
+          return [
+            { id: port('in', card.file, id), x: 0, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },
+            { id: port('out', card.file, id), x: CARD_WIDTH, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } }
+          ];
+        })
+      };
+    }),
+    edges: result.links.map((link, i) => ({
+      id: `l${i}`,
+      sources: [port('out', link.fromFile, handle.get(link.from) ?? MORE)],
+      targets: [port('in', link.toFile, handle.get(link.to) ?? MORE)]
+    }))
+  };
+  const placed = await elk.layout(graph);
+  return new Map((placed.children ?? []).map((child) => [child.id, { x: Math.round(child.x ?? 0), y: Math.round(child.y ?? 0), height: child.height ?? 0 }]));
+}
