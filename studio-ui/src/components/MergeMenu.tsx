@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Combine } from 'lucide-react';
 import type { WorkspaceInfo } from './../protocol';
+import { useInView } from '../utils/useInView.js';
 
 interface MergeMenuProps {
   workspaces: WorkspaceInfo[];
@@ -14,6 +15,7 @@ interface MergeMenuProps {
 export function MergeMenu({ workspaces, activeWorkspaceId, isCompact, onMerge, onToast }: MergeMenuProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const menuRef = useInView<HTMLDivElement>(open);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const projects = workspaces.filter((ws) => !ws.id.startsWith('merged:') && !ws.id.startsWith('document:'));
@@ -76,7 +78,7 @@ export function MergeMenu({ workspaces, activeWorkspaceId, isCompact, onMerge, o
         {!isCompact && <span>합치기</span>}
       </button>
       {open && (
-        <div className="gs-chat-popover gs-merge-popover" role="dialog" aria-label="합쳐 볼 프로젝트">
+        <div ref={menuRef} className="gs-chat-popover gs-merge-popover" role="dialog" aria-label="합쳐 볼 프로젝트">
           <div className="gs-chat-label">합쳐 볼 프로젝트</div>
           <div className="gs-merge-list">
             {projects.map((ws) => (

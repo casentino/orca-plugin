@@ -867,3 +867,7 @@ span.gs-flow-fold {
   margin-block-start: 3px;
   accent-color: var(--gs-accent);
 }
+/* Menus opened from the top bar go over the drawers below it. */
+.gs-topbar {
+  z-index: 55;
+}

@@ -6,6 +6,7 @@ import type {
   PromptTemplateId
 } from './../protocol';
 import { Copy, MessageSquarePlus, Play, Send, Sparkles } from 'lucide-react';
+import { useInView } from '../utils/useInView.js';
 
 export interface ChatTransferMenuProps {
   bridge: HostBridge;
@@ -77,6 +78,7 @@ export function ChatTransferMenu({
   const tplId = useId();
   const targetId = useId();
   const [open, setOpen] = useState(false);
+  const menuRef = useInView<HTMLDivElement>(open);
   const [template, setTemplate] = useState<PromptTemplateId>(defaultTemplate);
   const [targets, setTargets] = useState<ChatTarget[]>([]);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
@@ -228,6 +230,7 @@ export function ChatTransferMenu({
 
       {open && (
         <div
+          ref={menuRef}
           className={`gs-chat-popover${placement === 'up' ? ' gs-chat-popover--up' : ''}`}
           role="dialog"
           aria-label="Send graph context to chat"
