@@ -8,7 +8,8 @@ interface RadarLensProps {
   summary: GraphSummary;
   language?: string | null;
   folder?: string | null;
-  onShowCalls: (nodeId: string) => void;
+  onInspectInDag: (nodeId: string, mode?: 'ego' | 'blast') => void;
+  onOpenCommunityInDag: (communityId: string) => void;
   onShowFlow: (nodeId: string) => void;
   onSearchFile: (filePath: string) => void;
   onToast: (message: string) => void;
@@ -20,7 +21,8 @@ export function RadarLens({
   summary,
   language,
   folder,
-  onShowCalls,
+  onInspectInDag,
+  onOpenCommunityInDag,
   onShowFlow,
   onSearchFile,
   onToast
@@ -89,7 +91,7 @@ export function RadarLens({
               God Nodes
             </span>
             <span style={{ fontSize: 11, color: 'var(--gs-muted)', fontWeight: 400 }}>
-              눌러서 호출 보기
+              Click to trace DAG
             </span>
           </h2>
           <div className="gs-list-stack">
@@ -100,7 +102,7 @@ export function RadarLens({
                   <button
                     type="button"
                     className="gs-row-click"
-                    data-tip={`이 코드를 부르는 곳과 부르는 것을 봅니다.\n연결이 많을수록 고칠 때 영향이 큽니다.`} onClick={() => onShowCalls(g.id)}
+                    data-tip={`이 코드의 앞뒤 연결을 그림으로 봅니다.\n연결이 많을수록 고칠 때 영향이 큽니다.`} onClick={() => onInspectInDag(g.id, 'ego')}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, inlineSize: '100%' }}>
                       <span style={{ fontWeight: 600 }}>{g.label}</span>
@@ -154,7 +156,7 @@ export function RadarLens({
                 <button
                   type="button"
                   className="gs-row-click"
-                  data-tip={`서로를 import하며 도는 파일들입니다. 눌러서 첫 파일의 호출을 봅니다.\n${cycle.files.join('\n')}`} onClick={() => onSearchFile(cycle.files[0])}
+                  data-tip={`서로를 import하며 도는 파일들입니다. 눌러서 그림으로 봅니다.\n${cycle.files.join('\n')}`} onClick={() => onSearchFile(cycle.files[0])}
                 >
                   <div className="gs-cycle-chain">
                     {cycle.files.map((file, fIdx) => {
@@ -209,7 +211,7 @@ export function RadarLens({
                   <button
                     type="button"
                     className="gs-row-click"
-                    data-tip="서로 많이 연결된 코드 묶음입니다. 눌러서 이 안에서 가장 많이 연결된 코드를 봅니다." disabled={!c.topNodes[0]} onClick={() => onShowCalls(c.topNodes[0].id)}
+                    data-tip="서로 많이 연결된 코드 묶음입니다. 눌러서 묶음 안을 그림으로 봅니다." onClick={() => onOpenCommunityInDag(c.id)}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, inlineSize: '100%' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
@@ -271,9 +273,9 @@ export function RadarLens({
                     <button
                       type="button"
                       className="gs-mini-btn"
-                      data-tip="이 코드를 부르는 곳과 부르는 것을 봅니다." onClick={() => onShowCalls(s.sourceId!)}
+                      data-tip="앞뒤 연결을 그림으로 봅니다." onClick={() => onInspectInDag(s.sourceId!, 'ego')}
                     >
-                      호출 보기
+                      Trace in DAG
                     </button>
                   )}
                   {s.sourceId && (

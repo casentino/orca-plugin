@@ -364,12 +364,10 @@ export interface AgentLaunchResult {
   error?: string;
 }
 
-/** `path` is only opened by an agent that asked for one. */
-export type CallMode = 'around' | 'impact' | 'path';
 export interface GraphNavigatePayload {
   workspaceId?: string;
-  lens?: 'features' | 'flow' | 'calls' | 'radar';
-  callMode?: CallMode;
+  lens?: 'features' | 'flow' | 'dag' | 'radar';
+  dagMode?: SubgraphMode;
   nodeId?: string;
   targetNodeId?: string;
   communityId?: string;
@@ -456,27 +454,6 @@ export interface CallPair extends FeatureUnit {
   targetCount: number;
   targets: CallTarget[];
 }
-export interface AroundItem extends CallSymbol {
-  at: { file: string; line: number | null };
-  relation: string;
-  inferred: boolean;
-  times: number;
-  /** The method or function inside the picked class or file that the call goes through. */
-  through: string | null;
-  place?: { id: string; name: string } | null;
-}
-export interface ImpactItem extends CallSymbol {
-  /** How many calls away. */
-  hop: number;
-  inferred: boolean;
-  place?: { id: string; name: string } | null;
-}
-export interface AroundResult {
-  node: CallSymbol & { place?: { id: string; name: string } | null };
-  callers: { items: AroundItem[]; total: number };
-  callees: { items: AroundItem[]; total: number };
-  impact: { addresses: ImpactItem[]; items: ImpactItem[]; cut: boolean };
-}
 export interface FeatureCalls {
   uses: { units: CallPair[]; shared: CallPair[] };
   usedBy: { units: CallPair[]; shared: CallPair[] };
@@ -535,10 +512,6 @@ export interface GraphifyRpcMap {
   'graph.flow': {
     input: { workspaceId: string; nodeId: string; up: boolean };
     output: FlowResult | null;
-  };
-  'graph.around': {
-    input: { workspaceId: string; nodeId: string };
-    output: AroundResult | null;
   };
   'features.list': {
     input: { workspaceId: string };
@@ -646,6 +619,13 @@ export type GraphifyHostEvent =
   | { type: 'graph.navigate'; payload: GraphNavigatePayload }
   | { type: 'theme.changed'; mode: 'dark' | 'light' };
 
+export interface ExportPayload {
+  filename: string;
+  mimeType: string;
+  content: string;
+  encoding: 'utf8' | 'base64';
+}
+
 export interface HostCapabilities {
   lineJump: boolean;
   cursorSync: boolean;
@@ -664,6 +644,7 @@ export interface HostBridge {
     input: GraphifyRpcMap[K]['input']
   ): Promise<GraphifyRpcMap[K]['output']>;
   onEvent(handler: (event: GraphifyHostEvent) => void): () => void;
+  saveExport(payload: ExportPayload): Promise<{ saved: boolean }>;
   getInitialDocument?(): Promise<string | null>;
   /** Only the sidebar panel has this: it opens the studio in a window of its own. */
   openWindow?(workspaceId: string): Promise<void>;

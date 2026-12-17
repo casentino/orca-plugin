@@ -1,3 +1,4 @@
+import '@xyflow/react/dist/style.css';
 import './styles/theme.css';
 import './styles/additions.css';
 

@@ -21,6 +21,10 @@
   opacity: 0.5;
   cursor: default;
 }
+.gs-tests-none {
+  font-size: 11px;
+  color: var(--gs-muted);
+}
 .gs-search-hit-note {
   font-size: 11px;
   color: var(--gs-muted);
@@ -319,24 +323,6 @@
   color: var(--gs-fg);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.gs-calls--code {
-  align-items: flex-start;
-}
-.gs-calls--code .gs-calls-middle {
-  margin-block-start: 20px;
-}
-.gs-calls-group {
-  margin-block-end: 4px;
-}
-.gs-calls-row .gs-feature-path {
-  font-family: var(--gs-font-mono);
-  font-size: 11.5px;
-}
-.gs-calls-step {
-  display: block;
-  margin-inline-start: 8px;
-  color: var(--gs-muted);
 }
 .gs-calls-unit {
   display: flex;

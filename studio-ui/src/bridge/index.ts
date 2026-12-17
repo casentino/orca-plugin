@@ -1,5 +1,6 @@
 // Written for this plugin: connects the studio UI to our own worker through Orca's frame API.
 import type {
+  ExportPayload,
   GraphifyHostEvent,
   GraphifyRpcMap,
   GraphifyRpcMethod,
@@ -44,6 +45,13 @@ const DOCUMENT_WAIT_MS = 8000;
 
 function detectSurface(): 'panel' | 'editor' {
   return document.getElementById('root')?.dataset.surface === 'editor' ? 'editor' : 'panel';
+}
+
+function toBytes(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
 export function detectHostBridge(): HostBridge {
@@ -219,6 +227,24 @@ export function detectHostBridge(): HostBridge {
     openWindow:
       surface === 'panel' && !ownWindow
         ? async (workspaceId) => void (await call('studio.openWindow', { workspaceId }))
-        : undefined
+        : undefined,
+    async saveExport(payload: ExportPayload): Promise<{ saved: boolean }> {
+      const data = payload.encoding === 'base64' ? toBytes(payload.content) : payload.content;
+      if (orca.files) {
+        const result = await orca.files.saveAs({
+          suggestedName: payload.filename,
+          mimeType: payload.mimeType,
+          data
+        });
+        return { saved: result.status === 'saved' };
+      }
+      const url = URL.createObjectURL(new Blob([data], { type: payload.mimeType }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = payload.filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return { saved: true };
+    }
   };
 }

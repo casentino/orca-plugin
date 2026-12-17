@@ -7,6 +7,7 @@ import type {
 } from './../protocol';
 import {
   Activity,
+  Download,
   ExternalLink,
   GitBranch,
   LayoutGrid,
@@ -15,13 +16,13 @@ import {
   RefreshCw,
   Search,
   Wrench,
-  ArrowLeftRight,
+  Waypoints,
   X
 } from 'lucide-react';
 
 import { MergeMenu } from './MergeMenu';
 
-export type ActiveLens = 'features' | 'flow' | 'calls' | 'radar';
+export type ActiveLens = 'features' | 'flow' | 'dag' | 'radar';
 
 interface TopBarProps {
   workspaces: WorkspaceInfo[];
@@ -38,6 +39,9 @@ interface TopBarProps {
   onToast: (message: string) => void;
   onToggleTools?: () => void;
   toolsOpen: boolean;
+  onExport?: () => void;
+  exportLabel: string;
+  canExport: boolean;
   onSearchQuery: (query: string) => Promise<SearchHit[]>;
   onSelectSearchHit: (hit: SearchHit) => void;
   activeLanguage: string | null;
@@ -64,6 +68,9 @@ export function TopBar({
   onToast,
   onToggleTools,
   toolsOpen,
+  onExport,
+  exportLabel,
+  canExport,
   onSearchQuery,
   onSelectSearchHit,
   activeLanguage,
@@ -193,12 +200,12 @@ export function TopBar({
         <button
           type="button"
           role="tab"
-          data-tip="코드 하나를 부르는 곳과 부르는 것, 고치면 영향받는 곳을 봅니다." aria-selected={activeLens === 'calls'}
+          data-tip="코드 하나의 앞뒤 연결을 그림으로 보고, 고치면 영향받는 곳을 찾습니다." aria-selected={activeLens === 'dag'}
           className="gs-tab"
-          onClick={() => onChangeLens('calls')}
+          onClick={() => onChangeLens('dag')}
         >
-          <ArrowLeftRight size={13} aria-hidden="true" />
-          <span>호출</span>
+          <Waypoints size={13} aria-hidden="true" />
+          <span>{isCompact ? 'DAG' : 'Call Flow & Blast'}</span>
         </button>
         <button
           type="button"
@@ -360,11 +367,22 @@ export function TopBar({
             {!isCompact && <span>새 창</span>}
           </button>
         )}
+
+        {onExport && (
+          <button
+            type="button"
+            className="gs-btn"
+            onClick={onExport}
+            disabled={!canExport}
+            data-tip="지금 보이는 그림을 SVG 파일로 저장합니다." aria-label={`Export ${exportLabel}`}
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>{exportLabel}</span>
+          </button>
+        )}
       </div>
 
-      {/* Elsewhere it only narrows the search, so it shows there when it is in use. */}
       {summary?.loaded &&
-        (activeLens === 'radar' || activeLanguage || activeFolder) &&
         ((summary.availableLanguages?.length ?? 0) > 1 ||
           (summary.availableFolders?.length ?? 0) > 1) && (
           <div className="gs-filter-bar" role="region" aria-label="Language and folder filters">
@@ -383,7 +401,7 @@ export function TopBar({
                     key={lang.id}
                     type="button"
                     className="gs-chip"
-                    data-tip={`${lang.label} 코드만 봅니다. 다시 누르면 모두 봅니다.\n검색과 Risk Radar에 적용됩니다.`} aria-pressed={activeLanguage === lang.id}
+                    data-tip={`${lang.label} 코드만 봅니다. 다시 누르면 모두 봅니다.\nCall Flow와 Risk Radar, 검색에 적용됩니다.`} aria-pressed={activeLanguage === lang.id}
                     onClick={() => onChangeLanguage(activeLanguage === lang.id ? null : lang.id)}
                   >
                     <span>{lang.label}</span>
@@ -395,7 +413,7 @@ export function TopBar({
 
             {(summary.availableFolders?.length ?? 0) > 1 && (
               <select
-                data-tip="고른 폴더의 코드만 봅니다. 검색과 Risk Radar에 적용됩니다." aria-label="Folder filter"
+                data-tip="고른 폴더의 코드만 봅니다. Call Flow와 Risk Radar, 검색에 적용됩니다." aria-label="Folder filter"
                 className="gs-select"
                 value={activeFolder ?? ''}
                 onChange={(e) => onChangeFolder(e.target.value || null)}

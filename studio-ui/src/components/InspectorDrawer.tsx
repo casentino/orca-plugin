@@ -1,5 +1,5 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
-import { ArrowLeftRight, ExternalLink, ListTree, Pin, X } from 'lucide-react';
+import { ExternalLink, Flame, ListTree, Pin, X } from 'lucide-react';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 interface InspectorDrawerProps {
@@ -14,7 +14,7 @@ interface InspectorDrawerProps {
   onTogglePin: (nodeId: string, label: string) => void;
   onClose: () => void;
   onOpenEditor: (sourceFile: string, line?: number) => void;
-  onShowCalls: (nodeId: string) => void;
+  onBlastRadius: (nodeId: string) => void;
   onShowFlow: (nodeId: string) => void;
   onSelectNeighbor: (nodeId: string) => void;
   onToast: (message: string) => void;
@@ -81,7 +81,7 @@ export function InspectorDrawer({
   onTogglePin,
   onClose,
   onOpenEditor,
-  onShowCalls,
+  onBlastRadius,
   onShowFlow,
   onSelectNeighbor,
   onToast
@@ -142,9 +142,9 @@ export function InspectorDrawer({
               </button>
             )}
 
-            <button type="button" className="gs-btn" data-tip="부르는 곳, 부르는 것, 고치면 영향받는 곳을 봅니다." onClick={() => onShowCalls(detail.id)}>
-              <ArrowLeftRight size={13} aria-hidden="true" />
-              <span>호출</span>
+            <button type="button" className="gs-btn" data-tip="이 코드를 고치면 영향을 받을 수 있는 곳을 그림으로 봅니다." onClick={() => onBlastRadius(detail.id)}>
+              <Flame size={13} aria-hidden="true" />
+              <span>Blast Radius</span>
             </button>
 
             <button
@@ -172,6 +172,15 @@ export function InspectorDrawer({
             />
           </div>
 
+          {detail.tests && detail.tests.total > 0 &&
+            renderGroupList(
+              `관련 테스트 ${detail.tests.total}개`,
+              { '가까운 순서': detail.tests.items },
+              onSelectNeighbor
+            )}
+          {detail.tests?.total === 0 && detail.isCallable && (
+            <div className="gs-tests-none">이 코드로 이어지는 테스트를 찾지 못했습니다.</div>
+          )}
           {renderGroupList('Incoming', detail.incoming, onSelectNeighbor)}
           {renderGroupList('Outgoing', detail.outgoing, onSelectNeighbor)}
         </div>

@@ -19,11 +19,17 @@ export function Tooltips() {
       setShown(null);
     };
     const aim = (from: EventTarget | null, delay: number): void => {
-      const target = from instanceof Element ? from.closest('[data-tip]') : null;
+      const target = from instanceof Element ? from.closest('[data-tip], .react-flow__controls-button') : null;
       if (target === current) return;
       hide();
       if (!target) return;
       current = target;
+      // The graph library only knows `title`, which would bring up the browser's own tooltip as well.
+      const title = target.getAttribute('title');
+      if (title) {
+        target.setAttribute('data-tip', title);
+        target.removeAttribute('title');
+      }
       timer = setTimeout(() => {
         const text = target.getAttribute('data-tip');
         if (!text || !target.isConnected) return;

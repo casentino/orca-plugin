@@ -29,6 +29,16 @@ export default defineConfig({
           ) {
             return 'vendor-react';
           }
+          if (
+            id.includes('/node_modules/@xyflow/') ||
+            id.includes('/node_modules/d3-') ||
+            id.includes('/node_modules/zustand/')
+          ) {
+            return 'vendor-xyflow';
+          }
+          if (id.includes('/node_modules/elkjs/')) {
+            return 'vendor-elk';
+          }
           return undefined;
         }
       }
