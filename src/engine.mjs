@@ -1,10 +1,7 @@
 // Answers everything the studio UI asks about a graph. Pure: no filesystem, network or packages.
 import {createFlow} from './flow.mjs';
 import {normalize} from './graph.mjs';
-import {layout} from './layout.mjs';
 
-const PAGE_BYTES = 420_000;
-const SUPERGRAPH_NODES = 5000;
 const PALETTE = ['#38bdf8','#34d399','#f59e0b','#a78bfa','#fb7185','#2dd4bf','#fb923c','#60a5fa','#c084fc','#4ade80','#f472b6','#facc15','#818cf8','#22d3ee','#e879f9','#a3e635'];
 const LANGUAGES = [
   ['python','Python','py pyw pyi'],['typescript','TypeScript','ts tsx mts cts'],['javascript','JavaScript','js jsx mjs cjs'],
@@ -41,7 +38,6 @@ const FILLER = new Set('a an the is are was do does did how what where which whe
 const PARTICLE = /(?<=[가-힣]{2})(에서는|에서|으로|부터|까지|에게|하는|하고|하나|하기|해서|해요|합니다|되는|해|은|는|이|가|을|를|의|에|로|와|과|도|만)$/;
 const lineNumber = text => { const match = /\d+/.exec(text); return match ? Number(match[0]) : undefined; };
 const location = n => n.file ? n.file + (n.line ? ':' + n.line : '') : 'external';
-const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const clamp = (value, low, high, fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, Math.floor(value))) : fallback;
 
 export function createEngine(raw, {labels = {}} = {}) {
@@ -76,8 +72,6 @@ export function createEngine(raw, {labels = {}} = {}) {
     community.label = `C${community.id}: ${name}`;
   });
 
-  let positions;
-  const position = () => positions ??= layout(nodes.length, ordered.map(c => c.members.map(n => n.index)), links.map(l => [l.from.index, l.to.index]));
 
   function facet(list, key, label) {
     const totals = new Map();
@@ -153,53 +147,11 @@ export function createEngine(raw, {labels = {}} = {}) {
         relation:link.relation, confidence:'INFERRED',
         why:(link.from.folder === link.to.folder ? '' : `Crosses ${link.from.folder} → ${link.to.folder}; `) + `inferred link between ${communities.get(link.from.community).label} and ${communities.get(link.to.community).label}`
       })),
-      superGraphThresholdExceeded:active.length > SUPERGRAPH_NODES,
       defaultFocusNodeId:(gods.find(n => !isTest(n.file)) ?? gods[0] ?? [...active].sort(byDegree)[0])?.id,
       availableLanguages:facet(nodes, 'language', id => LANGUAGE_LABEL.get(id) ?? id),
       availableFolders:facet(nodes, 'folder', id => id === '(root)' ? id : id + '/'),
       activeFilter:{...(filter.language && {language:filter.language}), ...(filter.folder && {folder:filter.folder})}
     };
-  }
-
-  function supergraph(active, allowed) {
-    const sizes = new Map(), pairs = new Map();
-    for (const n of active) count(sizes, n.community);
-    const shown = ordered.filter(c => sizes.has(c.id)).slice(0, 200), ids = new Set(shown.map(c => c.id));
-    for (const link of links) {
-      const s = link.from.community, t = link.to.community;
-      if (s === t || !ids.has(s) || !ids.has(t) || !allowed(link)) continue;
-      const key = JSON.stringify([s, t]), pair = pairs.get(key) ?? {s:'community:' + s, t:'community:' + t, r:'bridges', w:0};
-      pair.w++; if (link.inferred) pair.inf = 1; pairs.set(key, pair);
-    }
-    const at = layout(shown.length, shown.map((_, i) => [i]), [...pairs.values()].map(p => [shown.findIndex(c => 'community:' + c.id === p.s), shown.findIndex(c => 'community:' + c.id === p.t)]));
-    const out = shown.map((c, i) => ({id:'community:' + c.id, l:`${c.label} (${sizes.get(c.id)})`, c:c.id, t:'community', d:sizes.get(c.id), x:at.x[i], y:at.y[i]}));
-    const edges = [...pairs.values()].sort((a, b) => b.w - a.w).slice(0, 3000);
-    return {mode:'supergraph', page:0, totalPages:1, nextCursor:null, nodes:out, edges, totalNodes:out.length, totalEdges:edges.length};
-  }
-
-  function macroPage(request = {}) {
-    const keep = inFacet(request), chosen = request.communityIds?.length ? new Set(request.communityIds.map(String)) : null, query = request.search?.trim().toLowerCase();
-    const visible = n => keep(n) && (!chosen || chosen.has(n.community)) && (request.includeRationale !== false || n.fileType !== 'rationale')
-      && (request.includeExternal !== false || !n.external) && (!query || n.label.toLowerCase().includes(query) || n.file.toLowerCase().includes(query));
-    const active = nodes.filter(visible), included = new Set(active);
-    const allowed = link => (request.includeInferred !== false || !link.inferred) && included.has(link.from) && included.has(link.to);
-    if (active.length > SUPERGRAPH_NODES) return supergraph(active, allowed);
-    const edges = links.filter(allowed), limit = clamp(request.limit, 50, 2000, 600), at = position();
-    // One cursor walks nodes, then edges; the UI joins all pages before drawing.
-    let cursor = clamp(Number(request.cursor ?? 0), 0, active.length + edges.length, 0), size = 2000;
-    const start = cursor, page = {nodes:[], edges:[]};
-    while (cursor < active.length && page.nodes.length < limit && size < PAGE_BYTES) {
-      const n = active[cursor++];
-      const item = {id:n.id, l:n.label, c:n.community, t:n.fileType, d:n.degree, x:at.x[n.index], y:at.y[n.index], ...(n.file && {f:n.file}), ...(n.line && {s:lineNumber(n.line)}), ...(n.external && {ext:true})};
-      size += bytes(item) + 1; page.nodes.push(item);
-    }
-    while (cursor >= active.length && cursor < active.length + edges.length && size < PAGE_BYTES) {
-      const link = edges[cursor++ - active.length];
-      const item = {s:link.source, t:link.target, r:link.relation, ...(link.inferred && {inf:1}), w:link.weight};
-      size += bytes(item) + 1; page.edges.push(item);
-    }
-    const all = active.length + edges.length, done = cursor >= all, step = Math.max(1, cursor - start);
-    return {mode:'full', page:Math.floor(start / step), totalPages:Math.max(1, Math.ceil(all / step)), nextCursor:done ? null : String(cursor), ...page, totalNodes:active.length, totalEdges:edges.length};
   }
 
   function subgraph(request = {}) {
@@ -427,6 +379,6 @@ export function createEngine(raw, {labels = {}} = {}) {
     return {title, markdown, tokenEstimate:Math.ceil(markdown.length / 4), nodeCount, fileCount:files.size};
   }
 
-  return {summary, macroPage, subgraph, nodeDetail, search, context, flow:createFlow({byId, outgoing, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
+  return {summary, subgraph, nodeDetail, search, context, flow:createFlow({byId, outgoing, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
     version:raw.graph?.graphify_version == null ? null : String(raw.graph.graphify_version), schema:raw.graph?.schema_version == null ? null : String(raw.graph.schema_version)};
 }

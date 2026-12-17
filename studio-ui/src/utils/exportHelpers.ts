@@ -104,27 +104,3 @@ export function serializeDagToSvg(
     `</svg>`
   ].join('\n');
 }
-
-export function compositeCanvasesToPngBase64(
-  canvases: HTMLCanvasElement[],
-  width: number,
-  height: number,
-  background = '#0b0f17'
-): string | null {
-  if (typeof document === 'undefined' || width <= 0 || height <= 0) return null;
-  const out = document.createElement('canvas');
-  out.width = width;
-  out.height = height;
-  const ctx = out.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, width, height);
-  for (const layer of canvases) {
-    if (layer.width > 0 && layer.height > 0) {
-      ctx.drawImage(layer, 0, 0, width, height);
-    }
-  }
-  const dataUrl = out.toDataURL('image/png');
-  const idx = dataUrl.indexOf(',');
-  return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
-}

@@ -1,6 +1,5 @@
 import {assert,test} from 'orca/testing'
 import {createEngine} from './engine.mjs'
-import {layout} from './layout.mjs'
 import activate from './worker.mjs'
 import {TAB_FOLDER} from './location.mjs'
 import {installApp} from './install.mjs'
@@ -37,18 +36,6 @@ test('an unconnected path returns both ends and no edge',()=>{
   const r=createEngine(raw()).subgraph({mode:'path',nodeId:'a',targetNodeId:'lonely'})
   assert.deepEqual(r.nodes.map((n:any)=>n.id),['a','lonely']);assert.equal(r.edges.length,0)
 })
-test('map pages join into the whole graph and stay under the size limit',()=>{
-  const nodes=Array.from({length:1500},(_,i)=>node('n'+i,i%9,'src/f'+i+'.ts'))
-  const links=Array.from({length:9000},(_,i)=>({source:'n'+i%1500,target:'n'+(i*7+1)%1500,relation:'calls'}))
-  const e=createEngine({nodes,links});let cursor:any=null,n=0,l=0,pages=0
-  do{const p=e.macroPage({cursor,limit:600});assert.ok(JSON.stringify(p).length<450000);n+=p.nodes.length;l+=p.edges.length;cursor=p.nextCursor;pages++}while(cursor&&pages<100)
-  assert.equal(n,1500);assert.equal(l,9000)
-})
-test('graphs over 5,000 symbols are drawn as communities',()=>{
-  const e=createEngine({nodes:Array.from({length:5001},(_,i)=>node('n'+i,i%3,'a.ts')),links:[]})
-  assert.equal(e.macroPage({}).mode,'supergraph')
-  assert.equal(e.macroPage({communityIds:['1']}).mode,'full')
-})
 test('related tests are found through callers and endpoints, not through where code sits',()=>{
   const t=(id:string,file:string)=>({...node(id,0,file),label:id})
   const e=createEngine({nodes:[t('save()','a.py'),t('view()','a.py'),t('GET /x','u.py'),t('test_view()','tests/test_a.py'),t('helper()','tests/test_a.py'),t('test_save()','tests/test_b.py'),t('test_a.py','tests/test_a.py'),t('ui.test.ts','ui.test.ts'),t('alone()','b.py')],links:[
@@ -66,12 +53,6 @@ test('a question finds code by its name or comment, and plain searches stay exac
   assert.equal(e.search({query:'결제'}).hits[0].note,'주문을 결제합니다')
   assert.deepEqual(ids('icon_search'),['icon_search']);assert.deepEqual(ids('nothing'),[])
 })
-test('layout is repeatable and finite, even for links between coincident nodes',()=>{
-  const run=()=>layout(6,[[0,1,2],[3,4],[5]],[[0,1],[1,3],[2,2]])
-  assert.deepEqual(run(),run())
-  assert.ok([...run().x,...run().y].every(Number.isFinite))
-})
-
 function host(state:string,focused='w'){
   const handlers:any={},sent:any[]=[]
   activate({log(){},commands:{register(){}},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string,params:any){

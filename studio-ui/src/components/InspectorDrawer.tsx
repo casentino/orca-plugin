@@ -1,5 +1,5 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
-import { ExternalLink, Flame, ListTree, LocateFixed, Pin, X } from 'lucide-react';
+import { ExternalLink, Flame, ListTree, Pin, X } from 'lucide-react';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 interface InspectorDrawerProps {
@@ -16,7 +16,6 @@ interface InspectorDrawerProps {
   onOpenEditor: (sourceFile: string, line?: number) => void;
   onBlastRadius: (nodeId: string) => void;
   onShowFlow: (nodeId: string) => void;
-  onFocusInMap: (nodeId: string) => void;
   onSelectNeighbor: (nodeId: string) => void;
   onToast: (message: string) => void;
 }
@@ -83,7 +82,6 @@ export function InspectorDrawer({
   onOpenEditor,
   onBlastRadius,
   onShowFlow,
-  onFocusInMap,
   onSelectNeighbor,
   onToast
 }: InspectorDrawerProps) {
@@ -150,11 +148,6 @@ export function InspectorDrawer({
             <button type="button" className="gs-btn" onClick={() => onBlastRadius(detail.id)}>
               <Flame size={13} aria-hidden="true" />
               <span>Blast Radius</span>
-            </button>
-
-            <button type="button" className="gs-btn" onClick={() => onFocusInMap(detail.id)}>
-              <LocateFixed size={13} aria-hidden="true" />
-              <span>Focus in Map</span>
             </button>
 
             <button

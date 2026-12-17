@@ -10,7 +10,7 @@ interface RadarLensProps {
   folder?: string | null;
   onInspectInDag: (nodeId: string, mode?: 'ego' | 'blast') => void;
   onOpenCommunityInDag: (communityId: string) => void;
-  onFocusInMap: (nodeId: string) => void;
+  onShowFlow: (nodeId: string) => void;
   onSearchFile: (filePath: string) => void;
   onToast: (message: string) => void;
 }
@@ -23,7 +23,7 @@ export function RadarLens({
   folder,
   onInspectInDag,
   onOpenCommunityInDag,
-  onFocusInMap,
+  onShowFlow,
   onSearchFile,
   onToast
 }: RadarLensProps) {
@@ -56,9 +56,7 @@ export function RadarLens({
         <div className="gs-kpi-card">
           <span className="gs-kpi-label">Communities</span>
           <span className="gs-kpi-value">{stats.communities}</span>
-          <span className="gs-kpi-sub">
-            {summary.superGraphThresholdExceeded ? 'Supergraph mode active' : 'Full map mode'}
-          </span>
+          <span className="gs-kpi-sub">groups of closely linked code</span>
         </div>
 
         <div className="gs-kpi-card">
@@ -284,9 +282,9 @@ export function RadarLens({
                     <button
                       type="button"
                       className="gs-mini-btn"
-                      onClick={() => onFocusInMap(s.sourceId!)}
+                      onClick={() => onShowFlow(s.sourceId!)}
                     >
-                      Focus in Map
+                      흐름 보기
                     </button>
                   )}
                   <ChatTransferMenu

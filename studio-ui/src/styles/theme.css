@@ -462,28 +462,6 @@ button {
   flex-shrink: 0;
 }
 
-.gs-sigma-viewport {
-  position: relative;
-  flex: 1 1 0;
-  min-block-size: 280px;
-  inline-size: 100%;
-  background: radial-gradient(
-    circle at 50% 45%,
-    color-mix(in srgb, var(--gs-accent) 6%, var(--gs-bg)),
-    var(--gs-bg) 72%
-  );
-}
-
-.gs-sigma-overlay-controls {
-  position: absolute;
-  inset-block-end: 12px;
-  inset-inline-start: 12px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  z-index: 10;
-}
-
 .gs-legend-bar {
   position: absolute;
   inset-block-end: 12px;

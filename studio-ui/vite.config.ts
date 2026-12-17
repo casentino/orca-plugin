@@ -29,9 +29,6 @@ export default defineConfig({
           ) {
             return 'vendor-react';
           }
-          if (id.includes('/node_modules/sigma/') || id.includes('/node_modules/graphology')) {
-            return 'vendor-sigma';
-          }
           if (
             id.includes('/node_modules/@xyflow/') ||
             id.includes('/node_modules/d3-') ||

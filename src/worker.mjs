@@ -150,7 +150,7 @@ export default function activate(orca) {
     if (cached?.modified === modified) return remember(engines, id, cached, 3);
     let size = 0;
     for (const w of list) size += (await stat(w.found.file)).size;
-    if (size > MAX_MERGED_BYTES) throw fail('합친 그래프가 너무 커서 지도로는 볼 수 없습니다. 기능 탭은 볼 수 있습니다.');
+    if (size > MAX_MERGED_BYTES) throw fail('합친 그래프가 너무 커서 흐름과 연결은 볼 수 없습니다. 기능 탭은 볼 수 있습니다.');
     const parts = [];
     for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
     const {raw, labels, roots} = mergeGraphs(parts);
@@ -177,7 +177,7 @@ export default function activate(orca) {
   }
   const EMPTY = {
     stats:{nodes:0,links:0,communities:0,files:0,extractedLinks:0,inferredLinks:0,relations:{},fileTypes:{}},
-    communities:[], gods:[], cycles:[], surprises:[], superGraphThresholdExceeded:false
+    communities:[], gods:[], cycles:[], surprises:[]
   };
   function describe(id, name, graphPath, engine, headCommit, filter) {
     const builtAtCommit = engine?.builtAtCommit ?? null;
@@ -235,7 +235,6 @@ export default function activate(orca) {
     else if (!input.workspaceId?.startsWith('document:')) engines.delete((await resolve(input.workspaceId)).root);
     return summarize(input);
   });
-  handle('graph.macroPage', async input => (await engineOf(input.workspaceId)).engine.macroPage(input));
   handle('graph.subgraph', async input => (await engineOf(input.workspaceId)).engine.subgraph(input));
   handle('graph.nodeDetail', async input => (await engineOf(input.workspaceId)).engine.nodeDetail(input.id));
   handle('graph.search', async input => (await engineOf(input.workspaceId)).engine.search(input));
@@ -486,7 +485,7 @@ export default function activate(orca) {
       navigation = {token:action.token, payload:
         action.name === 'graphify_show_path' ? {workspaceId, lens:'dag', dagMode:'path', nodeId:ids[0], targetNodeId:ids.at(-1), note} :
         action.name === 'graphify_show_community' ? {workspaceId, lens:'dag', dagMode:'community', communityId:String(action.community), note} :
-        {workspaceId, lens:'map', nodeId:ids[0], note}};
+        {workspaceId, lens:'flow', nodeId:ids[0], note}};
     }
     return {focused, modified:(await graphFile(root))?.modified ?? null, navigation};
   });

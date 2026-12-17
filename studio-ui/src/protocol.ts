@@ -139,57 +139,10 @@ export interface GraphSummary {
   gods: GodNodeInfo[];
   cycles: CycleInfo[];
   surprises: SurpriseInfo[];
-  superGraphThresholdExceeded: boolean;
   defaultFocusNodeId?: string;
   availableLanguages?: FacetCount[];
   availableFolders?: FacetCount[];
   activeFilter?: { language?: string; folder?: string };
-}
-
-/** Compact node representation for Sigma WebGL macro pagination (< 450 KB pages). */
-export interface CompactMacroNode {
-  id: string;
-  l: string;
-  c: string;
-  t: string;
-  d: number;
-  x: number;
-  y: number;
-  f?: string;
-  s?: number;
-  ext?: boolean;
-}
-
-export interface CompactMacroEdge {
-  s: string;
-  t: string;
-  r: string;
-  inf?: 1;
-  w?: number;
-}
-
-export interface MacroPageRequest {
-  workspaceId?: string;
-  cursor?: string | null;
-  limit?: number;
-  communityIds?: string[];
-  includeInferred?: boolean;
-  includeRationale?: boolean;
-  includeExternal?: boolean;
-  search?: string;
-  language?: string;
-  folder?: string;
-}
-
-export interface MacroPageResult {
-  mode: 'full' | 'supergraph';
-  page: number;
-  totalPages: number;
-  nextCursor: string | null;
-  nodes: CompactMacroNode[];
-  edges: CompactMacroEdge[];
-  totalNodes: number;
-  totalEdges: number;
 }
 
 export type SubgraphMode = 'community' | 'ego' | 'blast' | 'path';
@@ -413,7 +366,7 @@ export interface AgentLaunchResult {
 
 export interface GraphNavigatePayload {
   workspaceId?: string;
-  lens?: 'map' | 'dag' | 'radar';
+  lens?: 'features' | 'flow' | 'dag' | 'radar';
   dagMode?: SubgraphMode;
   nodeId?: string;
   targetNodeId?: string;
@@ -583,10 +536,6 @@ export interface GraphifyRpcMap {
       folder?: string;
     };
     output: GraphSummary;
-  };
-  'graph.macroPage': {
-    input: MacroPageRequest;
-    output: MacroPageResult;
   };
   'graph.subgraph': {
     input: SubgraphRequest;

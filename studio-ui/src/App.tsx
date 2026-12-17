@@ -14,7 +14,6 @@ import { FlowLens } from './components/FlowLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
 import { RadarLens } from './components/RadarLens.js';
-import { SigmaMapLens } from './components/SigmaMapLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
@@ -48,7 +47,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [activeLens, setActiveLens] = useState<ActiveLens>('map');
+  const [chosenLens, setActiveLens] = useState<ActiveLens>('features');
   const [featureId, setFeatureId] = useState<string | null>(null);
   const [dagMode, setDagMode] = useState<SubgraphMode>('ego');
   const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
@@ -59,8 +58,6 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [nodeDetail, setNodeDetail] = useState<NodeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [pinnedNodes, setPinnedNodes] = useState<PinnedNodeItem[]>([]);
-  const [focusSignal, setFocusSignal] = useState<{ id: string; seq: number } | null>(null);
-  const [focusCommunitySignal, setFocusCommunitySignal] = useState<{ id: string | null; seq: number } | null>(null);
   const [canExport, setCanExport] = useState(false);
   const [isCompact, setIsCompact] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 520 : false
@@ -234,17 +231,12 @@ export function App({ bridge: providedBridge }: AppProps) {
         if (nav.dagMode) setDagMode(nav.dagMode);
         if (nav.communityId !== undefined) {
           setDagCommunityId(nav.communityId || null);
-          setFocusCommunitySignal((prev) => ({
-            id: nav.communityId || null,
-            seq: (prev?.seq ?? 0) + 1
-          }));
         }
         if (nav.targetNodeId !== undefined) setDagTargetNodeId(nav.targetNodeId || null);
 
         if (nav.nodeId) {
           setSelectedNodeId(nav.nodeId);
           setDagFocusNodeId(nav.nodeId);
-          setFocusSignal((prev) => ({ id: nav.nodeId!, seq: (prev?.seq ?? 0) + 1 }));
         }
 
         if (nav.workspaceId && nav.workspaceId !== activeWorkspaceIdRef.current) {
@@ -408,7 +400,6 @@ export function App({ bridge: providedBridge }: AppProps) {
   const handleSelectSearchHit = useCallback((hit: SearchHit) => {
     setSelectedNodeId(hit.id);
     setDagFocusNodeId(hit.id);
-    setFocusSignal((prev) => ({ id: hit.id, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
   const handleOpenEditor = useCallback(
@@ -457,16 +448,12 @@ export function App({ bridge: providedBridge }: AppProps) {
     setActiveLens('flow');
   }, []);
 
-  const focusInMap = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId);
-    setActiveLens('map');
-    setFocusSignal((prev) => ({ id: nodeId, seq: (prev?.seq ?? 0) + 1 }));
-  }, []);
-
+  // A graph file opened on its own has no project to split into features.
+  const activeLens: ActiveLens =
+    chosenLens === 'features' && summary?.workspaceId.startsWith('document:') ? 'flow' : chosenLens;
   const showsFeatures =
     activeLens === 'features' &&
-    Boolean(summary && (summary.loaded ? !summary.workspaceId.startsWith('document:') : summary.workspaceId.startsWith('merged:')));
-  const exportLabel = activeLens === 'map' ? 'PNG' : activeLens === 'dag' ? 'SVG' : 'Export';
+    Boolean(summary && (summary.loaded || summary.workspaceId.startsWith('merged:')));
 
   return (
     <div ref={shellRef} className="gs-shell">
@@ -498,8 +485,8 @@ export function App({ bridge: providedBridge }: AppProps) {
           summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined
         }
         toolsOpen={toolsOpen}
-        onExport={activeLens !== 'map' && activeLens !== 'dag' ? undefined : handleTriggerExport}
-        exportLabel={exportLabel}
+        onExport={activeLens === 'dag' ? handleTriggerExport : undefined}
+        exportLabel="SVG"
         canExport={canExport}
         onSearchQuery={handleSearchQuery}
         onSelectSearchHit={handleSelectSearchHit}
@@ -554,26 +541,6 @@ export function App({ bridge: providedBridge }: AppProps) {
           />
         ) : (
           <>
-            {activeLens === 'map' && (
-              <SigmaMapLens
-                bridge={bridge}
-                workspaceId={summary.workspaceId}
-                summary={summary}
-                language={activeLanguage}
-                folder={activeFolder}
-                selectedNodeId={selectedNodeId}
-                selectedNodeLabel={nodeDetail?.id === selectedNodeId ? nodeDetail?.label : null}
-                isSelectedPinned={selectedNodeId ? pinnedIds.has(selectedNodeId) : false}
-                focusNodeSignal={focusSignal}
-                focusCommunitySignal={focusCommunitySignal}
-                onSelectNode={setSelectedNodeId}
-                onOpenInDag={(nodeId) => openInDag(nodeId, 'ego')}
-                onTogglePin={togglePinNode}
-                onRegisterExport={handleRegisterExport}
-                onToast={showToast}
-              />
-            )}
-
             {activeLens === 'flow' && (
               <FlowLens
                 bridge={bridge}
@@ -623,7 +590,7 @@ export function App({ bridge: providedBridge }: AppProps) {
                   setDagMode('community');
                   setActiveLens('dag');
                 }}
-                onFocusInMap={focusInMap}
+                onShowFlow={openFlow}
                 onSearchFile={(filePath) => {
                   void handleSearchQuery(filePath).then((hits) => {
                     if (hits[0]) {
@@ -651,7 +618,6 @@ export function App({ bridge: providedBridge }: AppProps) {
               onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
               onBlastRadius={(nodeId) => openInDag(nodeId, 'blast')}
               onShowFlow={openFlow}
-              onFocusInMap={focusInMap}
               onSelectNeighbor={(id) => {
                 setSelectedNodeId(id);
                 setDagFocusNodeId(id);
@@ -670,7 +636,6 @@ export function App({ bridge: providedBridge }: AppProps) {
               onSelectNode={(id) => {
                 setSelectedNodeId(id);
                 setDagFocusNodeId(id);
-                setFocusSignal((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }));
               }}
               onToast={showToast}
             />
