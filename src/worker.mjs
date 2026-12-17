@@ -18,7 +18,7 @@ import {openWindow} from './window.mjs';
 
 const run = promisify(execFile);
 const VERSION = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')).version;
-const MAX_GRAPH_BYTES = 300_000_000, MAX_MERGED_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
+const MAX_GRAPH_BYTES = 300_000_000, MAX_MERGED_BYTES = 700_000_000, LARGE_BYTES = 150_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 // Panels give up on a request at two minutes; answer before that and let the scan go on.
 const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
@@ -150,7 +150,9 @@ export default function activate(orca) {
     if (cached?.modified === modified) return remember(engines, id, cached, 3);
     let size = 0;
     for (const w of list) size += (await stat(w.found.file)).size;
-    if (size > MAX_MERGED_BYTES) throw fail('합친 그래프가 너무 커서 흐름과 연결은 볼 수 없습니다. 기능 탭은 볼 수 있습니다.');
+    if (size > MAX_MERGED_BYTES) throw fail('합친 그래프가 너무 커서 흐름과 연결은 볼 수 없습니다. 합치기에서 프로젝트를 줄여 주세요. 기능 탭은 그대로 볼 수 있습니다.');
+    // Several graphs this size at once would run the worker out of memory.
+    if (size > LARGE_BYTES) engines.clear();
     const parts = [];
     for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
     const {raw, labels, roots} = mergeGraphs(parts);

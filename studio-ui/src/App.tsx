@@ -545,12 +545,14 @@ export function App({ bridge: providedBridge }: AppProps) {
           <LoadingView />
         ) : showsFeatures && !summary?.loaded ? null : !summary || !summary.loaded ? (
           <EmptyGraphView
+            title={summary?.error ? '그래프를 열지 못했습니다' : undefined}
+            showsCommand={!summary?.error}
             message={
               summary?.error ??
               'No graphify-out/graph.json found for this workspace. Generate one using:'
             }
             onRefresh={() => void handleRefresh()}
-            onRunScan={() => void handleSync('extract')}
+            onRunScan={summary?.error && summary.workspaceId.startsWith('merged:') ? undefined : () => void handleSync('extract')}
             isSyncing={isSyncing}
           />
         ) : (

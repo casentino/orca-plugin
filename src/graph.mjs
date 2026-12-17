@@ -1,7 +1,7 @@
 // Independent graph engine. No filesystem, network, or third-party dependencies.
 export function normalize(raw) {
   if (!raw || !Array.isArray(raw.nodes) || !Array.isArray(raw.links ?? raw.edges)) throw Error('Expected nodes and links (or edges) arrays');
-  if(raw.nodes.length > 200000 || (raw.links ?? raw.edges).length > 1000000) throw Error('Limit: 200,000 nodes / 1,000,000 edges');
+  if(raw.nodes.length > 500000 || (raw.links ?? raw.edges).length > 1500000) throw Error('Limit: 500,000 nodes / 1,500,000 edges');
   const ids=new Set();
   const nodes=raw.nodes.map(n=>{
     if(n.id==null || typeof n.id==='object') throw Error('Each node needs a string or number id');

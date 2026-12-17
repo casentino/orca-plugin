@@ -12,7 +12,7 @@ const fields={
   graphify_get_context:['node']
 };
 async function dispatch(method,params){
-  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.17.0'}};
+  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.17.1'}};
   if(method==='ping')return {};
   if(method==='tools/list')return {tools:Object.entries(fields).map(([name,keys])=>({
     name,description:name.replaceAll('_',' '),inputSchema:{type:'object',properties:Object.fromEntries(keys.map(key=>[key,{type:'string'}])),required:keys}

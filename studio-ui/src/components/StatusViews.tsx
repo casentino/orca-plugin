@@ -6,6 +6,8 @@ interface EmptyGraphViewProps {
   onRefresh?: () => void;
   onRunScan?: () => void;
   isSyncing?: boolean;
+  /** The command that makes a graph; of no use when there is one that cannot be opened. */
+  showsCommand?: boolean;
 }
 
 export function EmptyGraphView({
@@ -13,7 +15,8 @@ export function EmptyGraphView({
   message,
   onRefresh,
   onRunScan,
-  isSyncing = false
+  isSyncing = false,
+  showsCommand = true
 }: EmptyGraphViewProps) {
   return (
     <div className="gs-status-center">
@@ -23,7 +26,7 @@ export function EmptyGraphView({
           <h2 style={{ margin: 0, fontSize: 15 }}>{title}</h2>
         </div>
         <p style={{ margin: 0, color: 'var(--gs-muted)' }}>{message}</p>
-        <div className="gs-code-block">graphify extract . --code-only</div>
+        {showsCommand && <div className="gs-code-block">graphify extract . --code-only</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {onRunScan && (
             <button
