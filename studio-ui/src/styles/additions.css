@@ -293,3 +293,135 @@
   break-inside: avoid;
   margin-block-end: 14px;
 }
+.gs-flow-empty {
+  max-inline-size: 460px;
+  line-height: 1.6;
+}
+.gs-flow-tree {
+  flex: 1 1 0;
+  min-block-size: 0;
+  padding: 12px 14px;
+  overflow: auto;
+}
+.gs-flow-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gs-flow-tree ul ul {
+  margin-inline-start: 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--gs-border);
+}
+.gs-flow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+.gs-flow-row:hover,
+.gs-flow-row[aria-current='true'] {
+  background: var(--gs-surface-2);
+}
+.gs-flow-row[data-found='true'] {
+  box-shadow: inset 2px 0 0 var(--gs-accent);
+  background: var(--gs-surface-2);
+}
+.gs-flow-fold,
+.gs-flow-name,
+.gs-flow-file,
+.gs-flow-again,
+.gs-flow-helpers {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.gs-flow-fold {
+  display: inline-flex;
+  flex: 0 0 14px;
+  color: var(--gs-muted);
+}
+span.gs-flow-fold {
+  cursor: default;
+}
+.gs-flow-name {
+  min-inline-size: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.gs-flow-name:hover,
+.gs-flow-file:hover,
+.gs-flow-again:hover {
+  text-decoration: underline;
+}
+.gs-flow-layer,
+.gs-flow-place {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--gs-border);
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--gs-muted);
+}
+.gs-flow-place {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--gs-accent) 16%, transparent);
+  color: var(--gs-fg);
+}
+.gs-flow-guess {
+  color: var(--gs-inferred);
+}
+.gs-flow-again {
+  font-size: 11px;
+  color: var(--gs-accent);
+}
+.gs-flow-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.gs-flow-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--gs-font-mono);
+  font-size: 10.5px;
+  color: var(--gs-muted);
+}
+.gs-flow-helpers {
+  display: block;
+  max-inline-size: 100%;
+  padding: 3px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--gs-muted);
+}
+.gs-flow-helpers svg {
+  vertical-align: -2px;
+}
+.gs-update-auto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.gs-update-command {
+  padding: 6px 8px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  font-family: var(--gs-font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

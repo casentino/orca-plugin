@@ -495,7 +495,47 @@ export interface FeatureDetail extends Omit<FeatureUnit, 'entries'> {
   usedBy: FeatureLinks;
 }
 
+export interface UpdateState {
+  version: string;
+  auto: boolean;
+  checkedAt: number | null;
+  checking: boolean;
+  status: 'current' | 'updated' | 'approval' | 'pinned' | 'skipped' | 'failed' | null;
+  code: string | null;
+  message: string | null;
+}
+export interface FlowStep {
+  id: string;
+  label: string;
+  /** The class a method is in. */
+  owner: string | null;
+  file: string | null;
+  line: number | null;
+  layer: string | null;
+  relation: string | null;
+  /** Where the step before this one uses it. */
+  at: { file: string; line: number } | null;
+  inferred: boolean;
+  times: number;
+  /** Spelled out somewhere else in the tree. */
+  again: boolean;
+  /** The domain, screen or page it belongs to. */
+  place?: { id: string; name: string } | null;
+  children: FlowStep[];
+  helpers: FlowStep[];
+  more?: number;
+}
+export interface FlowResult {
+  root: FlowStep;
+  total: number;
+  cut: boolean;
+}
+
 export interface GraphifyRpcMap {
+  'graph.flow': {
+    input: { workspaceId: string; nodeId: string; up: boolean };
+    output: FlowResult | null;
+  };
   'features.list': {
     input: { workspaceId: string };
     output: FeatureList;
@@ -503,6 +543,10 @@ export interface GraphifyRpcMap {
   'features.unit': {
     input: { workspaceId: string; id: string };
     output: FeatureDetail | null;
+  };
+  'studio.update': {
+    input: { check?: boolean; auto?: boolean };
+    output: UpdateState;
   };
   'tools.options': {
     input: Record<string, never>;

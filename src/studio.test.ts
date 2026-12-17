@@ -121,7 +121,7 @@ test('each project gets its own tab file, reused when opened again',async()=>{
 test('the helper scripts are copied whole, with the launcher runnable',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'graph-studio-'))
   try{
-    await installApp(folder)
+    await installApp('1.2.3',folder)
     const names=await readdir(folder)
     for(const name of ['mcp.mjs','window.mjs','location.mjs','open-graph'])assert.equal(names.includes(name),true)
     assert.equal((await stat(join(folder,'open-graph'))).mode&0o111,0o111)

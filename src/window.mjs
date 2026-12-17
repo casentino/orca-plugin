@@ -8,7 +8,7 @@ import {TAB_FOLDER} from './location.mjs';
 
 const run = promisify(execFile);
 
-async function orcaCommand() {
+export async function orcaCommand() {
   const bundled = /^(.*?\.app\/Contents)\//.exec(process.execPath)?.[1];
   const folders = [process.env.ORCA_CLI_BIN_DIR, bundled && path.join(bundled, 'Resources', 'bin'), '/Applications/Orca.app/Contents/Resources/bin', '/usr/local/bin'];
   for (const folder of folders.filter(Boolean)) {

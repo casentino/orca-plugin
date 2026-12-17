@@ -3,7 +3,8 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 import {realpath} from 'node:fs/promises';
 
-const home = path.join(homedir(), '.local', 'share', 'local-graph-studio');
+/** Everything this plugin keeps. */
+export const home = path.join(homedir(), '.local', 'share', 'local-graph-studio');
 /** Copies of the scripts Orca and agents run, at a path that stays the same across updates. */
 export const APP_FOLDER = path.join(home, 'app');
 /** One small file per project, each opened as a tab. Orca lists this folder as a workspace. */

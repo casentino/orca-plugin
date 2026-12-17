@@ -1,4 +1,5 @@
 // Answers everything the studio UI asks about a graph. Pure: no filesystem, network or packages.
+import {createFlow} from './flow.mjs';
 import {normalize} from './graph.mjs';
 import {layout} from './layout.mjs';
 
@@ -426,6 +427,6 @@ export function createEngine(raw, {labels = {}} = {}) {
     return {title, markdown, tokenEstimate:Math.ceil(markdown.length / 4), nodeCount, fileCount:files.size};
   }
 
-  return {summary, macroPage, subgraph, nodeDetail, search, context, builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
+  return {summary, macroPage, subgraph, nodeDetail, search, context, flow:createFlow({byId, outgoing, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
     version:raw.graph?.graphify_version == null ? null : String(raw.graph.graphify_version), schema:raw.graph?.schema_version == null ? null : String(raw.graph.schema_version)};
 }

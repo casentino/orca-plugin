@@ -1,6 +1,7 @@
 // Written for this plugin: runs the other graphify commands and shows what they print.
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { ExternalLink, FolderOpen, Play, X } from 'lucide-react';
+import { UpdateSection } from './UpdateSection.js';
 import type { HostBridge, NodeDetail, SearchHit, ToolResult, ToolValue } from './../protocol';
 
 interface Tool {
@@ -354,6 +355,7 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
             {result.truncated && <p>결과가 길어 앞부분만 보여줍니다.</p>}
           </section>
         )}
+        <UpdateSection bridge={bridge} />
       </div>
     </aside>
   );

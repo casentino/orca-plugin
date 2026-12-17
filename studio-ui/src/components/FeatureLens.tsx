@@ -9,7 +9,7 @@ import {
   FileCode2,
   Server,
   Smartphone,
-  Waypoints
+  ListTree
 } from 'lucide-react';
 import type {
   FeatureArea,
@@ -33,7 +33,7 @@ interface FeatureLensProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onSelectNode: (nodeId: string) => void;
-  onOpenInDag: (nodeId: string) => void;
+  onOpenFlow: (nodeId: string) => void;
   onOpenEditor: (sourceFile: string, line?: number) => void;
 }
 
@@ -135,9 +135,9 @@ function Detail({
   hasGraph,
   onPick,
   onSelectNode,
-  onOpenInDag,
+  onOpenFlow,
   onOpenEditor
-}: { detail: FeatureDetail; onPick: (id: string) => void } & Pick<FeatureLensProps, 'hasGraph' | 'onSelectNode' | 'onOpenInDag' | 'onOpenEditor'>) {
+}: { detail: FeatureDetail; onPick: (id: string) => void } & Pick<FeatureLensProps, 'hasGraph' | 'onSelectNode' | 'onOpenFlow' | 'onOpenEditor'>) {
   const [part, setPart] = useState<string | null>(null);
   const parts = [...new Set(detail.entries.map((e) => e.part).filter((p): p is string => Boolean(p)))];
   const entries = part ? detail.entries.filter((e) => e.part === part) : detail.entries;
@@ -186,8 +186,8 @@ function Detail({
                   {entry.part && entry.part !== 'public' && <span className="gs-feature-count">{PART[entry.part]}</span>}
                 </button>
                 {entry.id && hasGraph && (
-                  <button type="button" className="gs-mini-btn" title="호출 흐름 보기" aria-label={`${entry.label} 호출 흐름 보기`} onClick={() => onOpenInDag(entry.id!)}>
-                    <Waypoints size={12} aria-hidden="true" />
+                  <button type="button" className="gs-mini-btn" title="흐름 보기" aria-label={`${entry.label} 흐름 보기`} onClick={() => onOpenFlow(entry.id!)}>
+                    <ListTree size={12} aria-hidden="true" />
                   </button>
                 )}
                 {entry.file && (
@@ -374,7 +374,7 @@ export function FeatureLens(props: FeatureLensProps) {
           )}
           {error && <p className="gs-feature-note">{error}</p>}
           {detail && detail.id === selectedId ? (
-            <Detail key={detail.id} detail={detail} hasGraph={props.hasGraph} onPick={onSelect} onSelectNode={props.onSelectNode} onOpenInDag={props.onOpenInDag} onOpenEditor={props.onOpenEditor} />
+            <Detail key={detail.id} detail={detail} hasGraph={props.hasGraph} onPick={onSelect} onSelectNode={props.onSelectNode} onOpenFlow={props.onOpenFlow} onOpenEditor={props.onOpenEditor} />
           ) : (
             (picked || !selectedId) && <Overview projects={projects} sections={sections} picked={picked} onPick={onSelect} />
           )}

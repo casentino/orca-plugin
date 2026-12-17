@@ -11,6 +11,7 @@ import {
   ExternalLink,
   GitBranch,
   LayoutGrid,
+  ListTree,
   Network,
   Play,
   RefreshCw,
@@ -22,7 +23,7 @@ import {
 
 import { MergeMenu } from './MergeMenu';
 
-export type ActiveLens = 'map' | 'features' | 'dag' | 'radar';
+export type ActiveLens = 'map' | 'features' | 'flow' | 'dag' | 'radar';
 
 interface TopBarProps {
   workspaces: WorkspaceInfo[];
@@ -197,6 +198,16 @@ export function TopBar({
             <span>기능</span>
           </button>
         )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeLens === 'flow'}
+          className="gs-tab"
+          onClick={() => onChangeLens('flow')}
+        >
+          <ListTree size={13} aria-hidden="true" />
+          <span>흐름</span>
+        </button>
         <button
           type="button"
           role="tab"

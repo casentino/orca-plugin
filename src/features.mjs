@@ -20,7 +20,17 @@ export function createFeatures(projects, merged) {
     return {units:rows.filter(r => r.kind !== 'shared').slice(0, SHOWN), shared:rows.filter(r => r.kind === 'shared').slice(0, SHOWN)};
   };
 
+  let places;
   return {
+    /** Which domain, screen or page a file belongs to; nothing for shared code. */
+    placeOf(path) {
+      places ??= new Map([...units.values()].filter(u => u.kind !== 'shared').flatMap(u => {
+        const {files} = projects[u.project].features;
+        return u.files.map(i => [merged ? `${u.projectName}/${files[i][0]}` : files[i][0], u]);
+      }));
+      const unit = places.get(path);
+      return unit ? {id:unit.key, name:unit.name} : null;
+    },
     list() {
       const areas = projects.flatMap(({name, features}, p) => features.areas.map(a => ({id:`${p}/${a.id}`, name:a.name, kind:a.kind, project:name, folder:a.folder})));
       return {areas, units:[...units.values()].map(brief)};

@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {mkdir,open,readFile,readdir,realpath,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -8,13 +9,15 @@ import {createSyncer} from './autosync.mjs';
 import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
-import {MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
+import {home,MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
 import {exists,matchNames,nameCommunities,readValues,runTool,toolNamed,writeView} from './tools.mjs';
+import {createUpdater} from './update.mjs';
 import {openWindow} from './window.mjs';
 
 const run = promisify(execFile);
+const VERSION = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')).version;
 const MAX_GRAPH_BYTES = 300_000_000, MAX_MERGED_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 // Panels give up on a request at two minutes; answer before that and let the scan go on.
@@ -56,7 +59,7 @@ async function readGraphText(file) {
 }
 
 export default function activate(orca) {
-  installApp().catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
+  installApp(VERSION).catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
   const engines = new Map(), documents = new Map();
 
   const isTabFolder = w => path.resolve(w.path) === TAB_FOLDER;
@@ -307,6 +310,15 @@ export default function activate(orca) {
     if (!fresh && featureSets.has(key)) return featureSets.get(key);
     return remember(featureSets, key, await featuresOf(key), 4);
   }
+  handle('graph.flow', async ({workspaceId, nodeId, up}) => {
+    const {engine} = await engineOf(workspaceId), flow = engine.flow({nodeId:String(nodeId), up:up === true});
+    if (!flow || workspaceId?.startsWith('document:')) return flow;
+    // Naming the domain of each step helps, but the flow is worth showing without it.
+    const features = await cachedFeatures(workspaceId).catch(() => null);
+    const place = item => { item.place = item.file ? features?.placeOf(item.file) ?? null : null; item.children.forEach(place); item.helpers.forEach(place); };
+    if (features) place(flow.root);
+    return flow;
+  });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));
   const syncer = createSyncer({scan, log:line => orca.log(line)});
@@ -346,6 +358,14 @@ export default function activate(orca) {
     return found;
   }
   const jobs = new Map();
+  let working = 0;
+  // An update stops this worker, so it waits for scans and tools to finish.
+  const updater = createUpdater({folder:home, version:VERSION, busy:() => working > 0 || syncer.busy()});
+  handle('studio.update', async ({check, auto}) => {
+    if (typeof auto === 'boolean') await updater.setAuto(auto);
+    if (check === true) await updater.check(true);
+    return updater.state();
+  });
   handle('tools.options', async () => ({accounts:await claudeFolders()}));
   handle('tools.run', async ({workspaceId, tool, values, account, confirmed}) => {
     if (workspaceId?.startsWith('document:')) throw fail('Open the project itself to use these tools');
@@ -374,7 +394,8 @@ export default function activate(orca) {
           return runTool(wanted, {...view, values:checked, run:execute, env:scanEnvironment()});
         };
       }
-      jobs.set(key, start().catch(error => ({ok:false, output:error.message})));
+      working += 1;
+      jobs.set(key, start().catch(error => ({ok:false, output:error.message})).finally(() => { working -= 1; }));
     }
     // A long one is asked for again until it is done.
     let timer;
@@ -448,6 +469,7 @@ export default function activate(orca) {
 
   // What the open panel checks for: another focused workspace, a rebuilt graph, or an MCP request.
   handle('studio.poll', async ({workspaceId}) => {
+    updater.tick().catch(error => orca.log(`update check: ${error.message}`));
     const focused = await focusedId();
     if (!workspaceId || workspaceId.startsWith('document:')) return {focused, modified:null, navigation:null};
     const list = await members(workspaceId);

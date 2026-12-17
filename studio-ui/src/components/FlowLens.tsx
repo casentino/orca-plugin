@@ -1,0 +1,207 @@
+// Written for this plugin: one piece of code and only what it runs, or only what leads to it, read top to bottom.
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, FileCode2, LocateFixed } from 'lucide-react';
+import type { FlowResult, FlowStep, HostBridge } from './../protocol';
+
+interface FlowLensProps {
+  bridge: HostBridge;
+  workspaceId: string;
+  /** Changes when the graph was rebuilt. */
+  revision: unknown;
+  nodeId: string | null;
+  selectedId: string | null;
+  onStart: (nodeId: string) => void;
+  onSelectNode: (nodeId: string) => void;
+  onOpenEditor: (sourceFile: string, line?: number) => void;
+}
+
+const REASON: Record<string, string> = {
+  calls_api: 'HTTP 호출',
+  depends_on: '먼저 실행',
+  enqueues: '나중에 실행',
+  schedules: '예약 실행',
+  triggers: '저장 뒤 실행',
+  sends_signal: '신호',
+  queries: 'DB 조회·저장',
+  indirect_call: '넘겨서 실행'
+};
+const ALL_OPEN = 45;
+
+const nameOf = (step: FlowStep) => {
+  const label = step.label.replace(/^\./, '');
+  return step.owner ? `${step.owner}.${label}` : label;
+};
+const shortFile = (file: string) => file.split('/').slice(-2).join('/');
+
+export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, onStart, onSelectNode, onOpenEditor }: FlowLensProps) {
+  const [up, setUp] = useState(false);
+  const [flow, setFlow] = useState<FlowResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [openAll, setOpenAll] = useState(true);
+  const [found, setFound] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setToggled({});
+    setFound(null);
+    setFlow(null);
+  }, [workspaceId, nodeId, up]);
+  useEffect(() => {
+    if (!nodeId) return;
+    let stale = false;
+    setLoading(true);
+    setError(null);
+    bridge
+      .request('graph.flow', { workspaceId, nodeId, up })
+      .then((next) => {
+        if (stale) return;
+        setFlow(next);
+        setOpenAll((next?.total ?? 0) <= ALL_OPEN);
+        if (!next) setError('이 그래프에 없는 코드입니다. 검색해서 다시 골라 주세요.');
+      })
+      .catch((err) => !stale && setError(err instanceof Error ? err.message : '흐름을 읽지 못했습니다'))
+      .finally(() => !stale && setLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [bridge, workspaceId, revision, nodeId, up]);
+
+  useEffect(() => {
+    if (found) listRef.current?.querySelector('[data-found="true"]')?.scrollIntoView({ block: 'center' });
+  }, [found]);
+
+  if (!nodeId) {
+    return (
+      <div className="gs-feature-empty gs-flow-empty">
+        <p>어디서 시작할지 고르면 그 코드와 이어진 흐름만 보여줍니다.</p>
+        <p>위쪽 검색창에서 API 주소, 함수, 화면 이름을 찾아 고르거나, 기능 탭에서 주소나 화면 옆의 흐름 버튼을 누르세요.</p>
+      </div>
+    );
+  }
+
+  const isOpen = (key: string, depth: number) => toggled[key] ?? (openAll || depth < 2);
+  const toggle = (key: string, depth: number) => setToggled((prev) => ({ ...prev, [key]: !isOpen(key, depth) }));
+  const setAll = (open: boolean) => {
+    setToggled({});
+    setOpenAll(open);
+  };
+  /** Opens the way to where a repeated step is spelled out. */
+  const reveal = (id: string) => {
+    const path: string[] = [];
+    const walk = (step: FlowStep, key: string): boolean => {
+      path.push(key);
+      if (step.id === id && !step.again) return true;
+      if (step.children.some((child, i) => walk(child, `${key}/${i}`))) return true;
+      path.pop();
+      return false;
+    };
+    if (!flow || !walk(flow.root, '0')) return;
+    setToggled((prev) => ({ ...prev, ...Object.fromEntries(path.map((key) => [key, true])) }));
+    setFound(path[path.length - 1]);
+  };
+
+  const row = (step: FlowStep, key: string, depth: number, parent: FlowStep | null, folds: boolean) => {
+    const open = isOpen(key, depth);
+    const at = up ? step.at : step.file ? { file: step.file, line: step.line } : null;
+    return (
+      <div className="gs-flow-row" data-found={found === key} aria-current={step.id === selectedId}>
+        {folds ? (
+          <button type="button" className="gs-flow-fold" aria-expanded={open} aria-label={`${nameOf(step)} ${open ? '접기' : '펼치기'}`} onClick={() => toggle(key, depth)}>
+            {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+          </button>
+        ) : (
+          <span className="gs-flow-fold" />
+        )}
+        {step.layer && <span className="gs-flow-layer">{step.layer}</span>}
+        <button type="button" className="gs-flow-name" title={step.file ? `${nameOf(step)}\n${step.file}` : nameOf(step)} onClick={() => onSelectNode(step.id)}>
+          {/* Within one class, its name on every line says nothing new. */}
+          {step.owner && parent && (parent.owner === step.owner || parent.label === step.owner) && parent.file === step.file ? step.label : nameOf(step)}
+        </button>
+        {step.place && step.place.id !== parent?.place?.id && <span className="gs-flow-place">{step.place.name}</span>}
+        {step.relation && REASON[step.relation] && <span className="gs-feature-count">{REASON[step.relation]}</span>}
+        {step.inferred && <span className="gs-feature-count gs-flow-guess">추정</span>}
+        {step.again && (
+          <button type="button" className="gs-flow-again" onClick={() => reveal(step.id)}>
+            펼친 곳 보기
+          </button>
+        )}
+        <span className="gs-flow-end">
+          {at && (
+            <button type="button" className="gs-flow-file" title={`${at.file}${at.line ? `:${at.line}` : ''}`} onClick={() => onOpenEditor(at.file, at.line ?? undefined)}>
+              <FileCode2 size={11} aria-hidden="true" />
+              {shortFile(at.file)}
+              {at.line ? `:${at.line}` : ''}
+            </button>
+          )}
+          {parent && (
+            <button type="button" className="gs-flow-file" title="여기서부터 보기" aria-label={`${nameOf(step)}부터 보기`} onClick={() => onStart(step.id)}>
+              <LocateFixed size={12} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      </div>
+    );
+  };
+  const branch = (step: FlowStep, key: string, depth: number, parent: FlowStep | null): React.ReactNode => {
+    const folds = step.children.length + step.helpers.length > 0;
+    const helpers = `${key}/helpers`;
+    const helpersOpen = toggled[helpers] ?? false;
+    return (
+      <li key={key}>
+        {row(step, key, depth, parent, folds)}
+        {folds && isOpen(key, depth) && (
+          <ul>
+            {step.children.map((child, i) => branch(child, `${key}/${i}`, depth + 1, step))}
+            {step.helpers.length > 0 && (
+              <li>
+                <button type="button" className="gs-flow-helpers" aria-expanded={helpersOpen} onClick={() => setToggled((prev) => ({ ...prev, [helpers]: !helpersOpen }))}>
+                  {helpersOpen ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+                  공통 코드 {step.helpers.length}개{!helpersOpen && `: ${step.helpers.map(nameOf).join(', ')}`}
+                </button>
+                {helpersOpen && <ul>{step.helpers.map((helper, i) => <li key={i}>{row(helper, `${helpers}/${i}`, depth + 1, step, false)}</li>)}</ul>}
+              </li>
+            )}
+            {Boolean(step.more) && <li className="gs-feature-note">부르는 곳이 {step.more}개 더 있습니다.</li>}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <div className="gs-canvas-stage">
+      <div className="gs-lens-toolbar">
+        <div className="gs-nav-tabs" role="tablist" aria-label="흐름 방향">
+          <button type="button" role="tab" aria-selected={!up} className="gs-tab" onClick={() => setUp(false)}>
+            <ArrowDownToLine size={13} aria-hidden="true" />
+            <span>무엇을 실행하나</span>
+          </button>
+          <button type="button" role="tab" aria-selected={up} className="gs-tab" onClick={() => setUp(true)}>
+            <ArrowUpFromLine size={13} aria-hidden="true" />
+            <span>누가 쓰나</span>
+          </button>
+        </div>
+        <button type="button" className="gs-chip" onClick={() => setAll(true)}>
+          모두 펼치기
+        </button>
+        <button type="button" className="gs-chip" onClick={() => setAll(false)}>
+          접기
+        </button>
+        {flow && <span className="gs-feature-count">{flow.total}단계</span>}
+      </div>
+      <div className="gs-flow-tree" ref={listRef}>
+        {error && <p className="gs-feature-note">{error}</p>}
+        {!flow && loading && <p className="gs-feature-note">흐름을 찾는 중입니다…</p>}
+        {flow && <ul>{branch(flow.root, '0', 0, null)}</ul>}
+        {flow && flow.total === 0 && flow.root.helpers.length === 0 && (
+          <p className="gs-feature-note">
+            {up ? '이 코드를 부르는 곳을 찾지 못했습니다. 시작점이거나, 설정이나 문자열로 불리는 코드일 수 있습니다.' : '이 코드가 실행하는 다른 코드를 찾지 못했습니다. 위의 "누가 쓰나"를 눌러 보세요.'}
+          </p>
+        )}
+        {flow?.cut && <p className="gs-feature-note">길어서 일부만 보입니다. 궁금한 줄 오른쪽의 표적 버튼을 누르면 거기서부터 이어서 봅니다.</p>}
+      </div>
+    </div>
+  );
+}

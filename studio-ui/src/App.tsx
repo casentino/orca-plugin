@@ -10,6 +10,7 @@ import type {
 import { detectHostBridge } from './bridge/index.js';
 import { FeatureLens } from './components/FeatureLens.js';
 import { FlowDagLens } from './components/FlowDagLens.js';
+import { FlowLens } from './components/FlowLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
 import { RadarLens } from './components/RadarLens.js';
@@ -92,6 +93,16 @@ export function App({ bridge: providedBridge }: AppProps) {
     const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Automatic updates run unseen; say so only when one needs the person.
+  useEffect(() => {
+    bridge
+      .request('studio.update', {})
+      .then((state) => {
+        if (state.auto && state.status === 'approval') setToast('새 버전이 승인을 기다립니다. 도구 맨 아래를 보세요.');
+      })
+      .catch(() => {});
+  }, [bridge]);
 
   // Apply initial theme and watch container width for compact mode (< 520px)
   useEffect(() => {
@@ -440,6 +451,12 @@ export function App({ bridge: providedBridge }: AppProps) {
     setActiveLens('dag');
   }, []);
 
+  const openFlow = useCallback((nodeId: string) => {
+    setSelectedNodeId(null);
+    setDagFocusNodeId(nodeId);
+    setActiveLens('flow');
+  }, []);
+
   const focusInMap = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId);
     setActiveLens('map');
@@ -481,7 +498,7 @@ export function App({ bridge: providedBridge }: AppProps) {
           summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined
         }
         toolsOpen={toolsOpen}
-        onExport={activeLens === 'radar' || activeLens === 'features' ? undefined : handleTriggerExport}
+        onExport={activeLens !== 'map' && activeLens !== 'dag' ? undefined : handleTriggerExport}
         exportLabel={exportLabel}
         canExport={canExport}
         onSearchQuery={handleSearchQuery}
@@ -519,7 +536,7 @@ export function App({ bridge: providedBridge }: AppProps) {
               setSelectedNodeId(id);
               setDagFocusNodeId(id);
             }}
-            onOpenInDag={(id) => openInDag(id)}
+            onOpenFlow={openFlow}
             onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
           />
         )}
@@ -554,6 +571,19 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onTogglePin={togglePinNode}
                 onRegisterExport={handleRegisterExport}
                 onToast={showToast}
+              />
+            )}
+
+            {activeLens === 'flow' && (
+              <FlowLens
+                bridge={bridge}
+                workspaceId={summary.workspaceId}
+                revision={summary}
+                nodeId={dagFocusNodeId}
+                selectedId={selectedNodeId}
+                onStart={openFlow}
+                onSelectNode={setSelectedNodeId}
+                onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
               />
             )}
 
@@ -620,6 +650,7 @@ export function App({ bridge: providedBridge }: AppProps) {
               onClose={() => setSelectedNodeId(null)}
               onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
               onBlastRadius={(nodeId) => openInDag(nodeId, 'blast')}
+              onShowFlow={openFlow}
               onFocusInMap={focusInMap}
               onSelectNeighbor={(id) => {
                 setSelectedNodeId(id);

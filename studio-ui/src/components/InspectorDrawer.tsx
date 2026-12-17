@@ -1,5 +1,5 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
-import { ExternalLink, Flame, LocateFixed, Pin, X } from 'lucide-react';
+import { ExternalLink, Flame, ListTree, LocateFixed, Pin, X } from 'lucide-react';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 interface InspectorDrawerProps {
@@ -15,6 +15,7 @@ interface InspectorDrawerProps {
   onClose: () => void;
   onOpenEditor: (sourceFile: string, line?: number) => void;
   onBlastRadius: (nodeId: string) => void;
+  onShowFlow: (nodeId: string) => void;
   onFocusInMap: (nodeId: string) => void;
   onSelectNeighbor: (nodeId: string) => void;
   onToast: (message: string) => void;
@@ -81,6 +82,7 @@ export function InspectorDrawer({
   onClose,
   onOpenEditor,
   onBlastRadius,
+  onShowFlow,
   onFocusInMap,
   onSelectNeighbor,
   onToast
@@ -125,6 +127,10 @@ export function InspectorDrawer({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <button type="button" className="gs-btn gs-btn--active" onClick={() => onShowFlow(detail.id)}>
+              <ListTree size={13} aria-hidden="true" />
+              <span>흐름</span>
+            </button>
             {detail.sourceFile && (
               <button
                 type="button"

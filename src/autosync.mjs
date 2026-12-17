@@ -64,5 +64,5 @@ export function createSyncer({scan, log = () => {}, look = fingerprint, every = 
     } catch (error) { log(`automatic sync: ${error.message}`); }
     finally { own.looking = false; }
   }
-  return {sync, check};
+  return {sync, check, busy:() => running.size > 0};
 }
