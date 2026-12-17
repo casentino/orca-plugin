@@ -84,7 +84,7 @@ function Line({ text, onOpen }: { text: string; onOpen: (file: string, line: num
     parts.push(<Fragment key={end}>{text.slice(end, start)}</Fragment>);
     end = match.index + match[0].length;
     parts.push(
-      <button key={`${start}b`} type="button" className="gs-tools-place" onClick={() => onOpen(path, Number(match[2]))}>
+      <button key={`${start}b`} type="button" data-tip="편집기에서 이 줄을 엽니다." className="gs-tools-place" onClick={() => onOpen(path, Number(match[2]))}>
         {text.slice(start, end)}
       </button>
     );
@@ -152,6 +152,7 @@ function Field({ label, plain, wantsFile, value, onChange, onSearch, onSubmit }:
               key={hit.id}
               type="button"
               className="gs-search-hit"
+              data-tip={`이것으로 채웁니다.\n${hit.sourceFile ?? hit.label}`}
               // Before the field loses focus and the list goes away.
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -270,7 +271,7 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
     <aside className="gs-tools" aria-label="도구">
       <div className="gs-drawer-header">
         <strong>도구</strong>
-        <button type="button" className="gs-btn" onClick={onClose} aria-label="도구 닫기">
+        <button type="button" className="gs-btn" onClick={onClose} data-tip="도구를 닫습니다." aria-label="도구 닫기">
           <X size={13} aria-hidden="true" />
         </button>
       </div>
@@ -280,7 +281,7 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
             <div className="gs-chat-label">{group.name}</div>
             <div className="gs-tools-choices">
               {group.tools.map((item) => (
-                <button key={item.id} type="button" className="gs-chip" aria-pressed={item === tool} onClick={() => choose(item)}>
+                <button key={item.id} type="button" className="gs-chip" data-tip={item.about} aria-pressed={item === tool} onClick={() => choose(item)}>
                   {item.label}
                 </button>
               ))}
@@ -315,7 +316,7 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
           {naming && (
             <label className="gs-tools-field">
               <span className="gs-chat-label">Claude 계정 폴더</span>
-              <select className="gs-select" value={account} onChange={(e) => setAccount(e.target.value)}>
+              <select className="gs-select" data-tip="이름을 지을 때 쓸 Claude 계정입니다. 그 계정의 사용량을 씁니다." value={account} onChange={(e) => setAccount(e.target.value)}>
                 {accounts.map((name) => (
                   <option key={name} value={name}>
                     ~/{name}
@@ -324,7 +325,7 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
               </select>
             </label>
           )}
-          <button type="button" className="gs-btn gs-btn--primary" disabled={!ready || busy} onClick={() => void start()}>
+          <button type="button" className="gs-btn gs-btn--primary" data-tip={ready ? '위에 고른 작업을 실행합니다.' : '위 칸을 먼저 채우세요.'} disabled={!ready || busy} onClick={() => void start()}>
             <Play size={12} aria-hidden="true" />
             <span>{busy ? '실행 중...' : naming ? '이름을 보내고 짓기' : tool.opens ? '만들기' : '실행'}</span>
           </button>
@@ -335,12 +336,12 @@ export function ToolsPanel({ bridge, workspaceId, selected, onSearch, onOpenEdit
             {result.file && (
               <div className="gs-tools-choices">
                 {tool.opens === 'page' && (
-                  <button type="button" className="gs-btn gs-btn--primary" onClick={() => open(false)}>
+                  <button type="button" className="gs-btn gs-btn--primary" data-tip="만든 문서를 기본 브라우저로 엽니다." onClick={() => open(false)}>
                     <ExternalLink size={13} aria-hidden="true" />
                     <span>브라우저로 열기</span>
                   </button>
                 )}
-                <button type="button" className="gs-btn" onClick={() => open(true)}>
+                <button type="button" className="gs-btn" data-tip="만든 파일이 있는 폴더를 Finder로 엽니다." onClick={() => open(true)}>
                   <FolderOpen size={13} aria-hidden="true" />
                   <span>Finder에서 보기</span>
                 </button>

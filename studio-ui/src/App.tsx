@@ -16,6 +16,7 @@ import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js'
 import { RadarLens } from './components/RadarLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
+import { Tooltips } from './components/Tooltips.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
 import { applyThemeMode, detectInitialTheme } from './utils/theme.js';
 import { selectInitialWorkspaceId } from './utils/workspace.js';
@@ -656,6 +657,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         )}
       </main>
 
+      <Tooltips />
       {toast && (
         <div className="gs-toast" role="status" aria-live="polite">
           {toast}

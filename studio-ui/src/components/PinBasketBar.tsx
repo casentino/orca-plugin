@@ -49,14 +49,14 @@ export function PinBasketBar({
               type="button"
               className="gs-pin-chip-label"
               onClick={() => onSelectNode?.(item.id)}
-              title={item.label}
+              data-tip={`${item.label}\n눌러서 자세히 봅니다.`}
             >
               {item.label}
             </button>
             <button
               type="button"
               className="gs-pin-chip-remove"
-              aria-label={`Unpin ${item.label}`}
+              data-tip="모아 둔 목록에서 뺍니다." aria-label={`Unpin ${item.label}`}
               onClick={() => onRemove(item.id)}
             >
               <X size={11} aria-hidden="true" />
@@ -88,7 +88,7 @@ export function PinBasketBar({
           type="button"
           className="gs-mini-btn"
           onClick={onClear}
-          aria-label="Clear pinned symbols"
+          data-tip="모아 둔 코드를 모두 뺍니다." aria-label="Clear pinned symbols"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
         >
           <Trash2 size={11} aria-hidden="true" />

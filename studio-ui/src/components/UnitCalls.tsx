@@ -30,7 +30,7 @@ export function UnitCalls({ name, unit, calls, onPick, onSelectNode, onOpenFlow,
   const [picked, setPicked] = useState<{ side: Side; id: string } | null>(null);
   const [all, setAll] = useState<Record<string, boolean>>({});
   const more = (key: string, count: number) => (
-    <button type="button" className="gs-mini-btn" onClick={() => setAll((prev) => ({ ...prev, [key]: true }))}>
+    <button type="button" className="gs-mini-btn" data-tip="나머지도 보여줍니다." onClick={() => setAll((prev) => ({ ...prev, [key]: true }))}>
       {count}개 더 보기
     </button>
   );
@@ -41,13 +41,13 @@ export function UnitCalls({ name, unit, calls, onPick, onSelectNode, onOpenFlow,
         type="button"
         className="gs-feature-row"
         aria-expanded={picked?.side === side && picked.id === pair.id}
-        title={`${pair.areaName} / ${pair.name}`}
+        data-tip={`${side === 'uses' ? `${name} → ${pair.name}` : `${pair.name} → ${name}`}\n눌러서 어떤 함수를 부르는지 봅니다.`}
         onClick={() => setPicked((prev) => (prev?.side === side && prev.id === pair.id ? null : { side, id: pair.id }))}
       >
         <span className="gs-feature-path">{pair.name}</span>
         <span className="gs-feature-count">{pair.count.toLocaleString()}번</span>
       </button>
-      <button type="button" className="gs-mini-btn" title={`${pair.name} 가운데로`} aria-label={`${pair.name} 가운데로`} onClick={() => onPick(pair.id)}>
+      <button type="button" className="gs-mini-btn" data-tip={`${pair.name}을(를) 가운데 두고 봅니다.`} aria-label={`${pair.name} 가운데로`} onClick={() => onPick(pair.id)}>
         <LocateFixed size={12} aria-hidden="true" />
       </button>
     </div>
@@ -66,7 +66,7 @@ export function UnitCalls({ name, unit, calls, onPick, onSelectNode, onOpenFlow,
         {shown.map((pair) => row(side, pair))}
         {shown.length < units.length && more(side, units.length - shown.length)}
         {shared.length > 0 && (
-          <button type="button" className="gs-mini-btn" aria-expanded={open} onClick={() => setAll((prev) => ({ ...prev, [`${side}:shared`]: !open }))}>
+          <button type="button" className="gs-mini-btn" data-tip="여러 곳이 같이 쓰는 코드와의 호출입니다. 눌러서 펼치거나 접습니다." aria-expanded={open} onClick={() => setAll((prev) => ({ ...prev, [`${side}:shared`]: !open }))}>
             공용 코드 {shared.length}곳 {open ? '접기' : '보기'}
           </button>
         )}
@@ -106,16 +106,16 @@ export function UnitCalls({ name, unit, calls, onPick, onSelectNode, onOpenFlow,
             return (
               <div key={target.id} className="gs-calls-target">
                 <div className="gs-feature-entry">
-                  <button type="button" className="gs-feature-row" title={target.file ?? undefined} onClick={() => onSelectNode(target.id)}>
+                  <button type="button" className="gs-feature-row" data-tip={`눌러서 상세 정보를 봅니다.\n${target.file ?? ''}`} onClick={() => onSelectNode(target.id)}>
                     <strong className="gs-feature-path">{nameOf(target)}</strong>
                     <span className="gs-feature-count">{target.count}번</span>
                   </button>
-                  <button type="button" className="gs-mini-btn" title="흐름 보기" aria-label={`${nameOf(target)} 흐름 보기`} onClick={() => onOpenFlow(target.id)}>
+                  <button type="button" className="gs-mini-btn" data-tip="이 함수가 실행하는 것을 순서대로 봅니다." aria-label={`${nameOf(target)} 흐름 보기`} onClick={() => onOpenFlow(target.id)}>
                     <ListTree size={12} aria-hidden="true" />
                   </button>
                 </div>
                 {callers.map((caller, i) => (
-                  <button key={i} type="button" className="gs-feature-row gs-calls-caller" title={`${caller.at.file}${caller.at.line ? `:${caller.at.line}` : ''}`} onClick={() => onOpenEditor(caller.at.file, caller.at.line ?? undefined)}>
+                  <button key={i} type="button" className="gs-feature-row gs-calls-caller" data-tip={`편집기에서 부르는 줄을 엽니다.\n${caller.at.file}${caller.at.line ? `:${caller.at.line}` : ''}`} onClick={() => onOpenEditor(caller.at.file, caller.at.line ?? undefined)}>
                     <span className="gs-feature-path">{nameOf(caller)}</span>
                     {REASON[caller.relation] && <span className="gs-feature-count">{REASON[caller.relation]}</span>}
                     {caller.inferred && <span className="gs-feature-count gs-flow-guess">추정</span>}

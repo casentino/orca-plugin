@@ -23,14 +23,14 @@ export function GraphNodeCard({ data }: NodeProps) {
       <Handle type="target" position={Position.Left} style={{ opacity: 0.6 }} />
 
       <div className="gs-node-card-header">
-        <span className="gs-node-card-title" title={node.label}>
+        <span className="gs-node-card-title" data-tip={node.label}>
           {node.label}
         </span>
         <span className={roleBadgeClass(node.role)}>{node.role.toUpperCase()}</span>
       </div>
 
       <div className="gs-node-card-meta">
-        <span className="gs-file-pill" title={node.sourceFile ?? node.fileType}>
+        <span className="gs-file-pill" data-tip={node.sourceFile ?? node.fileType}>
           {basename}
           {loc}
         </span>
@@ -41,6 +41,7 @@ export function GraphNodeCard({ data }: NodeProps) {
         <button
           type="button"
           className="gs-mini-btn"
+          data-tip="옆에 이 코드의 상세 정보를 엽니다."
           onClick={(e) => {
             e.stopPropagation();
             onInspect(node.id);
@@ -52,6 +53,7 @@ export function GraphNodeCard({ data }: NodeProps) {
           <button
             type="button"
             className="gs-mini-btn"
+            data-tip="편집기에서 코드를 엽니다."
             onClick={(e) => {
               e.stopPropagation();
               onOpenEditor(node);
@@ -63,6 +65,7 @@ export function GraphNodeCard({ data }: NodeProps) {
         <button
           type="button"
           className="gs-mini-btn"
+          data-tip="이 코드를 가운데 두고 다시 그립니다."
           onClick={(e) => {
             e.stopPropagation();
             onCenter(node.id);
@@ -73,7 +76,7 @@ export function GraphNodeCard({ data }: NodeProps) {
         <button
           type="button"
           className={`gs-mini-btn${isPinned ? ' gs-mini-btn--active' : ''}`}
-          aria-pressed={isPinned}
+          data-tip={isPinned ? '모아 둔 목록에서 뺍니다.' : '아래쪽 목록에 모아 둡니다.'} aria-pressed={isPinned}
           onClick={(e) => {
             e.stopPropagation();
             onTogglePin(node.id, node.label);

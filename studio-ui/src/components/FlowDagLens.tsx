@@ -22,6 +22,28 @@ import { applyElkLayout, toFlowElements, type FlowNodeCardData } from '../utils/
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { GraphNodeCard } from './GraphNodeCard.js';
 
+const RELATION: Record<string, string> = {
+  calls: '함수가 다른 함수를 부르는 연결',
+  indirect_call: '함수를 값으로 넘겨서 실행하는 연결',
+  contains: '파일이나 클래스 안에 들어 있는 관계',
+  method: '클래스와 그 메서드의 관계',
+  defines: '안에서 정의하는 관계',
+  declares: '선언하는 관계',
+  imports: '파일이나 코드를 import하는 관계',
+  imports_from: '다른 파일에서 이름을 가져오는 관계',
+  re_exports: '가져온 것을 다시 내보내는 관계',
+  references: '이름을 언급하는 관계',
+  uses: '사용하는 관계',
+  inherits: '상속 관계',
+  extends: '상속 관계',
+  implements: '인터페이스를 구현하는 관계',
+  rationale_for: '코드를 설명하는 주석과의 관계',
+  routes_to: 'API 주소에서 처리 코드로 가는 연결',
+  queries: 'DB를 조회하거나 저장하는 연결',
+  depends_on: '먼저 실행되는 의존성',
+  calls_api: '다른 서버를 HTTP로 부르는 연결'
+};
+
 const elk = new ELK();
 const nodeTypes = { graphNodeCard: GraphNodeCard };
 
@@ -251,17 +273,17 @@ export function FlowDagLens({
         <div className="gs-nav-tabs" role="tablist" aria-label="DAG modes">
           {(
             [
-              ['ego', 'Ego Graph'],
-              ['blast', 'Blast Radius'],
-              ['community', 'Community Drill-Down'],
-              ['path', 'Shortest Path']
+              ['ego', 'Ego Graph', '고른 코드를 가운데 두고, 부르는 쪽과 불리는 쪽을 함께 봅니다.'],
+              ['blast', 'Blast Radius', '고른 코드를 고치면 영향을 받을 수 있는 곳만 거슬러 봅니다.'],
+              ['community', 'Community Drill-Down', '서로 많이 연결된 코드 묶음 하나의 안을 봅니다.'],
+              ['path', 'Shortest Path', '두 코드가 어떻게 이어지는지 가장 짧은 길을 찾습니다.']
             ] as const
-          ).map(([id, label]) => (
+          ).map(([id, label, about]) => (
             <button
               key={id}
               type="button"
               role="tab"
-              aria-selected={mode === id}
+              data-tip={about} aria-selected={mode === id}
               className="gs-tab"
               onClick={() => onChangeMode(id)}
             >
@@ -278,7 +300,7 @@ export function FlowDagLens({
                 key={d}
                 type="button"
                 className="gs-chip"
-                aria-pressed={depth === d}
+                data-tip={`${d}단계 떨어진 코드까지 봅니다. 클수록 복잡해집니다.`} aria-pressed={depth === d}
                 onClick={() => setDepth(d)}
               >
                 {d}
@@ -289,7 +311,7 @@ export function FlowDagLens({
 
         {mode === 'community' && (
           <select
-            aria-label="Community to drill down"
+            data-tip="안을 들여다볼 묶음을 고릅니다." aria-label="Community to drill down"
             className="gs-select"
             value={effectiveCommunityId}
             onChange={(e) => onChangeCommunityId(e.target.value)}
@@ -306,7 +328,7 @@ export function FlowDagLens({
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 11, color: 'var(--gs-muted)' }}>Target:</span>
             <select
-              aria-label="Shortest path target symbol"
+              data-tip="길을 찾을 도착 코드를 고릅니다." aria-label="Shortest path target symbol"
               className="gs-select"
               value={targetNodeId}
               onChange={(e) => setTargetNodeId(e.target.value)}
@@ -326,7 +348,7 @@ export function FlowDagLens({
               key={rel}
               type="button"
               className="gs-chip"
-              aria-pressed={selectedRelations.includes(rel)}
+              data-tip={`${RELATION[rel] ?? rel}만 봅니다. 여러 개를 함께 고를 수 있습니다.`} aria-pressed={selectedRelations.includes(rel)}
               onClick={() => toggleRelation(rel)}
             >
               {rel}
@@ -335,7 +357,7 @@ export function FlowDagLens({
           <button
             type="button"
             className="gs-chip"
-            aria-pressed={includeInferred}
+            data-tip={includeInferred ? '이름으로 짐작한 연결도 보고 있습니다. 누르면 숨깁니다.' : '이름으로 짐작한 연결을 숨겼습니다. 누르면 다시 봅니다.'} aria-pressed={includeInferred}
             onClick={() => setIncludeInferred((v) => !v)}
           >
             INFERRED
@@ -363,6 +385,7 @@ export function FlowDagLens({
           <button
             type="button"
             className="gs-btn"
+            data-tip="그림 전체가 보이게 크기를 맞춥니다."
             onClick={() => void rfInstanceRef.current?.fitView({ padding: 0.16, duration: 220 })}
           >
             <Maximize2 size={13} aria-hidden="true" />
@@ -390,6 +413,7 @@ export function FlowDagLens({
           minZoom={0.15}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
+          ariaLabelConfig={{ 'controls.zoomIn.ariaLabel': '크게 봅니다.', 'controls.zoomOut.ariaLabel': '작게 봅니다.', 'controls.fitView.ariaLabel': '그림 전체가 보이게 크기를 맞춥니다.' }}
         >
           <Background gap={20} size={1} color="var(--gs-border)" />
           <Controls showInteractive={false} />

@@ -102,7 +102,7 @@ export function RadarLens({
                   <button
                     type="button"
                     className="gs-row-click"
-                    onClick={() => onInspectInDag(g.id, 'ego')}
+                    data-tip={`이 코드의 앞뒤 연결을 그림으로 봅니다.\n연결이 많을수록 고칠 때 영향이 큽니다.`} onClick={() => onInspectInDag(g.id, 'ego')}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, inlineSize: '100%' }}>
                       <span style={{ fontWeight: 600 }}>{g.label}</span>
@@ -156,14 +156,14 @@ export function RadarLens({
                 <button
                   type="button"
                   className="gs-row-click"
-                  onClick={() => onSearchFile(cycle.files[0])}
+                  data-tip={`서로를 import하며 도는 파일들입니다. 눌러서 그림으로 봅니다.\n${cycle.files.join('\n')}`} onClick={() => onSearchFile(cycle.files[0])}
                 >
                   <div className="gs-cycle-chain">
                     {cycle.files.map((file, fIdx) => {
                       const base = file.split('/').pop() ?? file;
                       return (
                         <span key={`${file}-${fIdx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className="gs-cycle-chip" title={file}>
+                          <span className="gs-cycle-chip">
                             {base}
                           </span>
                           {fIdx < cycle.files.length - 1 && (
@@ -211,7 +211,7 @@ export function RadarLens({
                   <button
                     type="button"
                     className="gs-row-click"
-                    onClick={() => onOpenCommunityInDag(c.id)}
+                    data-tip="서로 많이 연결된 코드 묶음입니다. 눌러서 묶음 안을 그림으로 봅니다." onClick={() => onOpenCommunityInDag(c.id)}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, inlineSize: '100%' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
@@ -273,7 +273,7 @@ export function RadarLens({
                     <button
                       type="button"
                       className="gs-mini-btn"
-                      onClick={() => onInspectInDag(s.sourceId!, 'ego')}
+                      data-tip="앞뒤 연결을 그림으로 봅니다." onClick={() => onInspectInDag(s.sourceId!, 'ego')}
                     >
                       Trace in DAG
                     </button>
@@ -282,7 +282,7 @@ export function RadarLens({
                     <button
                       type="button"
                       className="gs-mini-btn"
-                      onClick={() => onShowFlow(s.sourceId!)}
+                      data-tip="이 코드가 실행하는 것을 순서대로 봅니다." onClick={() => onShowFlow(s.sourceId!)}
                     >
                       흐름 보기
                     </button>

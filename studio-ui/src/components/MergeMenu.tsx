@@ -69,7 +69,7 @@ export function MergeMenu({ workspaces, activeWorkspaceId, isCompact, onMerge, o
         className={`gs-btn${open ? ' gs-btn--active' : ''}`}
         onClick={toggleOpen}
         aria-expanded={open}
-        title="여러 프로젝트 합쳐 보기"
+        data-tip="여러 프로젝트를 골라 하나로 합쳐 봅니다."
         aria-label="여러 프로젝트 합쳐 보기"
       >
         <Combine size={13} aria-hidden="true" />
@@ -99,7 +99,7 @@ export function MergeMenu({ workspaces, activeWorkspaceId, isCompact, onMerge, o
           <button
             type="button"
             className="gs-btn gs-btn--primary"
-            disabled={picked.length < 2 || busy}
+            data-tip="고른 프로젝트를 하나의 그래프로 합쳐 엽니다." disabled={picked.length < 2 || busy}
             onClick={() => void merge()}
           >
             {picked.length < 2 ? '2개 이상 고르세요' : `${picked.length}개 합쳐 보기`}

@@ -520,3 +520,22 @@ span.gs-flow-fold {
   overflow-wrap: anywhere;
   user-select: text;
 }
+.gs-tooltip {
+  position: fixed;
+  z-index: 100;
+  visibility: hidden;
+  inline-size: max-content;
+  max-inline-size: min(320px, calc(100vw - 12px));
+  padding: 6px 9px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-surface-2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  color: var(--gs-fg);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

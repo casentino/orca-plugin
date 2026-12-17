@@ -41,6 +41,7 @@ function renderGroupList(
               key={`${ref.id}-${idx}`}
               type="button"
               className="gs-row-btn"
+              data-tip={`이 코드로 옮겨 가서 봅니다.${ref.confidence === 'INFERRED' ? '\nINFERRED는 이름으로 짐작한 연결입니다.' : ''}`}
               onClick={() => onSelectNeighbor(ref.id)}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, inlineSize: '100%' }}>
@@ -109,7 +110,7 @@ export function InspectorDrawer({
             </div>
           )}
         </div>
-        <button type="button" className="gs-btn" onClick={onClose} aria-label="Close inspector">
+        <button type="button" className="gs-btn" onClick={onClose} data-tip="코드 상세를 닫습니다." aria-label="Close inspector">
           <X size={14} aria-hidden="true" />
         </button>
       </div>
@@ -125,7 +126,7 @@ export function InspectorDrawer({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            <button type="button" className="gs-btn gs-btn--active" onClick={() => onShowFlow(detail.id)}>
+            <button type="button" className="gs-btn gs-btn--active" data-tip="이 코드가 실행하는 것을 순서대로 봅니다." onClick={() => onShowFlow(detail.id)}>
               <ListTree size={13} aria-hidden="true" />
               <span>흐름</span>
             </button>
@@ -134,18 +135,14 @@ export function InspectorDrawer({
                 type="button"
                 className="gs-btn gs-btn--primary"
                 onClick={() => onOpenEditor(detail.sourceFile!, detail.line)}
-                title={
-                  capabilities.lineJump
-                    ? 'Open exact file and line in editor'
-                    : 'Open file in editor (line location copied)'
-                }
+                data-tip={capabilities.lineJump ? '편집기에서 이 코드가 있는 줄을 엽니다.' : '편집기에서 파일을 엽니다. 줄 번호는 복사됩니다.'}
               >
                 <ExternalLink size={13} aria-hidden="true" />
                 <span>Open in Editor</span>
               </button>
             )}
 
-            <button type="button" className="gs-btn" onClick={() => onBlastRadius(detail.id)}>
+            <button type="button" className="gs-btn" data-tip="이 코드를 고치면 영향을 받을 수 있는 곳을 그림으로 봅니다." onClick={() => onBlastRadius(detail.id)}>
               <Flame size={13} aria-hidden="true" />
               <span>Blast Radius</span>
             </button>
@@ -153,7 +150,7 @@ export function InspectorDrawer({
             <button
               type="button"
               className={`gs-btn${isPinned ? ' gs-btn--active' : ''}`}
-              aria-pressed={isPinned}
+              data-tip={isPinned ? '모아 둔 목록에서 뺍니다.' : '아래쪽 목록에 모아 둡니다. 모은 코드를 한꺼번에 AI에게 보낼 수 있습니다.'} aria-pressed={isPinned}
               onClick={() => onTogglePin(detail.id, detail.label)}
             >
               <Pin size={13} aria-hidden="true" />

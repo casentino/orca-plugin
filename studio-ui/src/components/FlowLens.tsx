@@ -108,14 +108,14 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
     return (
       <div className="gs-flow-row" data-found={found === key} aria-current={step.id === selectedId}>
         {folds ? (
-          <button type="button" className="gs-flow-fold" aria-expanded={open} aria-label={`${nameOf(step)} ${open ? '접기' : '펼치기'}`} onClick={() => toggle(key, depth)}>
+          <button type="button" data-tip={open ? '아래 단계를 접습니다.' : '아래 단계를 펼칩니다.'} className="gs-flow-fold" aria-expanded={open} aria-label={`${nameOf(step)} ${open ? '접기' : '펼치기'}`} onClick={() => toggle(key, depth)}>
             {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
           </button>
         ) : (
           <span className="gs-flow-fold" />
         )}
         {step.layer && <span className="gs-flow-layer">{step.layer}</span>}
-        <button type="button" className="gs-flow-name" title={step.file ? `${nameOf(step)}\n${step.file}` : nameOf(step)} onClick={() => onSelectNode(step.id)}>
+        <button type="button" className="gs-flow-name" data-tip={`눌러서 상세 정보를 봅니다.\n${step.file ?? nameOf(step)}`} onClick={() => onSelectNode(step.id)}>
           {/* Within one class, its name on every line says nothing new. */}
           {step.owner && parent && (parent.owner === step.owner || parent.label === step.owner) && parent.file === step.file ? step.label : nameOf(step)}
         </button>
@@ -123,20 +123,20 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
         {step.relation && REASON[step.relation] && <span className="gs-feature-count">{REASON[step.relation]}</span>}
         {step.inferred && <span className="gs-feature-count gs-flow-guess">추정</span>}
         {step.again && (
-          <button type="button" className="gs-flow-again" onClick={() => reveal(step.id)}>
+          <button type="button" data-tip="앞에서 이미 펼친 코드입니다. 그 자리로 갑니다." className="gs-flow-again" onClick={() => reveal(step.id)}>
             펼친 곳 보기
           </button>
         )}
         <span className="gs-flow-end">
           {at && (
-            <button type="button" className="gs-flow-file" title={`${at.file}${at.line ? `:${at.line}` : ''}`} onClick={() => onOpenEditor(at.file, at.line ?? undefined)}>
+            <button type="button" className="gs-flow-file" data-tip={`편집기에서 엽니다.\n${at.file}${at.line ? `:${at.line}` : ''}`} onClick={() => onOpenEditor(at.file, at.line ?? undefined)}>
               <FileCode2 size={11} aria-hidden="true" />
               {shortFile(at.file)}
               {at.line ? `:${at.line}` : ''}
             </button>
           )}
           {parent && (
-            <button type="button" className="gs-flow-file" title="여기서부터 보기" aria-label={`${nameOf(step)}부터 보기`} onClick={() => onStart(step.id)}>
+            <button type="button" className="gs-flow-file" data-tip="이 코드를 시작점으로 흐름을 다시 봅니다." aria-label={`${nameOf(step)}부터 보기`} onClick={() => onStart(step.id)}>
               <LocateFixed size={12} aria-hidden="true" />
             </button>
           )}
@@ -156,7 +156,7 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
             {step.children.map((child, i) => branch(child, `${key}/${i}`, depth + 1, step))}
             {step.helpers.length > 0 && (
               <li>
-                <button type="button" className="gs-flow-helpers" aria-expanded={helpersOpen} onClick={() => setToggled((prev) => ({ ...prev, [helpers]: !helpersOpen }))}>
+                <button type="button" data-tip="여러 곳에서 두루 쓰는 코드라 따로 묶었습니다. 눌러서 펼치거나 접습니다." className="gs-flow-helpers" aria-expanded={helpersOpen} onClick={() => setToggled((prev) => ({ ...prev, [helpers]: !helpersOpen }))}>
                   {helpersOpen ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
                   공통 코드 {step.helpers.length}개{!helpersOpen && `: ${step.helpers.map(nameOf).join(', ')}`}
                 </button>
@@ -174,19 +174,19 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
     <div className="gs-canvas-stage">
       <div className="gs-lens-toolbar">
         <div className="gs-nav-tabs" role="tablist" aria-label="흐름 방향">
-          <button type="button" role="tab" aria-selected={!up} className="gs-tab" onClick={() => setUp(false)}>
+          <button type="button" role="tab" data-tip="이 코드가 실행하는 것을 순서대로 봅니다." aria-selected={!up} className="gs-tab" onClick={() => setUp(false)}>
             <ArrowDownToLine size={13} aria-hidden="true" />
             <span>무엇을 실행하나</span>
           </button>
-          <button type="button" role="tab" aria-selected={up} className="gs-tab" onClick={() => setUp(true)}>
+          <button type="button" role="tab" data-tip="이 코드를 부르는 곳을 API 주소나 화면까지 거슬러 봅니다." aria-selected={up} className="gs-tab" onClick={() => setUp(true)}>
             <ArrowUpFromLine size={13} aria-hidden="true" />
             <span>누가 쓰나</span>
           </button>
         </div>
-        <button type="button" className="gs-chip" onClick={() => setAll(true)}>
+        <button type="button" className="gs-chip" data-tip="모든 단계를 펼칩니다." onClick={() => setAll(true)}>
           모두 펼치기
         </button>
-        <button type="button" className="gs-chip" onClick={() => setAll(false)}>
+        <button type="button" className="gs-chip" data-tip="처음 두 단계만 남기고 접습니다." onClick={() => setAll(false)}>
           접기
         </button>
         {flow && <span className="gs-feature-count">{flow.total}단계</span>}

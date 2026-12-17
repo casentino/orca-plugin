@@ -216,7 +216,7 @@ export function ChatTransferMenu({
         type="button"
         className={compact ? 'gs-mini-btn gs-chat-trigger' : 'gs-btn gs-btn--primary gs-chat-trigger'}
         aria-expanded={open}
-        aria-haspopup="dialog"
+        data-tip="이 코드와 주변 관계를 정리해 복사하거나 AI 에이전트에게 보냅니다." aria-haspopup="dialog"
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
@@ -237,7 +237,7 @@ export function ChatTransferMenu({
               Prompt template
             </label>
             <select
-              id={tplId}
+              data-tip="코드 정보 앞에 붙일 요청을 고릅니다. 설명, 리팩터링, 테스트 작성 등이 있습니다." id={tplId}
               className="gs-select gs-chat-select"
               value={template}
               onChange={(e) => setTemplate(e.target.value as PromptTemplateId)}
@@ -257,7 +257,7 @@ export function ChatTransferMenu({
                 Chat target
               </label>
               <select
-                id={targetId}
+                data-tip="내용을 받을 에이전트를 고릅니다." id={targetId}
                 className="gs-select gs-chat-select"
                 value={selectedTargetId}
                 onChange={(e) => setSelectedTargetId(e.target.value)}
@@ -277,7 +277,7 @@ export function ChatTransferMenu({
               type="button"
               className="gs-btn gs-chat-action-btn"
               disabled={busy}
-              onClick={() => void handleCopy()}
+              data-tip="정리한 내용을 클립보드에 복사합니다." onClick={() => void handleCopy()}
             >
               <Copy size={12} aria-hidden="true" />
               <span>Copy Context</span>
@@ -289,7 +289,7 @@ export function ChatTransferMenu({
                   type="button"
                   className="gs-btn gs-chat-action-btn"
                   disabled={busy}
-                  onClick={() => void handleSend(false)}
+                  data-tip="에이전트 입력창에 적어만 둡니다. 보내기는 직접 합니다." onClick={() => void handleSend(false)}
                 >
                   <Sparkles size={12} aria-hidden="true" />
                   <span>Draft in Chat</span>
@@ -298,7 +298,7 @@ export function ChatTransferMenu({
                   type="button"
                   className="gs-btn gs-btn--primary gs-chat-action-btn"
                   disabled={busy}
-                  onClick={() => void handleSend(true)}
+                  data-tip="에이전트에게 바로 보냅니다." onClick={() => void handleSend(true)}
                 >
                   <Send size={12} aria-hidden="true" />
                   <span>Send Now</span>
@@ -310,7 +310,7 @@ export function ChatTransferMenu({
           {bridge.capabilities.agentLaunch && (
             <div className="gs-chat-agent-row">
               <select
-                aria-label="Agent type"
+                data-tip="새로 띄울 에이전트를 고릅니다." aria-label="Agent type"
                 className="gs-select gs-chat-agent-select"
                 value={selectedAgent}
                 onChange={(e) => setSelectedAgent(e.target.value)}
@@ -326,7 +326,7 @@ export function ChatTransferMenu({
                 type="button"
                 className="gs-btn"
                 disabled={busy}
-                onClick={() => void handleLaunchAgent()}
+                data-tip="새 에이전트를 띄우고 정리한 내용을 첫 질문으로 보냅니다." onClick={() => void handleLaunchAgent()}
               >
                 <Play size={12} aria-hidden="true" />
                 <span>Ask New Agent</span>

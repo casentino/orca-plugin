@@ -159,7 +159,7 @@ export function TopBar({
 
         {capabilities.workspaceSwitch && workspaces.length > 0 && (
           <select
-            aria-label="Workspace"
+            data-tip="볼 프로젝트를 고릅니다. no graph는 아직 분석하지 않은 프로젝트입니다." aria-label="Workspace"
             className="gs-select"
             value={activeWorkspaceId}
             onChange={(e) => onSelectWorkspace(e.target.value)}
@@ -179,7 +179,7 @@ export function TopBar({
           <button
             type="button"
             role="tab"
-            aria-selected={activeLens === 'features'}
+            data-tip="도메인, 지면, 페이지 단위로 나눠 보고 서로 어떻게 부르는지 봅니다." aria-selected={activeLens === 'features'}
             className="gs-tab"
             onClick={() => onChangeLens('features')}
           >
@@ -190,7 +190,7 @@ export function TopBar({
         <button
           type="button"
           role="tab"
-          aria-selected={activeLens === 'flow'}
+          data-tip="코드 하나에서 시작해 실행되는 순서대로 위에서 아래로 봅니다." aria-selected={activeLens === 'flow'}
           className="gs-tab"
           onClick={() => onChangeLens('flow')}
         >
@@ -200,7 +200,7 @@ export function TopBar({
         <button
           type="button"
           role="tab"
-          aria-selected={activeLens === 'dag'}
+          data-tip="코드 하나의 앞뒤 연결을 그림으로 보고, 고치면 영향받는 곳을 찾습니다." aria-selected={activeLens === 'dag'}
           className="gs-tab"
           onClick={() => onChangeLens('dag')}
         >
@@ -210,7 +210,7 @@ export function TopBar({
         <button
           type="button"
           role="tab"
-          aria-selected={activeLens === 'radar'}
+          data-tip="연결이 지나치게 많은 코드, 순환 import처럼 조심할 곳을 모아 봅니다." aria-selected={activeLens === 'radar'}
           className="gs-tab"
           onClick={() => onChangeLens('radar')}
         >
@@ -260,6 +260,7 @@ export function TopBar({
                 type="button"
                 role="option"
                 aria-selected={idx === activeIndex}
+                data-tip={`이 코드를 고릅니다.\n${hit.sourceFile ?? hit.label}`}
                 data-active={idx === activeIndex ? 'true' : 'false'}
                 className="gs-search-hit"
                 onClick={() => handleChooseHit(hit)}
@@ -285,10 +286,10 @@ export function TopBar({
         {summary?.loaded && (
           <span
             className={`gs-badge ${isStale ? 'gs-badge--stale' : 'gs-badge--fresh'}`}
-            title={
+            data-tip={
               summary.freshness.builtAtCommit
-                ? `Graph built at ${summary.freshness.builtAtCommit.slice(0, 8)} (HEAD: ${summary.freshness.headCommit?.slice(0, 8) ?? 'unknown'})`
-                : 'Commit freshness unknown'
+                ? `${isStale ? '분석한 뒤에 커밋이 바뀌었습니다. Sync를 누르면 맞춰집니다.' : '지금 커밋까지 분석했습니다.'}\n분석한 커밋 ${summary.freshness.builtAtCommit.slice(0, 8)} · 지금 ${summary.freshness.headCommit?.slice(0, 8) ?? '알 수 없음'}`
+                : '어느 커밋을 분석한 것인지 알 수 없습니다.'
             }
           >
             <GitBranch size={11} aria-hidden="true" />
@@ -301,7 +302,7 @@ export function TopBar({
           className="gs-btn"
           onClick={() => onSync('update')}
           disabled={isSyncing || isRefreshing}
-          title="Update graph index (runs graphify update ., or extract if missing)"
+          data-tip="바뀐 파일만 다시 분석합니다. 분석한 적이 없으면 처음부터 합니다."
           aria-label="Sync graphify"
         >
           <RefreshCw size={13} className={isSyncing ? 'gs-spin' : undefined} aria-hidden="true" />
@@ -313,7 +314,7 @@ export function TopBar({
           className="gs-btn"
           onClick={() => onSync('extract')}
           disabled={isSyncing || isRefreshing}
-          title="Run full code-only rescan (graphify extract . --code-only)"
+          data-tip="프로젝트 전체를 처음부터 다시 분석합니다. 큰 프로젝트는 오래 걸립니다."
           aria-label="Full scan"
         >
           <Play size={12} aria-hidden="true" />
@@ -325,7 +326,7 @@ export function TopBar({
           className="gs-btn"
           onClick={onRefresh}
           disabled={isRefreshing || isSyncing}
-          title="Reload graph.json from disk"
+          data-tip="다시 분석하지 않고, 저장된 분석 결과만 새로 읽습니다."
           aria-label="Refresh graph"
         >
           <RefreshCw size={13} aria-hidden="true" />
@@ -346,7 +347,7 @@ export function TopBar({
             className={`gs-btn${toolsOpen ? ' gs-btn--active' : ''}`}
             onClick={onToggleTools}
             aria-expanded={toolsOpen}
-            title="도구: 영향 범위, 호출 추적, 내보내기, PR"
+            data-tip="영향 범위, 호출 추적, 내보내기, PR 현황, 업데이트를 엽니다."
             aria-label="도구"
           >
             <Wrench size={13} aria-hidden="true" />
@@ -359,7 +360,7 @@ export function TopBar({
             type="button"
             className="gs-btn"
             onClick={onOpenWindow}
-            title="새 창으로 열기"
+            data-tip="지금 프로젝트를 별도 창으로 띄웁니다."
             aria-label="새 창으로 열기"
           >
             <ExternalLink size={13} aria-hidden="true" />
@@ -373,7 +374,7 @@ export function TopBar({
             className="gs-btn"
             onClick={onExport}
             disabled={!canExport}
-            aria-label={`Export ${exportLabel}`}
+            data-tip="지금 보이는 그림을 SVG 파일로 저장합니다." aria-label={`Export ${exportLabel}`}
           >
             <Download size={13} aria-hidden="true" />
             <span>{exportLabel}</span>
@@ -390,7 +391,7 @@ export function TopBar({
                 <button
                   type="button"
                   className="gs-chip"
-                  aria-pressed={!activeLanguage}
+                  data-tip="언어를 가리지 않고 모두 봅니다." aria-pressed={!activeLanguage}
                   onClick={() => onChangeLanguage(null)}
                 >
                   All Langs
@@ -400,7 +401,7 @@ export function TopBar({
                     key={lang.id}
                     type="button"
                     className="gs-chip"
-                    aria-pressed={activeLanguage === lang.id}
+                    data-tip={`${lang.label} 코드만 봅니다. 다시 누르면 모두 봅니다.\nCall Flow와 Risk Radar, 검색에 적용됩니다.`} aria-pressed={activeLanguage === lang.id}
                     onClick={() => onChangeLanguage(activeLanguage === lang.id ? null : lang.id)}
                   >
                     <span>{lang.label}</span>
@@ -412,7 +413,7 @@ export function TopBar({
 
             {(summary.availableFolders?.length ?? 0) > 1 && (
               <select
-                aria-label="Folder filter"
+                data-tip="고른 폴더의 코드만 봅니다. Call Flow와 Risk Radar, 검색에 적용됩니다." aria-label="Folder filter"
                 className="gs-select"
                 value={activeFolder ?? ''}
                 onChange={(e) => onChangeFolder(e.target.value || null)}
@@ -430,6 +431,7 @@ export function TopBar({
               <button
                 type="button"
                 className="gs-chip"
+                data-tip="언어와 폴더 거르기를 모두 풉니다."
                 onClick={() => {
                   onChangeLanguage(null);
                   onChangeFolder(null);

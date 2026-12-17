@@ -88,7 +88,7 @@ function Rows<T>({ items, total, children }: { items: T[]; total?: number; child
     <div className="gs-feature-rows">
       {(all ? items : items.slice(0, FIRST)).map(children)}
       {!all && items.length > FIRST && (
-        <button type="button" className="gs-mini-btn" onClick={() => setAll(true)}>
+        <button type="button" className="gs-mini-btn" data-tip="나머지도 보여줍니다." onClick={() => setAll(true)}>
           {count - FIRST}개 더 보기
         </button>
       )}
@@ -101,7 +101,7 @@ function Files({ files, total, onOpen }: { files: FeatureFile[]; total: number; 
   return (
     <Rows items={files} total={total}>
       {(file) => (
-        <button key={file.path} type="button" className="gs-feature-row" title={file.path} onClick={() => onOpen(file.path)}>
+        <button key={file.path} type="button" className="gs-feature-row" data-tip={`편집기에서 엽니다.\n${file.path}${file.users !== undefined ? `\n${file.users}곳이 같이 씁니다.` : ''}`} onClick={() => onOpen(file.path)}>
           <span className="gs-feature-path">{file.path}</span>
           {file.users !== undefined && <span className="gs-feature-count">{file.users}곳</span>}
         </button>
@@ -112,7 +112,7 @@ function Files({ files, total, onOpen }: { files: FeatureFile[]; total: number; 
 
 function Links({ title, empty, links, onPick }: { title: string; empty: string; links: FeatureLinks; onPick: (id: string) => void }) {
   const row = (unit: FeatureLinks['units'][number]) => (
-    <button key={unit.id} type="button" className="gs-feature-row" onClick={() => onPick(unit.id)}>
+    <button key={unit.id} type="button" className="gs-feature-row" data-tip={`${unit.name}(으)로 옮겨 가서 봅니다.\n이어진 곳 ${unit.count.toLocaleString()}군데`} onClick={() => onPick(unit.id)}>
       <span className="gs-feature-path">{unit.name}</span>
       <span className="gs-feature-count">{unit.count.toLocaleString()}</span>
     </button>
@@ -137,7 +137,7 @@ function Fold({ title, open: first = false, children }: { title: string; open?: 
   const [open, setOpen] = useState(first);
   return (
     <section className="gs-panel-card">
-      <button type="button" className="gs-feature-area gs-feature-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" data-tip={open ? '접습니다.' : '펼쳐서 봅니다.'} className="gs-feature-area gs-feature-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
         {title}
       </button>
@@ -189,7 +189,7 @@ function Detail({
           {parts.length > 1 && (
             <div className="gs-tools-choices" role="group" aria-label="쓰는 곳으로 거르기">
               {[null, ...parts].map((p) => (
-                <button key={p ?? 'all'} type="button" className="gs-chip" aria-pressed={part === p} onClick={() => setPart(p)}>
+                <button key={p ?? 'all'} type="button" className="gs-chip" data-tip={p ? `${PART[p]}용 API 주소만 봅니다.` : '모든 API 주소를 봅니다.'} aria-pressed={part === p} onClick={() => setPart(p)}>
                   {p ? PART[p] : '전체'}
                 </button>
               ))}
@@ -201,7 +201,7 @@ function Detail({
                 <button
                   type="button"
                   className="gs-feature-row"
-                  title={[entry.file, ...entry.also].filter(Boolean).join('\n')}
+                  data-tip={[entry.id && hasGraph ? '눌러서 상세 정보를 봅니다.' : '편집기에서 엽니다.', entry.file, ...entry.also].filter(Boolean).join('\n')}
                   onClick={() => (entry.id && hasGraph ? onSelectNode(entry.id) : entry.file && onOpenEditor(entry.file, entry.line ?? undefined))}
                 >
                   <span className="gs-feature-path">{entry.label}</span>
@@ -209,12 +209,12 @@ function Detail({
                   {entry.part && entry.part !== 'public' && <span className="gs-feature-count">{PART[entry.part]}</span>}
                 </button>
                 {entry.id && hasGraph && (
-                  <button type="button" className="gs-mini-btn" title="흐름 보기" aria-label={`${entry.label} 흐름 보기`} onClick={() => onOpenFlow(entry.id!)}>
+                  <button type="button" className="gs-mini-btn" data-tip="여기서 실행되는 것을 순서대로 봅니다." aria-label={`${entry.label} 흐름 보기`} onClick={() => onOpenFlow(entry.id!)}>
                     <ListTree size={12} aria-hidden="true" />
                   </button>
                 )}
                 {entry.file && (
-                  <button type="button" className="gs-mini-btn" title="코드 열기" aria-label={`${entry.label} 코드 열기`} onClick={() => onOpenEditor(entry.file!, entry.line ?? undefined)}>
+                  <button type="button" className="gs-mini-btn" data-tip="편집기에서 코드를 엽니다." aria-label={`${entry.label} 코드 열기`} onClick={() => onOpenEditor(entry.file!, entry.line ?? undefined)}>
                     <FileCode2 size={12} aria-hidden="true" />
                   </button>
                 )}
@@ -305,13 +305,13 @@ export function FeatureLens(props: FeatureLensProps) {
   const isOpen = (key: string, fallback: boolean) => (words ? true : toggled[key] ?? fallback);
   const toggle = (key: string, fallback: boolean) => setToggled((prev) => ({ ...prev, [key]: !(prev[key] ?? fallback) }));
   const item = (unit: FeatureUnit) => (
-    <button key={unit.id} type="button" className="gs-feature-item" aria-current={unit.id === selectedId} title={unit.name} onClick={() => onSelect(unit.id)}>
+    <button key={unit.id} type="button" className="gs-feature-item" aria-current={unit.id === selectedId} data-tip={`${unit.name}의 호출 관계와 코드를 봅니다.`} onClick={() => onSelect(unit.id)}>
       <span className="gs-feature-path">{unit.name}</span>
       <span className="gs-feature-count">{unit.kind === 'domain' ? `코드 ${unit.files}` : ''}</span>
     </button>
   );
   const fold = (key: string, fallback: boolean, className: string, content: React.ReactNode) => (
-    <button type="button" className={className} aria-expanded={isOpen(key, fallback)} onClick={() => toggle(key, fallback)}>
+    <button type="button" className={className} data-tip={isOpen(key, fallback) ? '목록을 접습니다.' : '목록을 펼칩니다.'} aria-expanded={isOpen(key, fallback)} onClick={() => toggle(key, fallback)}>
       {isOpen(key, fallback) ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
       {content}
     </button>
@@ -383,7 +383,7 @@ export function FeatureLens(props: FeatureLensProps) {
       {(!isCompact || selectedId) && (
         <div className="gs-feature-main" ref={detailRef}>
           {isCompact && (
-            <button type="button" className="gs-btn" onClick={() => onSelect(null)}>
+            <button type="button" className="gs-btn" data-tip="도메인, 지면, 페이지 목록으로 돌아갑니다." onClick={() => onSelect(null)}>
               <ArrowLeft size={13} aria-hidden="true" />
               <span>목록</span>
             </button>
@@ -413,7 +413,7 @@ function Overview({ projects, sections, picked, onPick }: { projects: string[]; 
         </h3>
         <div className="gs-feature-rows">
           {top.map((bar) => (
-            <button key={bar.id} type="button" className="gs-feature-row gs-feature-bar" onClick={() => onPick(bar.id)}>
+            <button key={bar.id} type="button" className="gs-feature-row gs-feature-bar" data-tip={`${bar.name} 보기\n막대는 이 목록에서 가장 큰 것과 비교한 크기입니다.`} onClick={() => onPick(bar.id)}>
               <span className="gs-feature-path">{bar.name}</span>
               <span className="gs-feature-count">{bar.note}</span>
               <span className="gs-feature-fill" style={{ inlineSize: `${(bar.size / top[0].size) * 100}%` }} />

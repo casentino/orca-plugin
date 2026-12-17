@@ -64,7 +64,7 @@ export function UpdateSection({ bridge }: { bridge: HostBridge }) {
       </p>
       {!checking && state.status === 'approval' && <code className="gs-update-command">{COMMAND}</code>}
       {!checking && state.status === 'failed' && state.message && <div className="gs-tools-output">{state.message}</div>}
-      <button type="button" className="gs-btn" disabled={checking} onClick={() => void ask({ check: true })}>
+      <button type="button" className="gs-btn" data-tip="새 버전이 있는지 지금 확인하고, 있으면 바로 설치합니다." disabled={checking} onClick={() => void ask({ check: true })}>
         <RefreshCw size={12} aria-hidden="true" />
         <span>{checking ? '확인 중...' : '지금 확인'}</span>
       </button>

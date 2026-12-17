@@ -29,7 +29,7 @@ export function EmptyGraphView({
             <button
               type="button"
               className="gs-btn gs-btn--primary"
-              onClick={onRunScan}
+              data-tip="이 프로젝트를 처음부터 분석합니다. 끝나면 화면이 바로 나옵니다." onClick={onRunScan}
               disabled={isSyncing}
             >
               <RefreshCw size={13} className={isSyncing ? 'gs-spin' : undefined} aria-hidden="true" />
@@ -40,6 +40,7 @@ export function EmptyGraphView({
             <button
               type="button"
               className={onRunScan ? 'gs-btn' : 'gs-btn gs-btn--primary'}
+              data-tip="다시 분석하지 않고, 저장된 분석 결과만 새로 읽습니다."
               onClick={onRefresh}
               disabled={isSyncing}
             >
@@ -83,12 +84,12 @@ export function ErrorBanner({
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
         {onRetry && (
-          <button type="button" className="gs-mini-btn" onClick={onRetry}>
+          <button type="button" className="gs-mini-btn" data-tip="저장된 분석 결과를 다시 읽어 봅니다." onClick={onRetry}>
             Retry
           </button>
         )}
         {onDismiss && (
-          <button type="button" className="gs-mini-btn" onClick={onDismiss}>
+          <button type="button" className="gs-mini-btn" data-tip="이 알림을 닫습니다." onClick={onDismiss}>
             Dismiss
           </button>
         )}
