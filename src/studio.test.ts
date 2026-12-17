@@ -88,7 +88,7 @@ test('an editor document arrives in pieces and is asked for again once forgotten
   const {handlers}=host('done'),id='document:12345678-test',text=JSON.stringify(raw())
   await handlers['studio.document']({id,index:0,total:2,text:text.slice(0,50)})
   await handlers['studio.document']({id,index:1,total:2,text:text.slice(50)})
-  assert.equal((await handlers['graph.summary']({workspaceId:id})).stats.nodes,5)
+  assert.equal((await handlers['graph.summary']({workspaceId:id})).stats.nodes,4)
   await assert.rejects(async()=>handlers['graph.search']({workspaceId:'document:unknown-00',query:'a'}),/document_expired/)
 })
 test('the studio tab is never offered or followed as a project',async()=>{

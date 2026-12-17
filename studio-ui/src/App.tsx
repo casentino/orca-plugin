@@ -4,12 +4,12 @@ import type {
   HostBridge,
   NodeDetail,
   SearchHit,
-  SubgraphMode,
+  CallMode,
   WorkspaceInfo
 } from './protocol';
 import { detectHostBridge } from './bridge/index.js';
 import { FeatureLens } from './components/FeatureLens.js';
-import { FlowDagLens } from './components/FlowDagLens.js';
+import { CallLens } from './components/CallLens.js';
 import { FlowLens } from './components/FlowLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
@@ -28,7 +28,6 @@ interface AppProps {
 export function App({ bridge: providedBridge }: AppProps) {
   const bridge = useMemo(() => providedBridge ?? detectHostBridge(), [providedBridge]);
   const shellRef = useRef<HTMLDivElement>(null);
-  const exportFnRef = useRef<(() => Promise<void>) | null>(null);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
@@ -50,16 +49,14 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const [chosenLens, setActiveLens] = useState<ActiveLens>('features');
   const [featureId, setFeatureId] = useState<string | null>(null);
-  const [dagMode, setDagMode] = useState<SubgraphMode>('ego');
-  const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
-  const [dagTargetNodeId, setDagTargetNodeId] = useState<string | null>(null);
-  const [dagCommunityId, setDagCommunityId] = useState<string | null>(null);
+  const [callMode, setCallMode] = useState<CallMode>('around');
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const [pathTargetId, setPathTargetId] = useState<string | null>(null);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [nodeDetail, setNodeDetail] = useState<NodeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [pinnedNodes, setPinnedNodes] = useState<PinnedNodeItem[]>([]);
-  const [canExport, setCanExport] = useState(false);
   const [isCompact, setIsCompact] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 520 : false
   );
@@ -190,9 +187,8 @@ export function App({ bridge: providedBridge }: AppProps) {
           setFeatureId(null);
           setSelectedNodeId(null);
           setNodeDetail(null);
-          setDagFocusNodeId(null);
-          setDagTargetNodeId(null);
-          setDagCommunityId(null);
+          setFocusNodeId(null);
+          setPathTargetId(null);
           setActiveLanguage(null);
           setActiveFolder(null);
           setPinnedNodes([]);
@@ -216,7 +212,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         }
       } else if (event.type === 'cursor.focus' && event.matchedNodeId) {
         setSelectedNodeId(event.matchedNodeId);
-        setDagFocusNodeId(event.matchedNodeId);
+        setFocusNodeId(event.matchedNodeId);
       } else if (event.type === 'graph.navigate') {
         const nav = event.payload;
         const nextLang = nav.language !== undefined ? nav.language : activeLanguageRef.current;
@@ -229,15 +225,12 @@ export function App({ bridge: providedBridge }: AppProps) {
         if (nav.folder !== undefined) setActiveFolder(nav.folder);
 
         if (nav.lens) setActiveLens(nav.lens);
-        if (nav.dagMode) setDagMode(nav.dagMode);
-        if (nav.communityId !== undefined) {
-          setDagCommunityId(nav.communityId || null);
-        }
-        if (nav.targetNodeId !== undefined) setDagTargetNodeId(nav.targetNodeId || null);
+        if (nav.callMode) setCallMode(nav.callMode);
+        if (nav.targetNodeId !== undefined) setPathTargetId(nav.targetNodeId || null);
 
         if (nav.nodeId) {
           setSelectedNodeId(nav.nodeId);
-          setDagFocusNodeId(nav.nodeId);
+          setFocusNodeId(nav.nodeId);
         }
 
         if (nav.workspaceId && nav.workspaceId !== activeWorkspaceIdRef.current) {
@@ -245,7 +238,7 @@ export function App({ bridge: providedBridge }: AppProps) {
           if (!nav.nodeId) {
             setSelectedNodeId(null);
             setNodeDetail(null);
-            setDagFocusNodeId(null);
+            setFocusNodeId(null);
           }
           void loadWorkspaceGraph(nav.workspaceId, null, {
             language: nextLang,
@@ -345,9 +338,8 @@ export function App({ bridge: providedBridge }: AppProps) {
     (wsId: string) => {
       setFeatureId(null);
       setSelectedNodeId(null);
-      setDagFocusNodeId(null);
-      setDagTargetNodeId(null);
-      setDagCommunityId(null);
+      setFocusNodeId(null);
+      setPathTargetId(null);
       setActiveLanguage(null);
       setActiveFolder(null);
       setPinnedNodes([]);
@@ -359,8 +351,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const handleChangeLanguage = useCallback(
     (lang: string | null) => {
       setSelectedNodeId(null);
-      setDagFocusNodeId(null);
-      setDagCommunityId(null);
+      setFocusNodeId(null);
       setActiveLanguage(lang);
       void loadWorkspaceGraph(activeWorkspaceId || undefined, null, {
         language: lang,
@@ -373,8 +364,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const handleChangeFolder = useCallback(
     (fld: string | null) => {
       setSelectedNodeId(null);
-      setDagFocusNodeId(null);
-      setDagCommunityId(null);
+      setFocusNodeId(null);
       setActiveFolder(fld);
       void loadWorkspaceGraph(activeWorkspaceId || undefined, null, {
         language: activeLanguageRef.current,
@@ -398,10 +388,14 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge, activeWorkspaceId, activeLanguage, activeFolder]
   );
 
-  const handleSelectSearchHit = useCallback((hit: SearchHit) => {
-    setSelectedNodeId(hit.id);
-    setDagFocusNodeId(hit.id);
-  }, []);
+  const handleSelectSearchHit = useCallback(
+    (hit: SearchHit) => {
+      // These two show the code themselves; the details would only cover it.
+      setSelectedNodeId(chosenLens === 'calls' || chosenLens === 'flow' ? null : hit.id);
+      setFocusNodeId(hit.id);
+    },
+    [chosenLens]
+  );
 
   const handleOpenEditor = useCallback(
     async (sourceFile: string, line?: number) => {
@@ -426,26 +420,16 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge, activeWorkspaceId, showToast]
   );
 
-  const handleRegisterExport = useCallback((fn: (() => Promise<void>) | null) => {
-    exportFnRef.current = fn;
-    setCanExport(Boolean(fn));
-  }, []);
-
-  const handleTriggerExport = useCallback(() => {
-    if (exportFnRef.current) {
-      void exportFnRef.current();
-    }
-  }, []);
-
-  const openInDag = useCallback((nodeId: string, mode: SubgraphMode = 'ego') => {
-    setDagFocusNodeId(nodeId);
-    setDagMode(mode);
-    setActiveLens('dag');
+  const openCalls = useCallback((nodeId: string) => {
+    setSelectedNodeId(null);
+    setFocusNodeId(nodeId);
+    setCallMode('around');
+    setActiveLens('calls');
   }, []);
 
   const openFlow = useCallback((nodeId: string) => {
     setSelectedNodeId(null);
-    setDagFocusNodeId(nodeId);
+    setFocusNodeId(nodeId);
     setActiveLens('flow');
   }, []);
 
@@ -486,9 +470,6 @@ export function App({ bridge: providedBridge }: AppProps) {
           summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined
         }
         toolsOpen={toolsOpen}
-        onExport={activeLens === 'dag' ? handleTriggerExport : undefined}
-        exportLabel="SVG"
-        canExport={canExport}
         onSearchQuery={handleSearchQuery}
         onSelectSearchHit={handleSelectSearchHit}
         activeLanguage={activeLanguage}
@@ -522,7 +503,7 @@ export function App({ bridge: providedBridge }: AppProps) {
             onSelect={setFeatureId}
             onSelectNode={(id) => {
               setSelectedNodeId(id);
-              setDagFocusNodeId(id);
+              setFocusNodeId(id);
             }}
             onOpenFlow={openFlow}
             onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
@@ -547,7 +528,7 @@ export function App({ bridge: providedBridge }: AppProps) {
                 bridge={bridge}
                 workspaceId={summary.workspaceId}
                 revision={summary}
-                nodeId={dagFocusNodeId}
+                nodeId={focusNodeId}
                 selectedId={selectedNodeId}
                 onStart={openFlow}
                 onSelectNode={setSelectedNodeId}
@@ -555,26 +536,27 @@ export function App({ bridge: providedBridge }: AppProps) {
               />
             )}
 
-            {activeLens === 'dag' && (
-              <FlowDagLens
+            {activeLens === 'calls' && (
+              <CallLens
                 bridge={bridge}
                 workspaceId={summary.workspaceId}
                 summary={summary}
-                language={activeLanguage}
-                folder={activeFolder}
-                mode={dagMode}
-                onChangeMode={setDagMode}
-                focusNodeId={dagFocusNodeId}
-                onChangeFocusNode={setDagFocusNodeId}
-                externalTargetNodeId={dagTargetNodeId}
-                communityId={dagCommunityId}
-                onChangeCommunityId={setDagCommunityId}
-                pinnedIds={pinnedIds}
-                onTogglePin={togglePinNode}
+                mode={callMode === 'path' && !pathTargetId ? 'around' : callMode}
+                onChangeMode={setCallMode}
+                nodeId={focusNodeId}
+                targetId={pathTargetId}
+                onStart={(id) => {
+                  setSelectedNodeId(null);
+                  setFocusNodeId(id);
+                }}
                 onSelectNode={setSelectedNodeId}
+                onOpenFlow={openFlow}
+                onOpenUnit={(id) => {
+                  setSelectedNodeId(null);
+                  setFeatureId(id);
+                  setActiveLens('features');
+                }}
                 onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
-                onRegisterExport={handleRegisterExport}
-                onToast={showToast}
               />
             )}
 
@@ -585,17 +567,12 @@ export function App({ bridge: providedBridge }: AppProps) {
                 summary={summary}
                 language={activeLanguage}
                 folder={activeFolder}
-                onInspectInDag={(nodeId, mode) => openInDag(nodeId, mode ?? 'ego')}
-                onOpenCommunityInDag={(cid) => {
-                  setDagCommunityId(cid);
-                  setDagMode('community');
-                  setActiveLens('dag');
-                }}
+                onShowCalls={openCalls}
                 onShowFlow={openFlow}
                 onSearchFile={(filePath) => {
                   void handleSearchQuery(filePath).then((hits) => {
                     if (hits[0]) {
-                      openInDag(hits[0].id, 'ego');
+                      openCalls(hits[0].id);
                     } else {
                       showToast(`No symbol indexed for ${filePath}`);
                     }
@@ -617,11 +594,11 @@ export function App({ bridge: providedBridge }: AppProps) {
               onTogglePin={togglePinNode}
               onClose={() => setSelectedNodeId(null)}
               onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
-              onBlastRadius={(nodeId) => openInDag(nodeId, 'blast')}
+              onShowCalls={openCalls}
               onShowFlow={openFlow}
               onSelectNeighbor={(id) => {
                 setSelectedNodeId(id);
-                setDagFocusNodeId(id);
+                setFocusNodeId(id);
               }}
               onToast={showToast}
             />
@@ -636,7 +613,7 @@ export function App({ bridge: providedBridge }: AppProps) {
               onClear={clearPinnedNodes}
               onSelectNode={(id) => {
                 setSelectedNodeId(id);
-                setDagFocusNodeId(id);
+                setFocusNodeId(id);
               }}
               onToast={showToast}
             />

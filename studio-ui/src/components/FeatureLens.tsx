@@ -177,7 +177,6 @@ function Detail({
         <p className="gs-feature-note">
           코드 {detail.ownCount}개
           {detail.commonCount > 0 && ` · 같이 쓰는 코드 ${detail.commonCount}개`}
-          {detail.testCount > 0 && ` · 테스트 ${detail.testCount}개`}
         </p>
       </header>
 
@@ -231,11 +230,6 @@ function Detail({
         <Fold title={`같이 쓰는 코드 (${detail.commonCount})`}>
           <p className="gs-feature-note">오른쪽은 쓰는 {kind.unit} 수입니다. 고치면 그만큼 영향이 갑니다.</p>
           <Files files={detail.common} total={detail.commonCount} onOpen={open} />
-        </Fold>
-      )}
-      {detail.testCount > 0 && (
-        <Fold title={`테스트 (${detail.testCount})`}>
-          <Files files={detail.tests} total={detail.testCount} onOpen={open} />
         </Fold>
       )}
     </div>

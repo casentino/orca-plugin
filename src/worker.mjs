@@ -140,7 +140,7 @@ export default function activate(orca) {
     const cached = engines.get(root);
     if (cached?.file === found.file && cached.modified === found.modified) return remember(engines, root, cached, 3);
     const {raw, labels, backend} = await readParts(found);
-    return remember(engines, root, {...found, engine:createEngine(withBackend(raw, backend), {labels})}, 3);
+    return remember(engines, root, {...found, engine:createEngine(withBackend(raw, backend), {labels, hideTests:true})}, 3);
   }
   async function mergedEngine(id) {
     const list = [];
@@ -154,7 +154,7 @@ export default function activate(orca) {
     const parts = [];
     for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
     const {raw, labels, roots} = mergeGraphs(parts);
-    return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels})}, 3);
+    return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels, hideTests:true})}, 3);
   }
   async function engineOf(id) {
     if (id?.startsWith('document:')) {
@@ -253,7 +253,7 @@ export default function activate(orca) {
     if (index + 1 < total) { remember(documents, id, {...documents.get(id), upload}, 4); return {ready:false}; }
     let raw;
     try { raw = JSON.parse(upload.parts.join('')); } catch { throw fail('This file is not valid JSON'); }
-    remember(documents, id, {engine:createEngine(raw)}, 4);
+    remember(documents, id, {engine:createEngine(raw, {hideTests:true})}, 4);
     return {ready:true};
   });
 
@@ -317,6 +317,12 @@ export default function activate(orca) {
     const place = item => { item.place = item.file ? features?.placeOf(item.file) ?? null : null; item.children.forEach(place); item.helpers.forEach(place); };
     if (features) place(flow.root);
     return flow;
+  });
+  handle('graph.around', async ({workspaceId, nodeId}) => {
+    const {engine} = await engineOf(workspaceId), found = engine.around(String(nodeId));
+    const features = !found || workspaceId?.startsWith('document:') ? null : await cachedFeatures(workspaceId).catch(() => null);
+    if (features) for (const item of [found.node, ...found.callers.items, ...found.callees.items, ...found.impact.items, ...found.impact.addresses]) item.place = item.file ? features.placeOf(item.file) : null;
+    return found;
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));
@@ -487,8 +493,8 @@ export default function activate(orca) {
     if (action?.ids?.length) {
       const ids = action.ids, note = 'Shown by your agent';
       navigation = {token:action.token, payload:
-        action.name === 'graphify_show_path' ? {workspaceId, lens:'dag', dagMode:'path', nodeId:ids[0], targetNodeId:ids.at(-1), note} :
-        action.name === 'graphify_show_community' ? {workspaceId, lens:'dag', dagMode:'community', communityId:String(action.community), note} :
+        action.name === 'graphify_show_path' ? {workspaceId, lens:'calls', callMode:'path', nodeId:ids[0], targetNodeId:ids.at(-1), note} :
+        action.name === 'graphify_show_community' ? {workspaceId, lens:'radar', note} :
         {workspaceId, lens:'flow', nodeId:ids[0], note}};
     }
     return {focused, modified:(await graphFile(root))?.modified ?? null, navigation};
