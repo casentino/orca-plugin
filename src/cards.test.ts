@@ -40,12 +40,18 @@ test('folded rows carry all a row needs, so they can be opened',()=>{
   assert.deepEqual(Object.keys(c.more[0]),Object.keys(c.rows[0]));assert.deepEqual(c.more[0].addresses,[])
 })
 test('a domain shows its own files and the way between two is drawn end to end',()=>{
-  const e=engine(),r=e.cards({mode:'community',files:new Set(['orders/views.py','orders/services.py','orders/models.py'])})
+  const e=engine(),r=e.cards({mode:'community',groups:[{name:'orders',files:new Set(['orders/views.py','orders/services.py','orders/models.py'])}]})
   assert.equal(r.cards.length,3);assert.equal(r.hidden,0);assert.deepEqual(lines(e.cards({mode:'path',nodeId:'get',targetNodeId:'order'})),['build>load','load>order'])
-  assert.equal(e.cards({nodeId:'gone'}),null);assert.deepEqual(e.cards({mode:'community',files:new Set()}).cards,[])
+  assert.equal(e.cards({nodeId:'gone'}),null);assert.deepEqual(e.cards({mode:'community',groups:[]}).cards,[])
 })
 test('hidden tests leave no trace on screen, but an agent still hears which ones reach the code',()=>{
   const e=engine();assert.deepEqual(e.search({query:'test_get'}).hits,[]);assert.ok(!JSON.stringify(e.nodeDetail('get').incoming).includes('test_get'))
   assert.match(e.context({kind:'node',nodeId:'get'}).markdown,/Tests that reach it \(1\)[\s\S]*test_get/)
   const only={nodes:[n('t','test_a()','tests/test_a.py')],links:[]};assert.equal((createEngine(only,{hideTests:true}) as any).summary().stats.nodes,1)
+})
+test('several domains are drawn together, each card saying whose it is, and several addresses share one drawing',()=>{
+  const e=engine(),r=e.cards({mode:'community',groups:[{name:'orders',files:new Set(['orders/views.py','orders/services.py','orders/models.py'])},{name:'jobs',files:new Set(['jobs/tasks.py'])}]})
+  assert.equal(card(r,'jobs/tasks.py').group,'jobs');assert.equal(card(r,'orders/services.py').group,'orders');assert.ok(lines(r).includes('job>save'))
+  const two=e.cards({nodeIds:['endpoint:a','job','gone'],depth:1});assert.deepEqual(two.cards.filter((c:any)=>c.focus).map((c:any)=>c.file).sort(),['jobs/tasks.py','orders/views.py'])
+  assert.deepEqual(lines(two),['build>load','job>save']);assert.equal(e.cards({nodeIds:['gone']}),null)
 })

@@ -318,10 +318,11 @@ export default function activate(orca) {
     if (features) place(flow.root);
     return flow;
   });
-  handle('graph.cards', async ({workspaceId, unitId, ...request}) => {
+  handle('graph.cards', async ({workspaceId, unitIds, nodeIds, ...request}) => {
     const {engine} = await engineOf(workspaceId);
-    const files = request.mode === 'community' && unitId ? (await cachedFeatures(workspaceId)).filesOf(String(unitId)) : null;
-    return engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], files:files ?? undefined});
+    const ids = Array.isArray(unitIds) && request.mode === 'community' ? unitIds.map(String) : [];
+    const features = ids.length ? await cachedFeatures(workspaceId) : null, groups = ids.map(id => features.groupOf(id)).filter(Boolean);
+    return engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], nodeIds:Array.isArray(nodeIds) ? nodeIds.map(String) : undefined, groups:groups.length ? groups : undefined});
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));

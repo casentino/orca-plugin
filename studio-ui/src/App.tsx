@@ -50,6 +50,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const [chosenLens, setActiveLens] = useState<ActiveLens>('features');
   const [featureId, setFeatureId] = useState<string | null>(null);
+  const [drawnUnitIds, setDrawnUnitIds] = useState<string[]>([]);
   const [dagMode, setDagMode] = useState<SubgraphMode>('community');
   const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
   const [dagTargetNodeId, setDagTargetNodeId] = useState<string | null>(null);
@@ -188,6 +189,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         const switchedWorkspace = event.workspaceId !== activeWorkspaceIdRef.current;
         if (switchedWorkspace) {
           setFeatureId(null);
+      setDrawnUnitIds([]);
           setSelectedNodeId(null);
           setNodeDetail(null);
           setDagFocusNodeId(null);
@@ -344,6 +346,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const handleSelectWorkspace = useCallback(
     (wsId: string) => {
       setFeatureId(null);
+      setDrawnUnitIds([]);
       setSelectedNodeId(null);
       setDagFocusNodeId(null);
       setDagTargetNodeId(null);
@@ -526,7 +529,10 @@ export function App({ bridge: providedBridge }: AppProps) {
             isCompact={isCompact}
             hasGraph={summary.loaded}
             selectedId={featureId}
-            onSelect={setFeatureId}
+            onSelect={(id) => {
+              setFeatureId(id);
+              setDrawnUnitIds(id ? [id] : []);
+            }}
             onSelectNode={(id) => {
               setSelectedNodeId(id);
               setDagFocusNodeId(id);
@@ -572,8 +578,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 focusNodeId={dagFocusNodeId}
                 onChangeFocusNode={setDagFocusNodeId}
                 externalTargetNodeId={dagTargetNodeId}
-                unitId={featureId}
-                onChangeUnitId={setFeatureId}
+                unitIds={drawnUnitIds}
+                onChangeUnitIds={setDrawnUnitIds}
                 communityId={dagCommunityId}
                 onChangeCommunityId={setDagCommunityId}
                 onSelectNode={setSelectedNodeId}

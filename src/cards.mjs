@@ -1,7 +1,7 @@
 // The call drawing: a card per file, holding the addresses and methods that tie it to other files. Pure, like the engine.
 import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, layerOf} from './flow.mjs';
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
-const MAX_ROWS = 5, FOCUS_ROWS = 12, MAX_CARDS = 24, EASY = 10, UNIT_CORE = 7, UNIT_ENTRANCES = 5, MAX_DEPTH = 3;
+const MAX_ROWS = 5, FOCUS_ROWS = 12, MAX_CARDS = 24, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3;
 const ENTRANCE = new Set(['처리', '화면']);
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
@@ -30,10 +30,11 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
         if (known) { known.times++; known.inferred &&= inferred; }
         else links.set(key, {from, to, relation, inferred, at, times:1});
       },
-      result({picked = null, choose = files => files.slice(0, MAX_CARDS), further = new Map(), extra = {}} = {}) {
+      result({picked = [], groupOf = () => null, choose = files => files.slice(0, MAX_CARDS), further = new Map(), extra = {}} = {}) {
         const near = new Map();
         for (const {from, to} of links.values()) for (const [a, b] of [[from, to], [to, from]]) (near.get(a.file) ?? near.set(a.file, new Set()).get(a.file)).add(b.file);
-        if (picked?.file) near.set(picked.file, near.get(picked.file) ?? new Set());
+        const starts = new Set(picked), focused = new Set(picked.map(n => n.file));
+        for (const n of picked) if (n.file) near.set(n.file, near.get(n.file) ?? new Set());
         const files = [...near.keys()].sort((a, b) => (hop.get(a) ?? 0) - (hop.get(b) ?? 0) || near.get(b).size - near.get(a).size || a.localeCompare(b));
         const shown = new Set(choose(files, near)), drawn = [...links.values()].filter(l => shown.has(l.from.file) && shown.has(l.to.file));
         const parts = new Map([...shown].map(file => [file, new Map()]));
@@ -41,14 +42,14 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
         // An address whose handler only calls code beside it would otherwise go missing.
         for (const {from} of inner) { const n = byId.get(from); if (parts.has(n.file) && !parts.get(n.file).has(n) && addresses(n).length) parts.get(n.file).set(n, new Set()); }
         // A class or file is the card itself; its name needs no row of its own.
-        if (picked?.file && shown.has(picked.file) && !outgoing[picked.index].some(l => INSIDE.has(l.relation))) parts.get(picked.file).set(picked, parts.get(picked.file).get(picked) ?? new Set());
-        const spell = ({n, addresses}) => ({id:n.id, label:n.label, owner:ownerOf(n)?.label ?? null, line:number(n.line), addresses, picked:n === picked});
-        const cards = [...parts].filter(([file, found]) => found.size || file === picked?.file).map(([file, found]) => {
+        for (const n of picked) if (shown.has(n.file) && !outgoing[n.index].some(l => INSIDE.has(l.relation))) parts.get(n.file).set(n, parts.get(n.file).get(n) ?? new Set());
+        const spell = ({n, addresses}) => ({id:n.id, label:n.label, owner:ownerOf(n)?.label ?? null, line:number(n.line), addresses, picked:starts.has(n)});
+        const cards = [...parts].filter(([file, found]) => found.size || focused.has(file)).map(([file, found]) => {
           const rows = [...found].map(([n, others]) => ({n, ties:others.size, addresses:addresses(n)}));
           // What the person picked, then addresses, then what the most other code hangs on.
-          rows.sort((a, b) => (b.n === picked) - (a.n === picked) || b.addresses.length - a.addresses.length || b.ties - a.ties || (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
-          const most = file === picked?.file ? FOCUS_ROWS : MAX_ROWS, kept = rows.slice(0, most).sort((a, b) => (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
-          return {id:fileNodes.get(file) ?? rows[0]?.n.id ?? picked.id, file, layer:layerOf({id:'', file}), focus:file === picked?.file, further:further.get(file) ?? null,
+          rows.sort((a, b) => starts.has(b.n) - starts.has(a.n) || b.addresses.length - a.addresses.length || b.ties - a.ties || (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
+          const most = focused.has(file) ? FOCUS_ROWS : MAX_ROWS, kept = rows.slice(0, most).sort((a, b) => (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
+          return {id:fileNodes.get(file) ?? rows[0]?.n.id ?? picked.find(n => n.file === file).id, file, group:groupOf(file), layer:layerOf({id:'', file}), focus:focused.has(file), further:further.get(file) ?? null,
             rows:kept.map(spell), more:rows.slice(most).map(spell)};
         });
         return {cards, links:drawn.map(({from, to, ...rest}) => ({from:from.id, fromFile:from.file, to:to.id, toFile:to.file, ...rest})),
@@ -59,13 +60,13 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
 
   const wanted = (n, includeInferred, link) => includeInferred || !link.inferred;
 
-  /** From one piece of code: what leads to it and what it leads to, a few files away. `expanded` files go one further. */
-  function around({start, depth, down, includeInferred, expanded}) {
-    const draw = drawing(), further = new Map(), open = new Set(expanded);
+  /** From one or more pieces of code: what leads to it and what it leads to, a few files away. `expanded` files go one further. */
+  function around({starts, depth, down, includeInferred, expanded}) {
+    const draw = drawing(), open = new Set(expanded), beyond = {up:new Map(), down:new Map()}, further = new Map();
     let cut = false;
-    draw.reach(start.file, 0);
-    for (const side of down ? ['down', 'up'] : ['up']) {
-      const tree = flow({nodeId:start.id, up:side === 'up'}), beyond = new Map();
+    for (const start of starts) draw.reach(start.file, 0);
+    for (const start of starts) for (const side of down ? ['down', 'up'] : ['up']) {
+      const tree = flow({nodeId:start.id, up:side === 'up'});
       cut ||= tree.cut;
       const walk = (item, steps, limit) => {
         const here = byId.get(item.id);
@@ -75,7 +76,7 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
           if (isAddress(there) || !there.file) continue;
           const away = here.file !== there.file && child.relation !== 'contains', next = steps + away;
           const reach = away && open.has(`${side}:${here.file}`) ? Math.max(limit, next) : limit;
-          if (next > reach) { (beyond.get(here.file) ?? beyond.set(here.file, new Set()).get(here.file)).add(there.file); continue; }
+          if (next > reach) { (beyond[side].get(here.file) ?? beyond[side].set(here.file, new Set()).get(here.file)).add(there.file); continue; }
           // A caller of a class or file is drawn to the very method it calls.
           if (side === 'up') for (const id of child.into ?? [here.id]) draw.add(there, byId.get(id), child);
           else if (child.relation !== 'contains') draw.add(here, there, child);
@@ -84,27 +85,32 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
         }
       };
       walk(tree.root, 0, depth);
-      for (const [file, others] of beyond) {
-        const unseen = [...others].filter(f => !draw.hop.has(f)).length;
-        if (unseen) further.set(file, {...further.get(file), [side]:unseen});
-      }
     }
-    return draw.result({picked:start, further, extra:{cut, depth}});
+    for (const side of ['up', 'down']) for (const [file, others] of beyond[side]) {
+      const unseen = [...others].filter(f => !draw.hop.has(f)).length;
+      if (unseen) further.set(file, {...further.get(file), [side]:unseen});
+    }
+    return draw.result({picked:starts, further, extra:{cut, depth}});
   }
 
-  /** The files of one domain, screen or page that lean on each other the most. */
-  function within({files, includeInferred}) {
+  /** The files of a domain, screen or page that lean on each other the most; of several, above all the ones that tie them together. */
+  function within({groups, includeInferred}) {
+    const owner = new Map(groups.flatMap(group => [...group.files].map(file => [file, group])));
     const draw = drawing(), all = new Set();
-    for (const n of nodes) if (n.file && files.has(n.file) && !TEST.test(n.file) && !HELPER_FILE.test(n.file)) {
+    for (const n of nodes) if (n.file && owner.has(n.file) && !TEST.test(n.file) && !HELPER_FILE.test(n.file)) {
       all.add(n.file);
-      for (const link of outgoing[n.index]) if (RUNS.has(link.relation) && link.relation !== 'routes_to' && files.has(link.to.file) && !TEST.test(link.to.file) && !HELPER_FILE.test(link.to.file) && wanted(n, includeInferred, link)) draw.add(n, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)});
+      for (const link of outgoing[n.index]) if (RUNS.has(link.relation) && link.relation !== 'routes_to' && owner.has(link.to.file) && !TEST.test(link.to.file) && !HELPER_FILE.test(link.to.file) && wanted(n, includeInferred, link)) draw.add(n, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)});
     }
     // What the rest leans on, and the addresses or screens that lead there.
     const found = draw.result({choose(files, near) {
-      const core = files.filter(f => !ENTRANCE.has(layerOf({id:'', file:f}))).slice(0, UNIT_CORE), ties = f => core.filter(c => near.get(f).has(c)).length;
-      const entrances = files.filter(f => !core.includes(f) && ENTRANCE.has(layerOf({id:'', file:f}))).sort((a, b) => ties(b) - ties(a)).slice(0, UNIT_ENTRANCES + UNIT_CORE - core.length);
-      return [...core, ...entrances];
-    }});
+      const across = f => [...near.get(f)].filter(other => owner.get(other) !== owner.get(f)).length;
+      const entrance = f => ENTRANCE.has(layerOf({id:'', file:f}));
+      const each = Math.max(2, Math.floor(Math.min(MAX_CARDS, UNIT_CARDS + EACH_MORE * (groups.length - 1)) / groups.length));
+      const ranked = [...files].sort((a, b) => across(b) - across(a)), own = group => ranked.filter(f => owner.get(f) === group);
+      const core = new Map(groups.map(group => [group, own(group).filter(f => !entrance(f)).slice(0, Math.ceil(each * 0.58))])), all = [...core.values()].flat();
+      const ties = f => all.filter(c => near.get(f).has(c)).length;
+      return groups.flatMap(group => [...core.get(group), ...own(group).filter(entrance).sort((a, b) => ties(b) - ties(a)).slice(0, each - core.get(group).length)]).slice(0, MAX_CARDS);
+    }, groupOf:file => groups.length > 1 ? owner.get(file)?.name ?? null : null});
     return {...found, hidden:all.size - found.cards.length};
   }
 
@@ -122,22 +128,22 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
       if (!back.has(end)) continue;
       const draw = drawing();
       for (let n = end; back.get(n);) { const link = back.get(n); draw.add(link.from, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)}); n = link.from === n ? link.to : link.from; }
-      return draw.result({picked:start});
+      return draw.result({picked:[start]});
     }
     return {cards:[], links:[], inner:[], hidden:0};
   }
 
-  return function cards({mode = 'ego', nodeId, targetNodeId, depth, includeInferred = true, expanded = [], files} = {}) {
-    if (mode === 'community') return within({files:files ?? new Set(), includeInferred});
+  return function cards({mode = 'ego', nodeId, targetNodeId, depth, includeInferred = true, expanded = [], groups = [], nodeIds} = {}) {
+    if (mode === 'community') return within({groups, includeInferred});
     if (mode === 'path') return between({nodeId, targetNodeId});
-    let start = byId.get(nodeId);
-    if (!start) return null;
     // An address is drawn as a line in the card of the code that answers it.
-    if (isAddress(start)) start = outgoing[start.index].find(l => l.relation === 'routes_to')?.to ?? start;
-    const at = steps => around({start, depth:steps, down:mode !== 'blast', includeInferred, expanded});
+    const answers = n => isAddress(n) ? outgoing[n.index].find(l => l.relation === 'routes_to')?.to ?? n : n;
+    const starts = [...new Set((nodeIds ?? [nodeId]).map(id => byId.get(id)).filter(Boolean).map(answers))].slice(0, MAX_CARDS);
+    if (!starts.length) return null;
+    const at = steps => around({starts, depth:steps, down:mode !== 'blast', includeInferred, expanded});
     if (depth) return at(Math.max(1, Math.min(MAX_DEPTH, Math.floor(depth))));
     let best = at(1);
-    for (let steps = 2; steps <= MAX_DEPTH; steps++) { const next = at(steps); if (next.cards.length + next.hidden > EASY) break; best = next; }
+    for (let steps = 2; steps <= MAX_DEPTH; steps++) { const next = at(steps); if (next.cards.length + next.hidden > EASY + EACH_MORE * (starts.length - 1)) break; best = next; }
     return best;
   };
 }

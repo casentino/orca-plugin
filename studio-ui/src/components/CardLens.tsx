@@ -6,7 +6,9 @@ import { ArrowLeft, Maximize2 } from 'lucide-react';
 import { CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
+import { EntryList, type EntryGroup } from './EntryList.js';
 import { BesideEdge, FileCardNode } from './FileCardNode.js';
+import { UnitPicker } from './UnitPicker.js';
 
 const nodeTypes = { file: FileCardNode };
 const edgeTypes = { beside: BesideEdge };
@@ -29,9 +31,9 @@ interface CardLensProps {
   focusNodeId: string | null;
   onChangeFocusNode: (nodeId: string) => void;
   externalTargetNodeId?: string | null;
-  /** The domain last looked at in the features tab. */
-  unitId: string | null;
-  onChangeUnitId: (unitId: string) => void;
+  /** The domains picked here, or else the one last looked at in the features tab. */
+  unitIds: string[];
+  onChangeUnitIds: (unitIds: string[]) => void;
   /** A group of closely linked code, when Risk Radar or an agent asked for one. */
   communityId: string | null;
   onChangeCommunityId: (communityId: string | null) => void;
@@ -42,7 +44,7 @@ interface CardLensProps {
 }
 
 export function CardLens({
-  bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, externalTargetNodeId, unitId, onChangeUnitId,
+  bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, externalTargetNodeId, unitIds, onChangeUnitIds,
   communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast
 }: CardLensProps) {
   const [depth, setDepth] = useState<number | null>(null);
@@ -50,6 +52,8 @@ export function CardLens({
   const [targetNodeId, setTargetNodeId] = useState<string>(externalTargetNodeId ?? '');
   const [units, setUnits] = useState<FeatureList | null>(null);
   const [unitsAsked, setUnitsAsked] = useState(false);
+  const [groups, setGroups] = useState<EntryGroup[]>([]);
+  const [entryIds, setEntryIds] = useState<string[]>([]);
   const [found, setFound] = useState<{ drawing: string; result: CardsResult | null } | null>(null);
   const [nodes, setNodes] = useState<CardNode[]>([]);
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -89,14 +93,40 @@ export function CardLens({
     const own = (units?.units ?? []).filter((unit) => unit.kind !== 'shared');
     return own.length ? own : (units?.units ?? []);
   }, [units]);
-  const shownUnit = communityId ? null : (choices.find((unit) => unit.id === unitId)?.id ?? [...choices].sort((a, b) => b.entries - a.entries || b.files - a.files)[0]?.id ?? null);
-  const shownCommunity = communityId ?? (shownUnit ? null : (summary.communities[0]?.id ?? null));
+  const shownUnits = useMemo(() => {
+    if (communityId) return [];
+    const known = unitIds.filter((id) => choices.some((unit) => unit.id === id));
+    return known.length ? known : [...choices].sort((a, b) => b.entries - a.entries || b.files - a.files).slice(0, 1).map((unit) => unit.id);
+  }, [communityId, unitIds, choices]);
+  const unitsKey = shownUnits.join('|');
+  const shownCommunity = communityId ?? (shownUnits.length ? null : (summary.communities[0]?.id ?? null));
   const focusId = focusNodeId ?? summary.defaultFocusNodeId ?? summary.gods[0]?.id ?? '';
-  const about = mode === 'community' ? `${shownUnit}|${shownCommunity}` : mode === 'path' ? `${focusId}|${targetNodeId}` : `${focusId}|${depth}`;
+  // Within a domain, some of its addresses can be drawn by themselves.
+  const entry = useMemo(() => {
+    const known = mode === 'community' ? entryIds.filter((id) => groups.some((group) => group.entries.some((e) => e.id === id))) : [];
+    return known.length ? known : null;
+  }, [mode, entryIds, groups]);
+  const about = entry ? `${entry.join('|')}|${depth}` : mode === 'community' ? `${unitsKey}|${shownCommunity}` : mode === 'path' ? `${focusId}|${targetNodeId}` : `${focusId}|${depth}`;
   const drawing = `${workspaceId}|${mode}|${about}`;
   const result = found?.result ?? null;
   // The last drawing stays up until the next one is ready, but is not laid out as if it were that one.
   const current = found?.drawing === drawing;
+
+  useEffect(() => {
+    if (mode !== 'community' || !shownUnits.length) {
+      setGroups([]);
+      return;
+    }
+    let stale = false;
+    Promise.all(shownUnits.map((id) => bridge.request('features.unit', { workspaceId, id }).catch(() => null)))
+      .then((found) => !stale && setGroups(found.flatMap((unit) => (unit?.entries.length ? [{ id: unit.id, name: unit.name, entries: unit.entries }] : []))))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [bridge, workspaceId, mode, shownUnits]);
+  const entryCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  const listed = mode === 'community' && (entryCount > 1 || groups.some((group) => group.entries.some((e) => e.type === 'endpoint')));
 
   useEffect(() => {
     setOpened(new Set());
@@ -110,8 +140,8 @@ export function CardLens({
     setLoading(true);
     bridge
       .request('graph.cards', {
-        workspaceId, mode, includeInferred, expanded,
-        ...(mode === 'community' ? { unitId: shownUnit ?? undefined, communityId: shownCommunity ?? undefined } : { nodeId: focusId, targetNodeId: mode === 'path' ? targetNodeId : undefined, depth: depth ?? undefined })
+        workspaceId, mode: entry ? 'ego' : mode, includeInferred, expanded,
+        ...(entry ? { nodeIds: entry, depth: depth ?? undefined } : mode === 'community' ? { unitIds: shownUnits, communityId: shownCommunity ?? undefined } : { nodeId: focusId, targetNodeId: mode === 'path' ? targetNodeId : undefined, depth: depth ?? undefined })
       })
       .then((next) => {
         if (stale) return;
@@ -123,7 +153,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [bridge, workspaceId, summary, mode, focusId, targetNodeId, shownUnit, shownCommunity, depth, includeInferred, expanded, unitsAsked, drawing, onToast]);
+  }, [bridge, workspaceId, summary, mode, focusId, targetNodeId, shownUnits, shownCommunity, entry, depth, includeInferred, expanded, unitsAsked, drawing, onToast]);
 
   const center = useCallback(
     (id: string) => {
@@ -186,15 +216,16 @@ export function CardLens({
         };
       });
       setNodes(placed);
-      if (framedRef.current !== drawing) {
-        framedRef.current = drawing;
+      // The list beside it takes room away, so the view is set again once it is there.
+      if (framedRef.current !== `${drawing}|${listed}`) {
+        framedRef.current = `${drawing}|${listed}`;
         requestAnimationFrame(() => frame(placed, false));
       }
     });
     return () => {
       stale = true;
     };
-  }, [result, current, opened, drawing, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame]);
+  }, [result, current, opened, drawing, listed, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
@@ -231,46 +262,31 @@ export function CardLens({
           ))}
         </div>
 
-        {mode === 'community' && (
-          <select
-            data-tip="그릴 도메인이나 지면을 고릅니다."
-            aria-label="그릴 도메인"
-            className="gs-select"
-            value={communityId ? `c:${communityId}` : shownUnit ? `u:${shownUnit}` : `c:${shownCommunity}`}
-            onChange={(e) => {
-              const value = e.target.value.slice(2);
-              if (e.target.value.startsWith('u:')) {
-                onChangeCommunityId(null);
-                onChangeUnitId(value);
-              } else onChangeCommunityId(value);
+        {mode === 'community' && units && choices.length > 0 && (
+          <UnitPicker
+            list={units}
+            choices={choices}
+            picked={shownUnits}
+            other={communityId ? (summary.communities.find((c) => c.id === communityId)?.label ?? '코드 묶음') : null}
+            onPick={(ids) => {
+              onChangeCommunityId(null);
+              onChangeUnitIds(ids);
             }}
-          >
-            {(units?.areas ?? []).map((area) => {
-              const inside = choices.filter((unit) => unit.area === area.id);
-              return inside.length ? (
-                <optgroup key={area.id} label={area.name}>
-                  {inside.map((unit) => (
-                    <option key={unit.id} value={`u:${unit.id}`}>
-                      {unit.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null;
-            })}
-            {(communityId || !choices.length) &&
-              summary.communities
-                .filter((c) => !choices.length || c.id === communityId)
-                .map((c) => (
-                  <option key={c.id} value={`c:${c.id}`}>
-                    {c.label}
-                  </option>
-                ))}
+          />
+        )}
+        {mode === 'community' && unitsAsked && !choices.length && (
+          <select data-tip="그릴 코드 묶음을 고릅니다." aria-label="그릴 코드 묶음" className="gs-select" value={shownCommunity ?? ''} onChange={(e) => onChangeCommunityId(e.target.value)}>
+            {summary.communities.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
           </select>
         )}
 
-        {(mode === 'ego' || mode === 'blast') && (
+        {(mode === 'ego' || mode === 'blast' || entry) && (
           <div className="gs-depth" role="group" aria-label="몇 파일 떨어진 곳까지">
-            {trail.length > 0 && (
+            {!entry && trail.length > 0 && (
               <button
                 type="button"
                 className="gs-btn"
@@ -312,13 +328,13 @@ export function CardLens({
         </button>
 
         <div className="gs-depth" style={{ marginInlineStart: 'auto' }}>
-          {(mode !== 'community' || shownCommunity) && (
+          {(mode !== 'community' || shownCommunity || entry?.length === 1) && (
             <ChatTransferMenu
               bridge={bridge}
               workspaceId={workspaceId}
               packetRequest={{
-                workspaceId, kind: 'subgraph', subgraphMode: mode, nodeId: mode === 'community' ? undefined : focusId || undefined,
-                targetNodeId: mode === 'path' ? targetNodeId || undefined : undefined, communityId: mode === 'community' ? (shownCommunity ?? undefined) : undefined, depth: depth ?? result?.depth ?? 2
+                workspaceId, kind: 'subgraph', subgraphMode: entry ? 'ego' : mode, nodeId: entry?.[0] ?? (mode === 'community' ? undefined : focusId || undefined),
+                targetNodeId: mode === 'path' ? targetNodeId || undefined : undefined, communityId: mode === 'community' && !entry ? (shownCommunity ?? undefined) : undefined, depth: depth ?? result?.depth ?? 2
               }}
               defaultTemplate={mode === 'blast' ? 'refactor' : mode === 'path' ? 'trace' : 'explain'}
               onToast={onToast}
@@ -331,6 +347,8 @@ export function CardLens({
         </div>
       </div>
 
+      <div className="gs-cards-body">
+      {listed && <EntryList groups={groups} selected={entry ?? []} onSelect={setEntryIds} />}
       <div className="gs-flow-viewport" ref={stageRef}>
         {loading && (
           <div className="gs-progress-pill" role="status" aria-live="polite">
@@ -373,9 +391,11 @@ export function CardLens({
             ))}
             <span>
               파일 {result.cards.length}개{result.hidden > 0 && ` · 나머지 ${result.hidden}개는 생략`}
+              {listed && !entry && ' · 빠진 것은 목록에서 고르세요'}
             </span>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

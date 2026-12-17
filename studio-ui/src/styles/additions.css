@@ -718,3 +718,138 @@ span.gs-flow-fold {
   margin-inline-end: 4px;
   border-radius: 2px;
 }
+
+/* Every address of a domain, beside the drawing; above it where there is no room beside. */
+.gs-canvas-stage {
+  container-type: inline-size;
+}
+.gs-cards-body {
+  display: flex;
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+.gs-cards-body .gs-flow-viewport {
+  min-inline-size: 0;
+}
+.gs-entry-list {
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 290px;
+  overflow-y: auto;
+  padding: 8px;
+  border-inline-end: 1px solid var(--gs-border);
+  background: var(--gs-surface);
+  font-size: 12px;
+}
+.gs-entry-list h3,
+.gs-entry-list h4 {
+  margin: 10px 8px 4px;
+  font-size: 12px;
+}
+.gs-entry-list h4 {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--gs-muted);
+}
+.gs-entry-list p {
+  margin: 8px;
+  color: var(--gs-muted);
+}
+.gs-entry-filter {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-surface-2);
+  color: var(--gs-fg);
+  font-size: 12px;
+}
+.gs-entry-whole,
+.gs-entry > button {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 6px 5px 2px;
+  border: 0;
+  background: none;
+  color: var(--gs-fg);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+.gs-entry-whole {
+  inline-size: 100%;
+  padding-inline-start: 8px;
+  border-radius: 6px;
+}
+.gs-entry {
+  display: flex;
+  align-items: flex-start;
+  border-radius: 6px;
+}
+.gs-entry > input {
+  flex: none;
+  margin: 7px 5px 0 8px;
+  accent-color: var(--gs-accent);
+}
+.gs-entry-list .gs-entry > button {
+  font-family: var(--gs-font-mono);
+  font-size: 11px;
+}
+.gs-entry span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.gs-entry .gs-method {
+  inline-size: 38px;
+}
+.gs-entry:hover,
+.gs-entry-whole:hover {
+  background: var(--gs-surface-2);
+}
+.gs-entry--on,
+.gs-entry-whole[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--gs-accent) 18%, transparent);
+}
+.gs-unit-picker {
+  position: relative;
+}
+.gs-unit-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  inline-size: 280px;
+  padding: 8px;
+  border: 1px solid var(--gs-border);
+  border-radius: 8px;
+  background: var(--gs-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.gs-unit-menu p,
+.gs-unit-menu h4 {
+  margin: 6px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--gs-muted);
+}
+.gs-unit-rows {
+  max-block-size: 46vh;
+  overflow-y: auto;
+}
+@container (max-width: 640px) {
+  .gs-cards-body {
+    flex-direction: column;
+  }
+  .gs-entry-list {
+    inline-size: 100%;
+    max-block-size: 36%;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--gs-border);
+  }
+}

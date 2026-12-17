@@ -390,7 +390,7 @@ export function createEngine(raw, {labels = {}, hideTests = false} = {}) {
 
   const flow = createFlow({byId, outgoing, incoming}), draw = createCards({nodes, byId, outgoing, incoming, flow});
   /** A community is drawn from the files its members sit in. */
-  const cards = request => draw(request.mode === 'community' && !request.files ? {...request, files:new Set((communities.get(String(request.communityId ?? ordered[0]?.id))?.members ?? []).map(n => n.file))} : request);
+  const cards = request => draw(request.mode === 'community' && !request.groups ? {...request, groups:[{name:null, files:new Set((communities.get(String(request.communityId ?? ordered[0]?.id))?.members ?? []).map(n => n.file))}]} : request);
   return {summary, subgraph, nodeDetail, search, context, flow, cards, callsOf:createCalls({links, incoming}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
     version:raw.graph?.graphify_version == null ? null : String(raw.graph.graphify_version), schema:raw.graph?.schema_version == null ? null : String(raw.graph.schema_version)};
 }

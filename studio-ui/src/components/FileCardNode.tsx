@@ -23,7 +23,10 @@ export function FileCardNode({ data }: NodeProps) {
       <div className="gs-file-card-head" data-tip={card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
-          <span>{owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}</span>
+          <span>
+            {card.group && <b>{card.group} · </b>}
+            {owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
+          </span>
         </div>
         {card.layer && (
           <span className="gs-file-card-layer" style={{ color }}>

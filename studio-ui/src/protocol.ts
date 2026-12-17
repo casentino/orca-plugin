@@ -413,6 +413,8 @@ export interface FileCard {
   id: string;
   file: string;
   layer: string | null;
+  /** Which domain it belongs to, when several are drawn together. */
+  group: string | null;
   focus: boolean;
   /** Files one step further on that are not drawn. */
   further: { up?: number; down?: number } | null;
@@ -543,7 +545,7 @@ export interface GraphifyRpcMap {
     output: FlowResult | null;
   };
   'graph.cards': {
-    input: { workspaceId: string; mode: SubgraphMode; nodeId?: string; targetNodeId?: string; unitId?: string; communityId?: string; depth?: number; includeInferred?: boolean; expanded?: string[] };
+    input: { workspaceId: string; mode: SubgraphMode; nodeId?: string; nodeIds?: string[]; targetNodeId?: string; unitIds?: string[]; communityId?: string; depth?: number; includeInferred?: boolean; expanded?: string[] };
     output: CardsResult | null;
   };
   'features.list': {
