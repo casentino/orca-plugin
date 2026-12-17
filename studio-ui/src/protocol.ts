@@ -434,6 +434,30 @@ export interface FeatureLinks {
   units: (FeatureUnit & { areaName: string; count: number })[];
   shared: (FeatureUnit & { areaName: string; count: number })[];
 }
+export interface CallSymbol {
+  id: string;
+  label: string;
+  /** The class a method belongs to. */
+  owner: string | null;
+  file: string | null;
+  line: number | null;
+}
+export interface CallTarget extends CallSymbol {
+  count: number;
+  callers: (CallSymbol & { at: { file: string; line: number | null }; relation: string; inferred: boolean })[];
+}
+export interface CallPair extends FeatureUnit {
+  areaName: string;
+  count: number;
+  /** How many of them the graph guessed by name. */
+  guessed: number;
+  targetCount: number;
+  targets: CallTarget[];
+}
+export interface FeatureCalls {
+  uses: { units: CallPair[]; shared: CallPair[] };
+  usedBy: { units: CallPair[]; shared: CallPair[] };
+}
 export interface FeatureDetail extends Omit<FeatureUnit, 'entries'> {
   areaName: string;
   areaKind: string;
@@ -496,6 +520,10 @@ export interface GraphifyRpcMap {
   'features.unit': {
     input: { workspaceId: string; id: string };
     output: FeatureDetail | null;
+  };
+  'features.calls': {
+    input: { workspaceId: string; id: string };
+    output: FeatureCalls | null;
   };
   'studio.update': {
     input: { check?: boolean; auto?: boolean };

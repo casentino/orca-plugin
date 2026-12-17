@@ -11,8 +11,10 @@ import {
   Smartphone,
   ListTree
 } from 'lucide-react';
+import { UnitCalls } from './UnitCalls.js';
 import type {
   FeatureArea,
+  FeatureCalls,
   FeatureDetail,
   FeatureEntry,
   FeatureFile,
@@ -130,19 +132,40 @@ function Links({ title, empty, links, onPick }: { title: string; empty: string; 
   );
 }
 
+/** A list that is there when asked for, so the calls stay the first thing seen. */
+function Fold({ title, open: first = false, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(first);
+  return (
+    <section className="gs-panel-card">
+      <button type="button" className="gs-feature-area gs-feature-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+        {title}
+      </button>
+      {open && children}
+    </section>
+  );
+}
+
 function Detail({
   detail,
+  calls,
   hasGraph,
   onPick,
   onSelectNode,
   onOpenFlow,
   onOpenEditor
-}: { detail: FeatureDetail; onPick: (id: string) => void } & Pick<FeatureLensProps, 'hasGraph' | 'onSelectNode' | 'onOpenFlow' | 'onOpenEditor'>) {
+}: { detail: FeatureDetail; calls: FeatureCalls | null; onPick: (id: string) => void } & Pick<FeatureLensProps, 'hasGraph' | 'onSelectNode' | 'onOpenFlow' | 'onOpenEditor'>) {
   const [part, setPart] = useState<string | null>(null);
   const parts = [...new Set(detail.entries.map((e) => e.part).filter((p): p is string => Boolean(p)))];
   const entries = part ? detail.entries.filter((e) => e.part === part) : detail.entries;
   const open = (path: string) => onOpenEditor(path);
   const kind = AREA[detail.areaKind] ?? AREA.other;
+  const pair = (
+    <div className="gs-feature-pair">
+      <Links title="여기를 쓰는 곳" empty="이 레포 안에는 없습니다." links={detail.usedBy} onPick={onPick} />
+      <Links title="여기서 쓰는 것" empty="다른 묶음을 쓰지 않습니다." links={detail.uses} onPick={onPick} />
+    </div>
+  );
 
   return (
     <div className="gs-feature-detail">
@@ -158,11 +181,11 @@ function Detail({
         </p>
       </header>
 
+      {calls && <UnitCalls name={detail.name} unit={kind.unit} calls={calls} onPick={onPick} onSelectNode={onSelectNode} onOpenFlow={onOpenFlow} onOpenEditor={onOpenEditor} />}
+      {calls ? <Fold title="import까지 모두 보기">{pair}</Fold> : pair}
+
       {detail.entries.length > 0 && (
-        <section className="gs-panel-card">
-          <h3 className="gs-panel-title">
-            {ENTRY[detail.entries[0].type]} ({entries.length})
-          </h3>
+        <Fold title={`${ENTRY[detail.entries[0].type]} (${detail.entries.length})`} open={detail.entries.length === 1}>
           {parts.length > 1 && (
             <div className="gs-tools-choices" role="group" aria-label="쓰는 곳으로 거르기">
               {[null, ...parts].map((p) => (
@@ -198,39 +221,31 @@ function Detail({
               </div>
             )}
           </Rows>
-        </section>
+        </Fold>
       )}
 
-      <div className="gs-feature-pair">
-        <Links title="여기서 쓰는 것" empty="다른 묶음을 쓰지 않습니다." links={detail.uses} onPick={onPick} />
-        <Links title="여기를 쓰는 곳" empty="이 레포 안에는 없습니다." links={detail.usedBy} onPick={onPick} />
-      </div>
-
-      <section className="gs-panel-card">
-        <h3 className="gs-panel-title">{detail.kind === 'shared' ? '코드' : '여기에만 있는 코드'} ({detail.ownCount})</h3>
+      <Fold title={`${detail.kind === 'shared' ? '코드' : '여기에만 있는 코드'} (${detail.ownCount})`}>
         <Files files={detail.own} total={detail.ownCount} onOpen={open} />
-      </section>
+      </Fold>
       {detail.commonCount > 0 && (
-        <section className="gs-panel-card">
-          <h3 className="gs-panel-title">같이 쓰는 코드 ({detail.commonCount})</h3>
+        <Fold title={`같이 쓰는 코드 (${detail.commonCount})`}>
           <p className="gs-feature-note">오른쪽은 쓰는 {kind.unit} 수입니다. 고치면 그만큼 영향이 갑니다.</p>
           <Files files={detail.common} total={detail.commonCount} onOpen={open} />
-        </section>
+        </Fold>
       )}
       {detail.testCount > 0 && (
-        <section className="gs-panel-card">
-          <h3 className="gs-panel-title">테스트 ({detail.testCount})</h3>
+        <Fold title={`테스트 (${detail.testCount})`}>
           <Files files={detail.tests} total={detail.testCount} onOpen={open} />
-        </section>
+        </Fold>
       )}
     </div>
   );
 }
 
 export function FeatureLens(props: FeatureLensProps) {
-  const { bridge, workspaceId, revision, isCompact, selectedId, onSelect } = props;
+  const { bridge, workspaceId, revision, isCompact, hasGraph, selectedId, onSelect } = props;
   const [list, setList] = useState<FeatureList | null>(null);
-  const [detail, setDetail] = useState<FeatureDetail | null>(null);
+  const [detail, setDetail] = useState<{ unit: FeatureDetail | null; calls: FeatureCalls | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -254,18 +269,19 @@ export function FeatureLens(props: FeatureLensProps) {
       return;
     }
     let stale = false;
-    bridge
-      .request('features.unit', { workspaceId, id: selectedId })
-      .then((next) => {
+    // Calls need the whole graph, which can be too large to open; the rest does not.
+    const calls = hasGraph ? bridge.request('features.calls', { workspaceId, id: selectedId }).catch(() => null) : null;
+    Promise.all([bridge.request('features.unit', { workspaceId, id: selectedId }), calls])
+      .then(([unit, found]) => {
         if (stale) return;
-        setDetail(next);
+        setDetail({ unit, calls: found });
         detailRef.current?.scrollTo({ top: 0 });
       })
       .catch((err) => !stale && setError(err instanceof Error ? err.message : '기능을 읽지 못했습니다'));
     return () => {
       stale = true;
     };
-  }, [bridge, workspaceId, selectedId, list]);
+  }, [bridge, workspaceId, selectedId, list, hasGraph]);
 
   const words = query.trim().toLowerCase();
   const sections = useMemo((): Section[] => {
@@ -291,7 +307,7 @@ export function FeatureLens(props: FeatureLensProps) {
   const item = (unit: FeatureUnit) => (
     <button key={unit.id} type="button" className="gs-feature-item" aria-current={unit.id === selectedId} title={unit.name} onClick={() => onSelect(unit.id)}>
       <span className="gs-feature-path">{unit.name}</span>
-      <span className="gs-feature-count">{unit.entries > 1 ? unit.entries : ''}</span>
+      <span className="gs-feature-count">{unit.kind === 'domain' ? `코드 ${unit.files}` : ''}</span>
     </button>
   );
   const fold = (key: string, fallback: boolean, className: string, content: React.ReactNode) => (
@@ -373,8 +389,8 @@ export function FeatureLens(props: FeatureLensProps) {
             </button>
           )}
           {error && <p className="gs-feature-note">{error}</p>}
-          {detail && detail.id === selectedId ? (
-            <Detail key={detail.id} detail={detail} hasGraph={props.hasGraph} onPick={onSelect} onSelectNode={props.onSelectNode} onOpenFlow={props.onOpenFlow} onOpenEditor={props.onOpenEditor} />
+          {detail?.unit && detail.unit.id === selectedId ? (
+            <Detail key={detail.unit.id} detail={detail.unit} calls={detail.calls} hasGraph={hasGraph} onPick={onSelect} onSelectNode={props.onSelectNode} onOpenFlow={props.onOpenFlow} onOpenEditor={props.onOpenEditor} />
           ) : (
             (picked || !selectedId) && <Overview projects={projects} sections={sections} picked={picked} onPick={onSelect} />
           )}

@@ -293,6 +293,101 @@
   break-inside: avoid;
   margin-block-end: 14px;
 }
+.gs-feature-fold {
+  padding-inline: 0;
+}
+.gs-calls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.gs-calls-side {
+  flex: 1 1 220px;
+  min-inline-size: 0;
+  align-self: flex-start;
+}
+.gs-calls-middle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline: auto;
+  color: var(--gs-muted);
+}
+.gs-calls-middle strong {
+  max-inline-size: 180px;
+  padding: 10px 14px;
+  border: 1px solid var(--gs-accent);
+  border-radius: 8px;
+  background: var(--gs-surface-2);
+  color: var(--gs-fg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.gs-calls-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+}
+.gs-calls-unit[data-picked='true'] {
+  background: var(--gs-surface-2);
+  box-shadow: inset 2px 0 0 var(--gs-accent);
+}
+.gs-calls-detail {
+  margin-block-start: 10px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--gs-border);
+}
+.gs-calls-target {
+  margin-block-end: 8px;
+}
+.gs-calls-side > .gs-mini-btn {
+  margin: 4px 4px 0 0;
+}
+.gs-calls-caller {
+  padding-inline-start: 20px;
+  color: var(--gs-muted);
+}
+.gs-calls-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: 50%;
+  overflow: hidden;
+}
+.gs-feature-main {
+  container-type: inline-size;
+}
+/* Side by side no longer fits: callers above, what is called below. */
+@container (max-width: 640px) {
+  .gs-calls,
+  .gs-calls-middle {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .gs-calls {
+    align-items: stretch;
+  }
+  .gs-calls-side {
+    flex: 0 0 auto;
+    align-self: stretch;
+  }
+  .gs-calls-middle svg {
+    transform: rotate(90deg);
+  }
+  .gs-calls-caller {
+    flex-wrap: wrap;
+  }
+  .gs-calls-caller .gs-feature-path {
+    flex-basis: 100%;
+  }
+  .gs-calls-file {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    flex-shrink: 1;
+  }
+}
 .gs-flow-empty {
   max-inline-size: 460px;
   line-height: 1.6;

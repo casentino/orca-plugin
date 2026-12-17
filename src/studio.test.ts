@@ -1,12 +1,18 @@
 import {assert,test} from 'orca/testing'
 import {createEngine} from './engine.mjs'
-import activate from './worker.mjs'
-import {TAB_FOLDER} from './location.mjs'
-import {installApp} from './install.mjs'
-import {tabFile} from './window.mjs'
-import {mkdtemp,readdir,rm,stat} from 'node:fs/promises'
+import {execFileSync} from 'node:child_process'
+import {mkdtemp,readdir,realpath,rm,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,join} from 'node:path'
+
+// The worker keeps its files under the home folder, so the tests get one of their own.
+const home=await realpath(await mkdtemp(join(tmpdir(),'graph-studio-')))
+process.env.HOME=home
+process.on('exit',()=>{try{execFileSync('/bin/rm',['-rf',home])}catch{}})
+const {default:activate}:any=await import('./worker.mjs')
+const {TAB_FOLDER}:any=await import('./location.mjs')
+const {installApp}:any=await import('./install.mjs')
+const {tabFile}:any=await import('./window.mjs')
 
 const node=(id:string,community:number,source_file:string,extra={})=>({id,label:id+'()',community,source_file,source_location:'L7',file_type:'code',...extra})
 const raw=()=>({built_at_commit:'abc',nodes:[node('a',0,'src/a.ts'),node('b',0,'src/b.ts'),node('c',1,'lib/c.py'),node('t',1,'tests/t.test.ts'),node('lonely',2,'lib/z.py')],links:[

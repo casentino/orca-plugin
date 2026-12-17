@@ -21,15 +21,28 @@ export function createFeatures(projects, merged) {
   };
 
   let places;
+  const unitAt = path => {
+    places ??= new Map([...units.values()].flatMap(u => {
+      const {files} = projects[u.project].features;
+      return u.files.map(i => [merged ? `${u.projectName}/${files[i][0]}` : files[i][0], u]);
+    }));
+    return places.get(path);
+  };
   return {
     /** Which domain, screen or page a file belongs to; nothing for shared code. */
     placeOf(path) {
-      places ??= new Map([...units.values()].filter(u => u.kind !== 'shared').flatMap(u => {
-        const {files} = projects[u.project].features;
-        return u.files.map(i => [merged ? `${u.projectName}/${files[i][0]}` : files[i][0], u]);
-      }));
-      const unit = places.get(path);
-      return unit ? {id:unit.key, name:unit.name} : null;
+      const unit = unitAt(path);
+      return unit && unit.kind !== 'shared' ? {id:unit.key, name:unit.name} : null;
+    },
+    /** What a unit calls and what calls it. `callsOf` comes from the engine, which knows units only by their key. */
+    calls(id, callsOf) {
+      if (!units.has(id)) return null;
+      const {uses, usedBy} = callsOf(id, path => unitAt(path)?.key);
+      const named = list => {
+        const rows = list.map(({unit, ...rest}) => ({...brief(units.get(unit)), areaName:units.get(unit).areaInfo.name, ...rest}));
+        return {units:rows.filter(r => r.kind !== 'shared'), shared:rows.filter(r => r.kind === 'shared')};
+      };
+      return {uses:named(uses), usedBy:named(usedBy)};
     },
     list() {
       const areas = projects.flatMap(({name, features}, p) => features.areas.map(a => ({id:`${p}/${a.id}`, name:a.name, kind:a.kind, project:name, folder:a.folder})));

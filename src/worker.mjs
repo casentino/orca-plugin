@@ -320,6 +320,10 @@ export default function activate(orca) {
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));
+  handle('features.calls', async ({workspaceId, id}) => {
+    const [{engine}, features] = await Promise.all([engineOf(workspaceId), cachedFeatures(workspaceId)]);
+    return features.calls(String(id), engine.callsOf);
+  });
   const syncer = createSyncer({scan, log:line => orca.log(line)});
   handle('graph.sync', async ({workspaceId, mode}) => {
     const full = mode === 'extract', started = Date.now(), list = await members(workspaceId);
