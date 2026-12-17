@@ -79,6 +79,9 @@ export function wayThrough(result: CardsResult, id: string): Set<string> {
   return found;
 }
 
+/** From one project to another: a call to an address the other one answers. */
+export const API_COLOR = '#0d9488';
+
 /** What a line ends at: the row itself, or the folded rest of its card. */
 function handles(result: CardsResult, opened: Set<string>): Map<string, string> {
   const map = new Map<string, string>();
@@ -99,12 +102,12 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
     const on = !lit || (lit.has(link.from) && lit.has(link.to));
     const known = edges.get(id);
     if (known && (known.on || !on)) continue;
-    const color = lit && on ? 'var(--gs-accent)' : link.inferred ? 'var(--gs-inferred)' : 'var(--gs-muted)';
+    const color = lit && on ? 'var(--gs-accent)' : link.relation === 'calls_api' ? API_COLOR : link.inferred ? 'var(--gs-inferred)' : 'var(--gs-muted)';
     edges.set(id, {
       id, on, source: link.fromFile, target: link.toFile, sourceHandle: `out:${source}`, targetHandle: `in:${target}`,
       zIndex: lit && on ? 2 : 0,
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
-      style: { stroke: color, strokeWidth: lit && on ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: link.inferred ? '5 4' : undefined }
+      style: { stroke: color, strokeWidth: (lit && on) || link.relation === 'calls_api' ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: link.inferred && link.relation !== 'calls_api' ? '5 4' : undefined }
     });
   }
   for (const link of result.inner) {

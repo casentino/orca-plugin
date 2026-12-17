@@ -477,6 +477,11 @@ export interface CallTarget extends CallSymbol {
   count: number;
   callers: (CallSymbol & { at: { file: string; line: number | null }; relation: string; inferred: boolean })[];
 }
+/** A unit of another project, tied to the picked ones by the address of an API. */
+export interface LinkedUnit extends FeatureUnit {
+  areaName: string;
+  count: number;
+}
 export interface CallPair extends FeatureUnit {
   areaName: string;
   count: number;
@@ -559,6 +564,10 @@ export interface GraphifyRpcMap {
   'features.calls': {
     input: { workspaceId: string; id: string };
     output: FeatureCalls | null;
+  };
+  'features.linked': {
+    input: { workspaceId: string; ids: string[] };
+    output: LinkedUnit[];
   };
   'studio.update': {
     input: { check?: boolean; auto?: boolean };

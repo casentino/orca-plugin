@@ -9,6 +9,7 @@ import {createSyncer} from './autosync.mjs';
 import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
+import {WEB_VERSION,webCalls} from './web.mjs';
 import {home,MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
@@ -134,6 +135,17 @@ export default function activate(orca) {
     try { labels = {...labels, ...matchNames(raw, JSON.parse(await readFile(found.names, 'utf8')))}; } catch { /* named only when asked to */ }
     return {raw, labels, backend};
   }
+  // Which addresses the project's front-end code calls; read again only when its graph changes.
+  async function callsOf(root, found, raw) {
+    const {directory, web} = graphLocation(root);
+    try { const saved = JSON.parse(await readFile(web, 'utf8')); if (saved.version === WEB_VERSION && saved.modified === found.modified) return saved.calls; } catch { /* not read yet */ }
+    try {
+      const calls = await webCalls(root, raw);
+      await mkdir(directory, {recursive:true, mode:0o700});
+      await writeFile(web, JSON.stringify({version:WEB_VERSION, modified:found.modified, calls}) + '\n', {mode:0o600});
+      return calls;
+    } catch (error) { orca.log(`address calls: ${error.message}`); return []; }
+  }
   async function engineFor(root) {
     const found = await graphFile(root);
     if (!found) return null;
@@ -154,7 +166,7 @@ export default function activate(orca) {
     // Several graphs this size at once would run the worker out of memory.
     if (size > LARGE_BYTES) engines.clear();
     const parts = [];
-    for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
+    for (const w of list) { const read = await readParts(w.found); parts.push({name:path.basename(w.root), root:w.root, ...read, calls:await callsOf(w.root, w.found, read.raw)}); }
     const {raw, labels, roots} = mergeGraphs(parts);
     return remember(engines, id, {file:null, modified, roots, engine:createEngine(raw, {labels, hideTests:true})}, 3);
   }
@@ -332,6 +344,11 @@ export default function activate(orca) {
     const [{engine}, features] = await Promise.all([engineOf(workspaceId), cachedFeatures(workspaceId)]);
     return features.calls(String(id), engine.callsOf);
   });
+  handle('features.linked', async ({workspaceId, ids}) => {
+    if (!workspaceId?.startsWith(MERGED) || !Array.isArray(ids)) return [];
+    const [{engine}, features] = await Promise.all([engineOf(workspaceId), cachedFeatures(workspaceId)]);
+    return features.linked(ids.map(String), engine.linkedTo);
+  });
   const syncer = createSyncer({scan, log:line => orca.log(line)});
   handle('graph.sync', async ({workspaceId, mode}) => {
     const full = mode === 'extract', started = Date.now(), list = await members(workspaceId);
@@ -358,7 +375,7 @@ export default function activate(orca) {
     const merged = id?.startsWith(MERGED), view = merged ? mergedView(id) : graphLocation(roots[0]).view;
     return {view, name, roots, async write() {
       const stamp = parts.map(p => `${p.root}:${p.found.modified}`).join('\n'), read = [];
-      for (const p of parts) read.push({...p, ...await readParts(p.found)});
+      for (const p of parts) { const own = await readParts(p.found); read.push({...p, ...own, ...(merged && {calls:await callsOf(p.root, p.found, own.raw)})}); }
       const {raw, labels} = merged ? mergeGraphs(read) : {raw:withBackend(read[0].raw, read[0].backend), labels:read[0].labels};
       await writeView(view, {raw, labels, root:merged ? null : roots[0], stamp});
     }};

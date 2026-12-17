@@ -55,3 +55,16 @@ test('several domains are drawn together, each card saying whose it is, and seve
   const two=e.cards({nodeIds:['endpoint:a','job','gone'],depth:1});assert.deepEqual(two.cards.filter((c:any)=>c.focus).map((c:any)=>c.file).sort(),['jobs/tasks.py','orders/views.py'])
   assert.deepEqual(lines(two),['build>load','job>save']);assert.equal(e.cards({nodeIds:['gone']}),null)
 })
+test('a page of one project is drawn through shared code to the code of another that answers its address',()=>{
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line,_callable:true}),l=(source:string,target:string,relation='calls',at=2)=>({source,target,relation,source_location:'L'+at,confidence:'EXTRACTED'})
+  const e=createEngine({nodes:[n('page','Page()','web/pages/pay.tsx'),n('load','getPay()','web/src/apis/getPay.ts'),{...n('api::endpoint:GET /pay','GET /pay','api/pay/views.py'),_callable:false},n('view','get()','api/pay/views.py'),n('model','Pay','api/pay/models.py')],
+    links:[l('page','load'),{...l('load','api::endpoint:GET /pay','calls_api'),confidence:'INFERRED'},l('api::endpoint:GET /pay','view','routes_to'),l('view','model')]})
+  const groups=[{name:'pay',files:new Set(['api/pay/views.py','api/pay/models.py'])},{name:'/pay',files:new Set(['web/pages/pay.tsx'])}],r=e.cards({mode:'community',groups})
+  assert.deepEqual(r.links.map((x:any)=>`${x.from}>${x.to}`).sort(),['load>view','page>load','view>model'])
+  assert.equal(r.cards.find((c:any)=>c.file==='web/src/apis/getPay.ts').group,null)
+  assert.deepEqual(e.cards({nodeId:'api::endpoint:GET /pay',depth:3}).links.map((x:any)=>`${x.from}>${x.to}`).sort(),['load>view','page>load','view>model'],'callers are found from the address')
+  assert.deepEqual(e.cards({nodeId:'page',depth:3}).links.map((x:any)=>`${x.from}>${x.to}`).sort(),['load>view','page>load','view>model'],'and the answer from the page')
+  assert.deepEqual(e.cards({mode:'path',nodeId:'page',targetNodeId:'model'}).links.length,3)
+  const unitOf=(f:string)=>f.startsWith('api/')?'pay':f.includes('/pages/')?'/pay':null
+  assert.deepEqual(e.linkedTo(['pay'],unitOf),[{unit:'/pay',count:1}]);assert.deepEqual(e.linkedTo(['/pay'],unitOf).map((x:any)=>x.unit),['pay'])
+})

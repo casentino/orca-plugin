@@ -853,3 +853,6 @@ span.gs-flow-fold {
     border-block-end: 1px solid var(--gs-border);
   }
 }
+.gs-unit-menu small {
+  color: var(--gs-muted);
+}

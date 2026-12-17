@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, FeatureList, GraphSummary, HostBridge, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, Maximize2 } from 'lucide-react';
-import { CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
+import { API_COLOR, CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
@@ -98,6 +98,7 @@ export function CardLens({
     const known = unitIds.filter((id) => choices.some((unit) => unit.id === id));
     return known.length ? known : [...choices].sort((a, b) => b.entries - a.entries || b.files - a.files).slice(0, 1).map((unit) => unit.id);
   }, [communityId, unitIds, choices]);
+  const findLinked = useCallback((ids: string[]) => bridge.request('features.linked', { workspaceId, ids }), [bridge, workspaceId]);
   const unitsKey = shownUnits.join('|');
   const shownCommunity = communityId ?? (shownUnits.length ? null : (summary.communities[0]?.id ?? null));
   const focusId = focusNodeId ?? summary.defaultFocusNodeId ?? summary.gods[0]?.id ?? '';
@@ -164,7 +165,7 @@ export function CardLens({
     [mode, focusId, onChangeFocusNode, onChangeMode]
   );
 
-  const frame = useCallback((placed: CardNode[], whole: boolean) => {
+  const frame = useCallback((placed: CardNode[], whole: boolean, crossings: CardsResult['links'] = []) => {
     const stage = stageRef.current;
     const flow = flowRef.current;
     if (!stage || !flow || !placed.length) return;
@@ -179,8 +180,16 @@ export function CardLens({
       return;
     }
     const zoom = width < 620 ? READABLE : 0.85;
-    const start = placed.find((n) => n.data.card.focus);
-    // Along a side that does not fit, the picked card is in the middle; without one, reading starts at the top left.
+    // Along a side that does not fit, what was picked is in the middle: a card, or where one project calls another. Without either, reading starts at the top left.
+    const picked = placed.find((n) => n.data.card.focus);
+    const meeting = crossings.map((link) => placed.filter((n) => n.id === link.fromFile || n.id === link.toFile)).sort((a, b) => a[0].position.y - b[0].position.y);
+    const seen = picked ? [picked] : (meeting[Math.floor(meeting.length / 2)] ?? []);
+    const start = seen.length
+      ? {
+          x: (Math.min(...seen.map((n) => n.position.x)) + Math.max(...seen.map((n) => n.position.x)) + CARD_WIDTH) / 2,
+          y: (Math.min(...seen.map((n) => n.position.y)) + Math.max(...seen.map((n) => n.position.y + (n.height ?? 0)))) / 2
+        }
+      : null;
     const along = (from: number, to: number, size: number, middle: number | null) => {
       if ((to - from) * zoom <= size - 48) return (size - (from + to) * zoom) / 2;
       if (middle === null) return 24 - from * zoom;
@@ -188,8 +197,8 @@ export function CardLens({
     };
     void flow.setViewport({
       zoom,
-      x: along(left, right, width, start ? start.position.x + CARD_WIDTH / 2 : null),
-      y: along(top, bottom, height, start ? start.position.y + (start.height ?? 0) / 2 : null)
+      x: along(left, right, width, start?.x ?? null),
+      y: along(top, bottom, height, start?.y ?? null)
     });
   }, []);
 
@@ -219,7 +228,8 @@ export function CardLens({
       // The list beside it takes room away, so the view is set again once it is there.
       if (framedRef.current !== `${drawing}|${listed}`) {
         framedRef.current = `${drawing}|${listed}`;
-        requestAnimationFrame(() => frame(placed, false));
+        const crossings = result.links.filter((link) => link.relation === 'calls_api');
+        requestAnimationFrame(() => frame(placed, false, crossings));
       }
     });
     return () => {
@@ -267,9 +277,11 @@ export function CardLens({
             list={units}
             choices={choices}
             picked={shownUnits}
+            findLinked={workspaceId.startsWith('merged:') ? findLinked : null}
             other={communityId ? (summary.communities.find((c) => c.id === communityId)?.label ?? '코드 묶음') : null}
             onPick={(ids) => {
               onChangeCommunityId(null);
+              setEntryIds([]);
               onChangeUnitIds(ids);
             }}
           />
@@ -389,6 +401,12 @@ export function CardLens({
                 {layer}
               </span>
             ))}
+            {result.links.some((link) => link.relation === 'calls_api') && (
+              <span>
+                <i style={{ background: API_COLOR, inlineSize: 14, blockSize: 3, verticalAlign: 'middle' }} />
+                API로 이어짐
+              </span>
+            )}
             <span>
               파일 {result.cards.length}개{result.hidden > 0 && ` · 나머지 ${result.hidden}개는 생략`}
               {listed && !entry && ' · 빠진 것은 목록에서 고르세요'}

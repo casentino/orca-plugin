@@ -5,6 +5,29 @@ const TEST = /(^|\/)(tests?|__tests__|spec|androidTest)\/|[._-](test|spec)\.|(^|
 const MAX_TARGETS = 60, MAX_CALLERS = 20;
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
+const MAX_STEPS = 6;
+
+/** Which units of other projects call the addresses of these ones, or answer what these call. `unitOf` gives null for shared code, which is looked through. */
+export function createLinked({nodes, incoming, outgoing}) {
+  return function linkedTo(ids, unitOf) {
+    const picked = new Set(ids), found = new Map(), own = nodes.filter(n => n.file && picked.has(unitOf(n.file)));
+    for (const up of [true, false]) {
+      // Twice over: before and after an address was passed.
+      const seen = [new Set(own), new Set()], queue = own.map(n => [n, false, 0]);
+      for (const [n, crossed, steps] of queue) for (const link of (up ? incoming : outgoing)[n.index]) {
+        if (steps >= MAX_STEPS || !(CALLS.has(link.relation) || link.relation === 'routes_to')) continue;
+        const peer = up ? link.from : link.to, over = crossed || link.relation === 'calls_api';
+        if (TEST.test(peer.file) || seen[+over].has(peer)) continue;
+        seen[+over].add(peer);
+        const unit = peer.file ? unitOf(peer.file) : null;
+        if (unit && !picked.has(unit)) { if (over) found.set(unit, (found.get(unit) ?? 0) + 1); }
+        else queue.push([peer, over, steps + 1]);
+      }
+    }
+    return [...found].sort((a, b) => b[1] - a[1]).map(([unit, count]) => ({unit, count}));
+  };
+}
+
 export function createCalls({links, incoming}) {
   const symbol = n => ({id:n.id, label:n.label, owner:incoming[n.index].find(l => l.relation === 'method')?.from.label ?? null, file:n.file || null, line:number(n.line)});
   /** `unitOf(file)` names the unit a file belongs to. Answers what `id` calls and what calls it, unit by unit. */

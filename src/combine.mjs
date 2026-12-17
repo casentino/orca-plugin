@@ -16,7 +16,7 @@ function nearest(targets, file) {
 function connect(calls, endpoints, tasks) {
   const byMethod = new Map();
   for (const endpoint of endpoints) {
-    const [method, path] = endpoint.label.split(' '), item = {id:endpoint.id, parts:segments(path ?? ''), prefix:endpoint._prefix === true, file:endpoint.source_file};
+    const [method, path] = endpoint.label.split(' '), item = {id:endpoint.id, method, parts:segments(path ?? ''), prefix:endpoint._prefix === true, file:endpoint.source_file};
     if (byMethod.has(method)) byMethod.get(method).push(item); else byMethod.set(method, [item]);
   }
   const links = new Map();
@@ -24,9 +24,14 @@ function connect(calls, endpoints, tasks) {
     let targets;
     if (call.kind === 'task') targets = tasks.filter(t => t.name === call.name || t.name.endsWith('.' + call.name) || call.name.endsWith('.' + t.name));
     else {
-      const parts = segments(call.path), known = [...(byMethod.get(call.method) ?? []), ...(byMethod.get('ANY') ?? [])];
+      const parts = segments(call.path), known = call.method ? [...(byMethod.get(call.method) ?? []), ...(byMethod.get('ANY') ?? [])] : [...byMethod.values()].flat();
       targets = known.filter(e => sameSegments(parts, e.parts));
       if (!targets.length) targets = known.filter(e => e.prefix && parts.length > e.parts.length && sameSegments(parts.slice(0, e.parts.length), e.parts));
+      // `/orders/me` fits `/orders/{id}` too, and `/orders/{x}` fits `/orders/me`: a word means the word, a value the value.
+      const spelled = t => t.parts.filter((part, i) => part === parts[i] || (isVariable(part) && isVariable(parts[i] ?? ''))).length, most = Math.max(0, ...targets.map(spelled));
+      targets = targets.filter(t => spelled(t) === most);
+      // Without a method in the code, a plain request is the likeliest.
+      if (!call.method && targets.some(t => t.method === 'GET')) targets = targets.filter(t => t.method === 'GET');
       // `{BASE_URL}/orders/`: the base can hold the start of the address.
       if (!targets.length && call.partial) targets = known.filter(e => e.parts.length > parts.length && sameSegments(parts, e.parts.slice(-parts.length)));
     }
@@ -63,7 +68,7 @@ export function projectNames(names) {
   });
 }
 
-/** Parts are `{name, root, raw, labels, backend}`. Files become `<project>/<path>`; `roots` maps the project back. */
+/** Parts are `{name, root, raw, labels, backend, calls}`, where `calls` is what web.mjs found. Files become `<project>/<path>`; `roots` maps the project back. */
 export function mergeGraphs(parts) {
   const nodes = [], links = [], calls = [], endpoints = [], tasks = [], labels = {}, roots = new Map();
   const names = projectNames(parts.map(part => part.name));
@@ -86,7 +91,7 @@ export function mergeGraphs(parts) {
     }
     const ids = new Set(graph.nodes.map(n => String(n.id)));
     for (const l of graph.links ?? graph.edges) links.push({...l, source:id(l.source), target:id(l.target), source_file:file(l.source_file), ...(Array.isArray(l.also_seen) && {also_seen:l.also_seen.map(s => ({...s, ...(s?.source_file && {source_file:file(s.source_file)})}))})});
-    for (const c of part.backend?.calls ?? []) if (ids.has(c.source)) calls.push({...c, source:id(c.source), source_file:file(c.source_file)});
+    for (const c of [...(part.backend?.calls ?? []), ...(part.calls ?? [])]) if (ids.has(c.source)) calls.push({...c, source:id(c.source), source_file:file(c.source_file)});
     for (const [task, target] of Object.entries(part.backend?.tasks ?? {})) if (ids.has(target)) tasks.push({name:task, id:id(target)});
   }
   return {raw:{nodes, links:[...links, ...connect(calls, endpoints, tasks)]}, labels, roots};

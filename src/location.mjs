@@ -19,7 +19,7 @@ export const mergedView = id => path.join(home, 'merged', createHash('sha256').u
 export function graphLocation(root) {
   const key = createHash('sha256').update(root).digest('hex').slice(0,16);
   const directory = path.join(home, 'projects', path.basename(root) + '-' + key);
-  return {directory, file:path.join(directory, 'graphify-out', 'graph.json'), backend:path.join(directory, 'graphify-out', 'backend.json'), features:path.join(directory, 'features.json'), synced:path.join(directory, 'synced.json'), names:path.join(directory, 'names.json'), view:path.join(directory, 'view', path.basename(root))};
+  return {directory, file:path.join(directory, 'graphify-out', 'graph.json'), backend:path.join(directory, 'graphify-out', 'backend.json'), features:path.join(directory, 'features.json'), web:path.join(directory, 'web.json'), synced:path.join(directory, 'synced.json'), names:path.join(directory, 'names.json'), view:path.join(directory, 'view', path.basename(root))};
 }
 
 export async function readableGraph(root) {

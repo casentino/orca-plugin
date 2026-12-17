@@ -39,6 +39,10 @@ export function createFeatures(projects, merged) {
       const unit = units.get(id);
       return unit ? {name:unit.name, files:new Set(unit.files.map(i => { const file = projects[unit.project].features.files[i][0]; return merged ? `${unit.projectName}/${file}` : file; }))} : null;
     },
+    /** Units of the other projects these are tied to by an address. `linkedTo` comes from the engine. */
+    linked(ids, linkedTo) {
+      return linkedTo(ids.filter(id => units.has(id)), path => { const unit = unitAt(path); return unit && unit.kind !== 'shared' ? unit.key : null; }).map(({unit, count}) => ({...brief(units.get(unit)), areaName:units.get(unit).areaInfo.name, count}));
+    },
     /** What a unit calls and what calls it. `callsOf` comes from the engine, which knows units only by their key. */
     calls(id, callsOf) {
       if (!units.has(id)) return null;

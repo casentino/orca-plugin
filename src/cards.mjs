@@ -1,7 +1,7 @@
 // The call drawing: a card per file, holding the addresses and methods that tie it to other files. Pure, like the engine.
 import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, layerOf} from './flow.mjs';
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
-const MAX_ROWS = 5, FOCUS_ROWS = 12, MAX_CARDS = 24, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3;
+const MAX_ROWS = 5, FOCUS_ROWS = 12, MAX_CARDS = 24, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3, MAX_BETWEEN = 5, TIED = 12;
 const ENTRANCE = new Set(['처리', '화면']);
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
@@ -17,13 +17,17 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
     });
   }
 
+  const answers = n => isAddress(n) ? outgoing[n.index].find(l => l.relation === 'routes_to')?.to ?? n : n;
+
   /** Collects calls between files; `card` is made of what they touch. */
   function drawing() {
     const links = new Map(), hop = new Map(), inner = [];
     return {
       links, hop,
       reach(file, steps) { if (!hop.has(file) || hop.get(file) > steps) hop.set(file, steps); },
-      add(from, to, {relation, inferred = false, at = null}) {
+      // A call to an address is drawn to the code that answers it, whose card names the address.
+      add(from, called, {relation, inferred = false, at = null}) {
+        const to = answers(called);
         if (isAddress(from) || isAddress(to) || !from.file || !to.file || from === to) return;
         if (from.file === to.file) { inner.push({from:from.id, to:to.id}); return; }
         const key = from.id + '\n' + to.id, known = links.get(key);
@@ -60,6 +64,15 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
 
   const wanted = (n, includeInferred, link) => includeInferred || !link.inferred;
 
+  // Past an address: from the code that calls it straight to the code that answers it, or back.
+  function pass(step, item, side) {
+    const address = byId.get(step.id);
+    if (!isAddress(address)) return [step];
+    if (side === 'up') return step.children.map(caller => ({...caller, into:step.into ?? [item.id]}));
+    const to = answers(address);
+    return to === address ? [] : [{children:[], ...step.children.find(next => next.id === to.id), id:to.id, relation:step.relation, inferred:step.inferred, at:step.at}];
+  }
+
   /** From one or more pieces of code: what leads to it and what it leads to, a few files away. `expanded` files go one further. */
   function around({starts, depth, down, includeInferred, expanded}) {
     const draw = drawing(), open = new Set(expanded), beyond = {up:new Map(), down:new Map()}, further = new Map();
@@ -70,7 +83,7 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
       cut ||= tree.cut;
       const walk = (item, steps, limit) => {
         const here = byId.get(item.id);
-        for (const child of item.children) {
+        for (const child of item.children.flatMap(step => pass(step, item, side))) {
           const there = byId.get(child.id);
           if (!wanted(there, includeInferred, child)) continue;
           if (isAddress(there) || !there.file) continue;
@@ -93,13 +106,36 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
     return draw.result({picked:starts, further, extra:{cut, depth}});
   }
 
+  /** The ways from one group to an address another group answers, through shared code that belongs to neither. Shortest first. */
+  function ties(owner, includeInferred) {
+    const ways = [];
+    for (const n of nodes) for (const call of outgoing[n.index]) {
+      const answer = call.relation === 'calls_api' ? answers(call.to) : null, group = answer && owner.get(answer.file);
+      if (!group || isAddress(answer) || TEST.test(n.file) || !wanted(n, includeInferred, call)) continue;
+      const back = new Map([[n, call]]), queue = [[n, 0]];
+      for (const [here, steps] of queue) {
+        const own = owner.get(here.file);
+        if (own) { if (own !== group) { const way = []; for (let at = here; ; at = back.get(at).to) { way.push(back.get(at)); if (at === n) break; } ways.push(way); } continue; }
+        if (steps < MAX_BETWEEN) for (const link of incoming[here.index]) if (RUNS.has(link.relation) && !back.has(link.from) && link.from.file && !TEST.test(link.from.file) && wanted(link.from, includeInferred, link)) { back.set(link.from, link); queue.push([link.from, steps + 1]); }
+      }
+    }
+    return ways.sort((a, b) => a.length - b.length);
+  }
+
   /** The files of a domain, screen or page that lean on each other the most; of several, above all the ones that tie them together. */
   function within({groups, includeInferred}) {
     const owner = new Map(groups.flatMap(group => [...group.files].map(file => [file, group])));
     const draw = drawing(), all = new Set();
     for (const n of nodes) if (n.file && owner.has(n.file) && !TEST.test(n.file) && !HELPER_FILE.test(n.file)) {
       all.add(n.file);
-      for (const link of outgoing[n.index]) if (RUNS.has(link.relation) && link.relation !== 'routes_to' && owner.has(link.to.file) && !TEST.test(link.to.file) && !HELPER_FILE.test(link.to.file) && wanted(n, includeInferred, link)) draw.add(n, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)});
+      for (const link of outgoing[n.index]) if (RUNS.has(link.relation) && link.relation !== 'routes_to' && owner.has(answers(link.to).file) && !TEST.test(answers(link.to).file) && !HELPER_FILE.test(answers(link.to).file) && wanted(n, includeInferred, link)) draw.add(n, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)});
+    }
+    const must = new Set();
+    if (groups.length > 1) for (const way of ties(owner, includeInferred)) {
+      const files = way.flatMap(link => [link.from.file, answers(link.to).file]).filter(f => !must.has(f));
+      if (must.size + new Set(files).size > TIED) continue;
+      for (const file of files) { must.add(file); all.add(file); }
+      for (const link of way) if (!(owner.has(link.from.file) && owner.has(answers(link.to).file))) draw.add(link.from, link.to, {relation:link.relation, inferred:link.inferred, at:number(link.line)});
     }
     // What the rest leans on, and the addresses or screens that lead there.
     const found = draw.result({choose(files, near) {
@@ -108,8 +144,10 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
       const each = Math.max(2, Math.floor(Math.min(MAX_CARDS, UNIT_CARDS + EACH_MORE * (groups.length - 1)) / groups.length));
       const ranked = [...files].sort((a, b) => across(b) - across(a)), own = group => ranked.filter(f => owner.get(f) === group);
       const core = new Map(groups.map(group => [group, own(group).filter(f => !entrance(f)).slice(0, Math.ceil(each * 0.58))])), all = [...core.values()].flat();
-      const ties = f => all.filter(c => near.get(f).has(c)).length;
-      return groups.flatMap(group => [...core.get(group), ...own(group).filter(entrance).sort((a, b) => ties(b) - ties(a)).slice(0, each - core.get(group).length)]).slice(0, MAX_CARDS);
+      const leaning = f => all.filter(c => near.get(f).has(c)).length;
+      const rest = groups.flatMap(group => [...core.get(group), ...own(group).filter(entrance).sort((a, b) => leaning(b) - leaning(a)).slice(0, each - core.get(group).length)]);
+      // What ties the groups together comes first; that is why they were picked together.
+      return [...new Set([...[...must].filter(f => near.has(f)), ...rest])].slice(0, Math.min(MAX_CARDS, Math.max(each * groups.length, must.size + groups.length)));
     }, groupOf:file => groups.length > 1 ? owner.get(file)?.name ?? null : null});
     return {...found, hidden:all.size - found.cards.length};
   }
@@ -137,7 +175,6 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
     if (mode === 'community') return within({groups, includeInferred});
     if (mode === 'path') return between({nodeId, targetNodeId});
     // An address is drawn as a line in the card of the code that answers it.
-    const answers = n => isAddress(n) ? outgoing[n.index].find(l => l.relation === 'routes_to')?.to ?? n : n;
     const starts = [...new Set((nodeIds ?? [nodeId]).map(id => byId.get(id)).filter(Boolean).map(answers))].slice(0, MAX_CARDS);
     if (!starts.length) return null;
     const at = steps => around({starts, depth:steps, down:mode !== 'blast', includeInferred, expanded});
