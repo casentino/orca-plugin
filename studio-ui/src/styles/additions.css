@@ -856,3 +856,14 @@ span.gs-flow-fold {
 .gs-unit-menu small {
   color: var(--gs-muted);
 }
+.gs-tools-flag {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.gs-tools-flag input {
+  margin-block-start: 3px;
+  accent-color: var(--gs-accent);
+}

@@ -29,12 +29,12 @@ export function createSyncer({scan, log = () => {}, look = fingerprint, every = 
   const running = new Map(), states = new Map();
   const state = root => { if (!states.has(root)) states.set(root, {looked:-Infinity, next:0, looking:false, seen:null, failed:null}); return states.get(root); };
 
-  function sync(root, full = false) {
+  function sync(root, full = false, extra = undefined) {
     // Someone asking again while a scan runs wants its result, not a second scan.
-    if (running.has(root) && !full) return running.get(root);
+    if (running.has(root) && !full && !extra) return running.get(root);
     const before = running.get(root) ?? Promise.resolve();
     const job = before.then(async () => {
-      const started = now(), seen = await look(root), result = await scan(root, full), own = state(root);
+      const started = now(), seen = await look(root), result = await scan(root, full, extra), own = state(root);
       if (result.ok && seen) await writeFile(graphLocation(root).synced, JSON.stringify({fingerprint:seen}) + '\n', {mode:0o600}).catch(() => {});
       own.failed = result.ok ? null : seen;
       // A slow project must not be scanned back to back while it is being edited.

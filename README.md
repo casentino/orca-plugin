@@ -72,7 +72,11 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 내보내기: 웹 문서(호출 흐름, 지도, 폴더 트리), Obsidian, 위키, GraphML, Neo4j. 프로젝트 밖 `~/.local/share/local-graph-studio/` 아래에 만듭니다. 웹 문서는 열 때 화면용 스크립트를 외부 사이트(jsdelivr, unpkg, d3js.org)에서 받습니다.
   - PR 현황: `gh`로 GitHub에서 읽기만 합니다.
   - AI로 묶음 이름 짓기: 누를 때만 실행됩니다. 묶음마다 함수·클래스·파일 이름을 최대 12개씩 고른 계정의 Claude로 보내고, 코드 본문은 보내지 않습니다. 이름은 Sync로 묶음 번호가 바뀌어도 코드를 따라갑니다.
-  - 빼 둔 것: 레포나 에이전트 설정을 고치는 명령(`install`, `hook`, `claude install` 등), 외부 서버로 그래프를 보내는 명령(`--push`), 문서까지 AI로 읽는 `extract`, matplotlib이 필요한 `export svg`.
+  - 다시 읽기: 뺄 경로 정하기, 문서·PDF·그림을 AI로 읽기, PostgreSQL 구조 더하기, 웹 문서 가져오기.
+  - 작업 기억(`save-result`, `reflect`), 여러 저장소(`clone`, `global`), git 훅과 에이전트(`hook`, `<agent> install`, `install`, `provider`).
+  - 프로젝트나 홈 폴더를 고치는 것, 외부로 보내는 것은 무엇이 바뀌는지 보여주고 **확인했습니다**를 체크해야 실행됩니다. 비밀번호와 API 키는 저장하지 않고 명령줄에도 남기지 않습니다.
+  - `svg`(matplotlib), Neo4j·FalkorDB에 넣기(neo4j, falkordb), PostgreSQL(psycopg)은 graphify에 부품이 더 있어야 합니다. 없으면 설치 명령을 알려줍니다.
+  - 따로 버튼이 없는 명령: `update`와 `watch`는 Sync와 자동 Sync가, `merge-graphs`는 **합치기**가 대신합니다. `merge-driver`는 훅을 설치하면 git이 부릅니다.
 - **Ask / Send**는 에이전트 터미널에만 보냅니다. 일반 셸에는 보내지 않고, 에이전트가 답변이나 승인을 기다리는 중이면 거부합니다. 전송한 내용은 그 에이전트의 모델 제공자로 갑니다.
 - `graph.json`을 열 때 Local Graph Studio 에디터를 고르면 그 파일을 바로 봅니다.
 - MCP(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`)로 조회하면 열린 패널이 몇 초 안에 그 위치로 이동합니다. MCP 실행 경로는 이 컴퓨터의 절대 경로입니다.

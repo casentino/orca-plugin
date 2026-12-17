@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {mkdir,open,readFile,readdir,realpath,stat,writeFile} from 'node:fs/promises';
+import {mkdir,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -13,7 +13,7 @@ import {WEB_VERSION,webCalls} from './web.mjs';
 import {home,MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
-import {exists,matchNames,nameCommunities,readValues,runTool,toolNamed,writeView} from './tools.mjs';
+import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 import {createUpdater} from './update.mjs';
 import {openWindow} from './window.mjs';
 
@@ -23,6 +23,8 @@ const MAX_GRAPH_BYTES = 300_000_000, MAX_MERGED_BYTES = 700_000_000, LARGE_BYTES
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 // Panels give up on a request at two minutes; answer before that and let the scan go on.
 const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
+// Where graphify remembers what a project is read with.
+const BUILD_OPTIONS = '.graphify_build.json';
 const MERGED = 'merged:', MAX_MERGED = 12, KEPT_MERGES = 5;
 const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url)), FEATURES = fileURLToPath(new URL('./features.py', import.meta.url));
 const PATHS = [path.join(homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin'];
@@ -272,11 +274,12 @@ export default function activate(orca) {
   });
 
   // Sync re-reads changed files only; Scan starts over. Both write outside the project.
-  async function scan(root, full) {
-    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:scanEnvironment(), timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
+  async function scan(root, full, extra = {}) {
+    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
     await mkdir(directory, {recursive:true, mode:0o700});
+    if (extra.reset) await rm(path.join(path.dirname(file), BUILD_OPTIONS), {force:true});
     let output;
-    try { output = (await run('graphify', ['extract', root, '--code-only', '--out', directory, ...(full ? ['--force'] : [])], options)).stdout.slice(-2000); }
+    try { output = (await run('graphify', ['extract', root, ...(extra.documents ? [] : ['--code-only']), '--out', directory, ...(full ? ['--force'] : []), ...(extra.args ?? [])], options)).stdout.slice(-2000); }
     catch (error) { return {ok:false, error:error.code === 'ENOENT' ? 'The graphify command was not found. Install it, then try again.' : `graphify failed: ${String(error.stderr || error.message).trim().slice(-600)}`}; }
     // The graph is usable without these links, so a failure here is only logged.
     try { output += (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend], options)).stdout; }
@@ -373,7 +376,7 @@ export default function activate(orca) {
     for (const w of list) { const found = await graphFile(w.root); if (found) parts.push({name:path.basename(w.root), root:w.root, found}); }
     if (!parts.length) throw fail('No graph for this workspace yet. Run Scan first.');
     const merged = id?.startsWith(MERGED), view = merged ? mergedView(id) : graphLocation(roots[0]).view;
-    return {view, name, roots, async write() {
+    return {view, name, roots, own:graphLocation(roots[0]).directory, async write() {
       const stamp = parts.map(p => `${p.root}:${p.found.modified}`).join('\n'), read = [];
       for (const p of parts) { const own = await readParts(p.found); read.push({...p, ...own, ...(merged && {calls:await callsOf(p.root, p.found, own.raw)})}); }
       const {raw, labels} = merged ? mergeGraphs(read) : {raw:withBackend(read[0].raw, read[0].backend), labels:read[0].labels};
@@ -408,17 +411,28 @@ export default function activate(orca) {
           const {root} = await resolve(workspaceId), {directory, names} = graphLocation(root), found = await graphFile(root);
           if (!found) throw fail('No graph for this workspace yet. Run Scan first.');
           await mkdir(directory, {recursive:true, mode:0o700});
-          const saved = await nameCommunities({file:found.file, directory, config:path.join(homedir(), account), run:execute, env:scanEnvironment()});
+          const saved = await nameCommunities({file:found.file, directory, config:path.join(homedir(), account), run:execute, env:scanEnvironment(), known:values?.missing?.text === '1' ? (await readParts(found)).labels : null});
           await writeFile(names, JSON.stringify(saved) + '\n', {mode:0o600});
           return {ok:true, output:saved.map(s => `${s.name} (${s.members.length})`).join('\n')};
         };
       } else {
         const wanted = toolNamed(tool);
         if (!wanted) throw fail('Unknown tool', 'invalid_params');
-        const {engine} = await engineOf(workspaceId), checked = readValues(wanted, values, id => engine.nodeDetail(id));
-        start = async () => {
+        if (wanted.asks && confirmed !== true) throw fail('Confirm first what this changes', 'invalid_params');
+        if (single(wanted) && workspaceId?.startsWith(MERGED)) throw fail('프로젝트 하나만 연 상태에서 쓸 수 있습니다. 왼쪽 위에서 프로젝트를 하나 고르세요.');
+        const hasSymbols = [...Object.values(wanted.needs ?? {}), ...Object.values(wanted.options ?? {}).map(o => o.kind)].some(kind => ['id', 'name', 'label', 'file'].includes(kind));
+        const engine = hasSymbols || !single(wanted) ? (await engineOf(workspaceId)).engine : null, checked = readValues(wanted, values, id => engine.nodeDetail(id));
+        if (wanted.scan) {
+          const {root} = await resolve(workspaceId), claude = tool === 'documents' && (checked.backend ?? 'claude-cli') === 'claude-cli';
+          if (claude && !(await claudeFolders()).includes(account)) throw fail('Unknown Claude account', 'invalid_params');
+          const providers = await readFile(path.join(homedir(), '.graphify', 'providers.json'), 'utf8').then(JSON.parse, () => ({}));
+          const extra = wanted.scan(checked, {config:claude ? path.join(homedir(), account) : null, keyOf:name => Object.hasOwn(providers, name) ? providers[name].env_key : null});
+          start = async () => { const done = await syncer.sync(root, checked.force === true, extra); return {ok:done.ok, output:done.output?.trim() || lacking(done.error ?? '') || done.error, truncated:false}; };
+        } else start = async () => {
           const view = await viewOf(workspaceId);
-          await view.write();
+          // What works on the project's own folder has no use for a copy of the graph.
+          if (!single(wanted) || wanted.at === 'view' || tool === 'reflect') await view.write();
+          else await mkdir(view.own, {recursive:true, mode:0o700});
           return runTool(wanted, {...view, values:checked, run:execute, env:scanEnvironment()});
         };
       }
