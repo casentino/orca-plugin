@@ -4,11 +4,19 @@ const isVariable = part => part.includes('{');
 const sameSegments = (a, b) => a.length === b.length && a.every((part, i) => isVariable(part) || isVariable(b[i]) || part === b[i])
   && a.some((part, i) => !isVariable(part) && part === b[i]);
 
+const folders = file => segments(file ?? '').slice(0, -1);
+// One repository can hold the same service twice; a call means the copy it sits next to.
+function nearest(targets, file) {
+  if (targets.length < 2) return targets;
+  const here = folders(file), near = targets.map(t => { const there = folders(t.file); let n = 0; while (n < here.length && here[n] === there[n]) n++; return n; }), most = Math.max(...near);
+  return targets.filter((_, i) => near[i] === most);
+}
+
 // Which endpoint an HTTP call reaches, or which task a name means. Read from text, so always inferred.
 function connect(calls, endpoints, tasks) {
   const byMethod = new Map();
   for (const endpoint of endpoints) {
-    const [method, path] = endpoint.label.split(' '), item = {id:endpoint.id, parts:segments(path ?? '')};
+    const [method, path] = endpoint.label.split(' '), item = {id:endpoint.id, parts:segments(path ?? ''), prefix:endpoint._prefix === true, file:endpoint.source_file};
     if (byMethod.has(method)) byMethod.get(method).push(item); else byMethod.set(method, [item]);
   }
   const links = new Map();
@@ -18,9 +26,11 @@ function connect(calls, endpoints, tasks) {
     else {
       const parts = segments(call.path), known = [...(byMethod.get(call.method) ?? []), ...(byMethod.get('ANY') ?? [])];
       targets = known.filter(e => sameSegments(parts, e.parts));
+      if (!targets.length) targets = known.filter(e => e.prefix && parts.length > e.parts.length && sameSegments(parts.slice(0, e.parts.length), e.parts));
       // `{BASE_URL}/orders/`: the base can hold the start of the address.
       if (!targets.length && call.partial) targets = known.filter(e => e.parts.length > parts.length && sameSegments(parts, e.parts.slice(-parts.length)));
     }
+    targets = nearest(targets, call.source_file);
     // Several services answering to one address: no way to tell which, so claim nothing.
     if (targets.length !== 1 || targets[0].id === call.source) continue;
     const relation = call.kind === 'task' ? 'enqueues' : 'calls_api', key = `${call.source}\n${targets[0].id}\n${relation}`;

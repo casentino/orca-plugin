@@ -208,7 +208,7 @@ export function TopBar({
             ref={inputRef}
             type="search"
             aria-label="Search symbols or files"
-            placeholder="Search symbols, files..."
+            placeholder="Search symbols, files, or ask in words..."
             value={query}
             onFocus={() => setOpenDropdown(true)}
             onChange={(e) => {
@@ -256,6 +256,7 @@ export function TopBar({
                   {hit.sourceFile ?? hit.fileType}
                   {hit.sourceLocation ? `:${hit.sourceLocation}` : ''}
                 </span>
+                {hit.note && <span className="gs-search-hit-note">{hit.note}</span>}
               </button>
             ))}
           </div>

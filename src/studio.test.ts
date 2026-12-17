@@ -49,6 +49,23 @@ test('graphs over 5,000 symbols are drawn as communities',()=>{
   assert.equal(e.macroPage({}).mode,'supergraph')
   assert.equal(e.macroPage({communityIds:['1']}).mode,'full')
 })
+test('related tests are found through callers and endpoints, not through where code sits',()=>{
+  const t=(id:string,file:string)=>({...node(id,0,file),label:id})
+  const e=createEngine({nodes:[t('save()','a.py'),t('view()','a.py'),t('GET /x','u.py'),t('test_view()','tests/test_a.py'),t('helper()','tests/test_a.py'),t('test_save()','tests/test_b.py'),t('test_a.py','tests/test_a.py'),t('ui.test.ts','ui.test.ts'),t('alone()','b.py')],links:[
+    {source:'view()',target:'save()',relation:'calls'},{source:'GET /x',target:'view()',relation:'routes_to'},{source:'test_view()',target:'GET /x',relation:'calls_api',confidence:'INFERRED'},
+    {source:'helper()',target:'save()',relation:'calls'},{source:'test_save()',target:'helper()',relation:'calls'},{source:'test_a.py',target:'alone()',relation:'imports_from'},{source:'ui.test.ts',target:'save()',relation:'imports'}]})
+  assert.deepEqual(e.nodeDetail('save()').tests.items.map((x:any)=>[x.id,x.hop,x.confidence]),[['ui.test.ts',1,'INFERRED'],['test_save()',2,'EXTRACTED'],['test_view()',3,'INFERRED']])
+  assert.equal(e.nodeDetail('alone()').tests.total,0)
+  assert.equal(e.nodeDetail('test_save()').tests,undefined)
+})
+test('a question finds code by its name or comment, and plain searches stay exact',()=>{
+  const e=createEngine({nodes:[node('icon_search',0,'api.py'),node('pay',0,'pay.py'),{...node('doc',0,'api.py'),label:'아이콘을 이름으로 검색합니다',file_type:'rationale'},{...node('doc2',0,'pay.py'),label:'주문을 결제합니다',file_type:'rationale'}],links:[
+    {source:'doc',target:'icon_search',relation:'rationale_for'},{source:'doc2',target:'pay',relation:'rationale_for'}]}),ids=(query:string)=>e.search({query}).hits.map((h:any)=>h.id)
+  assert.deepEqual(ids('아이콘은 어디서 검색해?'),['icon_search'])
+  assert.deepEqual(ids('how does the icon search work?'),['icon_search'])
+  assert.equal(e.search({query:'결제'}).hits[0].note,'주문을 결제합니다')
+  assert.deepEqual(ids('icon_search'),['icon_search']);assert.deepEqual(ids('nothing'),[])
+})
 test('layout is repeatable and finite, even for links between coincident nodes',()=>{
   const run=()=>layout(6,[[0,1,2],[3,4],[5]],[[0,1],[1,3],[2,2]])
   assert.deepEqual(run(),run())

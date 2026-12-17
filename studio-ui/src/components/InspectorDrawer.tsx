@@ -176,6 +176,15 @@ export function InspectorDrawer({
             />
           </div>
 
+          {detail.tests && detail.tests.total > 0 &&
+            renderGroupList(
+              `관련 테스트 ${detail.tests.total}개`,
+              { '가까운 순서': detail.tests.items },
+              onSelectNeighbor
+            )}
+          {detail.tests?.total === 0 && detail.isCallable && (
+            <div className="gs-tests-none">이 코드로 이어지는 테스트를 찾지 못했습니다.</div>
+          )}
           {renderGroupList('Incoming', detail.incoming, onSelectNeighbor)}
           {renderGroupList('Outgoing', detail.outgoing, onSelectNeighbor)}
         </div>

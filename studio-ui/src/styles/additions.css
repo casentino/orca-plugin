@@ -21,3 +21,18 @@
   opacity: 0.5;
   cursor: default;
 }
+.gs-tests-none {
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-search-hit-note {
+  font-size: 11px;
+  color: var(--gs-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-row-btn span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

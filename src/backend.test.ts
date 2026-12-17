@@ -61,6 +61,25 @@ test('tasks, signals and model relations are linked',async()=>{
   assert.ok(r.has('shop/models.py:Order','triggers','shop/signals.py:saved'))
   assert.ok(r.has('shop/signals.py:saved','enqueues','shop/tasks.py:receipt'))
 })
+test('a route table is read, and only when it names real functions',async()=>{
+  const r=await analyse({'app.py':'def _status(req):\n    pass\ndef _item(req):\n    pass\nROUTES = {("GET", "/v1/status"): _status, ("GET", "/v1/item/"): _item, "POST /v1/status": _status}\nREPLIES = {("GET", "/v1/fake"): 200}\n'})
+  assert.deepEqual(r.labels,['GET /v1/item/','GET /v1/status','POST /v1/status'])
+  const g=withBackend({nodes:[...graphOf({'app.py':'def _status(req):\n    pass\ndef _item(req):\n    pass\n'}).nodes,n('t','tests/test_a.py')],links:[]},{...r,calls:['/v1/item/7','/v1/status','/v1/status/7'].map(path=>({source:'t',kind:'http',method:'GET',path}))})
+  assert.deepEqual(g.links.filter((l:any)=>l.relation==='calls_api').map((l:any)=>l.target),['endpoint:GET /v1/item/','endpoint:GET /v1/status'],'only the trailing slash takes more')
+})
+test('a Django test that names its address is linked to it',async()=>{
+  const r=await analyse({
+    'site/urls.py':'from django.urls import include, path\nurlpatterns = [path("api/", include(("shop.urls", "shop")))]\n',
+    'shop/urls.py':'from django.urls import path\nfrom .views import cart, home\nurlpatterns = [path("cart/<int:pk>/", cart, name="cart"), path("", home, name="home")]\n',
+    'shop/views.py':'def cart(request, pk):\n    pass\ndef home(request):\n    pass\n',
+    'shop/tests/test_cart.py':'class CartTest:\n    def setUp(self):\n        self.url = reverse("shop:cart", args=[1])\n    def test_cart(self):\n        self.client.get(self.url)\n    def test_unknown(self):\n        self.client.get(reverse("other:cart"))\n'})
+  assert.deepEqual(r.calls.map((c:any)=>[c.source,c.path]),[['shop/tests/test_cart.py:test_cart','/api/cart/{pk}/']])
+})
+test('of two copies of a service, a call means the one beside it',()=>{
+  const e=(dir:string)=>({id:dir,label:'GET /x/y',source_file:dir+'/api.py',_origin:'backend'}),backend={nodes:[e('one'),e('two')],links:['one','two'].map(source=>({source,target:'h',relation:'routes_to'})),calls:['two/tests/test_a.py','three/b.py'].map(file=>({source:file,kind:'http',method:'GET',path:'/x/y',source_file:file}))}
+  const g=withBackend({nodes:[n('h','h.py'),n('two/tests/test_a.py',''),n('three/b.py','')],links:[]},backend)
+  assert.deepEqual(g.links.filter((l:any)=>l.relation==='calls_api').map((l:any)=>[l.source,l.target]),[['two/tests/test_a.py','two']])
+})
 test('a file that cannot be parsed does not stop the rest',async()=>{
   const r=await analyse({'bad.py':'def broken(:\n','ok.py':'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/ok")\ndef ok():\n    pass\n'})
   assert.deepEqual(r.labels,['GET /ok'])

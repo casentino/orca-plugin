@@ -18,10 +18,10 @@ private 레포라 그 컴퓨터의 Git이 이 레포를 읽을 수 있어야 합
 
 ```sh
 uv tool install graphifyy==0.9.130
-orca plugin install git@github.com:casentino/orca-plugin.git
+orca plugin install git@github.com:casentino/orca-plugin.git --ref main
 ```
 
-처음에는 `approval_required`와 함께 승인 명령이 나옵니다. 내용을 확인하고 그 명령을 실행합니다. 업데이트는 `orca plugin update casentino.graph-studio`입니다. GitHub 계정을 여러 개 쓰는 컴퓨터에서는 `github.com` 대신 `~/.ssh/config`의 호스트 이름을 씁니다.
+처음에는 `approval_required`와 함께 승인 명령이 나옵니다. 내용을 확인하고 그 명령을 실행합니다. 업데이트는 `orca plugin update casentino.graph-studio`입니다. `--ref main`을 빼면 설치한 커밋에 고정되어 업데이트되지 않습니다. GitHub 계정을 여러 개 쓰는 컴퓨터에서는 `github.com` 대신 `~/.ssh/config`의 호스트 이름을 씁니다.
 
 ## 개발
 
@@ -38,10 +38,12 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 - **Scan** 전체 분석(`graphify extract --force`), **Sync** 바뀐 파일만 분석(`graphify extract`), **Reload** 저장된 그래프 다시 읽기. 둘 다 `--code-only`라 LLM을 쓰지 않고, API 키가 없는 환경으로 실행합니다. 버튼 설명에 보이는 명령은 원본 문구입니다.
 - 결과는 `~/.local/share/local-graph-studio/projects/<이름>-<경로 해시>/graphify-out/`에 저장하며 프로젝트 안에는 쓰지 않습니다. 여기에 없으면 프로젝트의 기존 `graphify-out/graph.json`을 읽기만 합니다.
 - **백엔드 연결(Django·FastAPI)**: Sync와 Scan 뒤에 `src/backend.py`가 Python 파일을 한 번 더 읽어 graphify가 빠뜨리는 연결을 더합니다. 코드는 파싱만 하고 실행하지 않습니다. 결과는 `graph.json` 옆의 `backend.json`에 따로 저장합니다.
-  - `routes_to` API 주소 → 처리 함수. `POST /api/orders/`처럼 주소로 검색할 수 있습니다.
+  - `routes_to` API 주소 → 처리 함수. `POST /api/orders/`처럼 주소로 검색할 수 있습니다. Django URL, DRF 라우터, FastAPI 외에 `{("GET", "/v1/status"): 함수}` 형태의 주소표(AWS Lambda)도 읽습니다.
   - `depends_on` FastAPI `Depends`, `enqueues` Celery·`BackgroundTasks`·`on_commit`, `schedules` Celery beat
   - `triggers` 모델 → signal 핸들러, `sends_signal` 직접 만든 signal, `related_to` 모델 간 관계, `queries` 함수 → 모델
-  - `calls_api` HTTP 호출 → API 주소. 주소 문자열로 짝지은 추정이라 INFERRED로 표시하고, 후보가 둘 이상이면 잇지 않습니다.
+  - `calls_api` HTTP 호출 → API 주소. 주소 문자열로 짝지은 추정이라 INFERRED로 표시하고, 후보가 둘 이상이면 호출한 코드와 가장 가까운 폴더의 것을 고르고, 그래도 정해지지 않으면 잇지 않습니다. 테스트의 `client.get(...)`과 Django `reverse("이름")`도 여기에 들어갑니다.
+- **관련 테스트**: 코드나 API 주소를 고르면 오른쪽에 그것을 실행하는 테스트를 가까운 순서로 보여줍니다. **Ask / Send**로 보내는 내용에도 들어갑니다. pytest fixture로만 이어지는 테스트는 빠질 수 있습니다.
+- **질문으로 찾기**: 검색창에 `아이콘은 어디서 검색해?`처럼 문장으로 쓰면 이름과 코드 설명(docstring)에서 가까운 코드를 찾습니다. 낱말을 비교하는 방식이고 AI를 쓰지 않습니다. 영어 한 낱말은 예전처럼 이름과 파일로 찾습니다.
 - **합쳐 보기**: 위쪽의 **합치기**에서 프로젝트를 2~12개 고르면 한 그래프로 보여주고, 서비스 사이의 API 호출과 Celery 태스크를 잇습니다. 최근 5개 조합은 프로젝트 목록에 남습니다. 이 버튼은 원본 화면에 없던 것입니다.
 - **자동 Sync**: 한 번이라도 Scan이나 Sync를 한 Git 프로젝트는, 화면에 떠 있는 동안 코드 파일이나 커밋이 바뀌면 편집이 멈춘 뒤 스스로 Sync합니다. Git이 아닌 폴더는 직접 Sync합니다.
 - 심볼이 5,000개를 넘으면 커뮤니티 단위로 그리고, 커뮤니티를 고르면 심볼을 보여 줍니다.

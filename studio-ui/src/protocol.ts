@@ -276,6 +276,8 @@ export interface NodeDetail {
   isCallable: boolean;
   incoming: Record<string, LinkedNodeRef[]>;
   outgoing: Record<string, LinkedNodeRef[]>;
+  /** Missing for code that is itself a test. */
+  tests?: { total: number; items: LinkedNodeRef[] };
 }
 
 export interface SearchRequest {
@@ -297,6 +299,8 @@ export interface SearchHit {
   sourceLocation?: string;
   degree: number;
   score: number;
+  /** The comment a question matched. */
+  note?: string;
 }
 
 export interface SearchResult {

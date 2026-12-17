@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "graph-studio",
   "name": "Local Graph Studio",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Local-only code graph exploration. No network access; graphs stay in your home folder.",
   "engines": {
     "orca": ">=1.4.276"

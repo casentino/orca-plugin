@@ -101,6 +101,8 @@ class Module:
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         self.values[target.id].append(node.value)
+                    elif isinstance(target, ast.Attribute) and last(target.value) == "self":
+                        self.values["self." + target.attr].append(node.value)
             elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(node.target, ast.Name) and node.value:
                 self.values[node.target.id].append(node.value)
 
@@ -119,7 +121,7 @@ class Project:
         self.ids, self.file_ids, self.communities = {}, {}, {}
         self.modules, self.by_tail = {}, defaultdict(list)
         self.nodes, self.links, self.skipped = {}, {}, 0
-        self.calls, self.tasks = [], {}
+        self.calls, self.tasks, self.url_names = [], {}, {}
         files = set()
         for node in graph["nodes"]:
             path = node.get("source_file") or ""
@@ -127,7 +129,8 @@ class Project:
                 continue
             files.add(path)
             self.communities[node["id"]] = node.get("community")
-            if node.get("label") == path.rsplit("/", 1)[-1]:
+            # graphify adds folders to the label when several files share a name.
+            if path.endswith(node.get("label") or "/") and node.get("source_location") == "L1":
                 self.file_ids[path] = node["id"]
             else:
                 self.ids.setdefault((path, str(node.get("source_location") or "")), node["id"])
@@ -281,7 +284,7 @@ class Project:
                 "source": source, "target": target, "relation": relation, "confidence": "EXTRACTED",
                 "context": context, "source_file": module.path, "source_location": f"L{line}", "weight": 1.0})
 
-    def endpoint(self, method, path, handler, module, line):
+    def endpoint(self, method, path, handler, module, line, prefix=False):
         target = self.id(handler)
         if not target or len(self.nodes) >= MAX_ENDPOINTS:
             return
@@ -293,7 +296,7 @@ class Project:
             key += f"@{module.path}"
         self.nodes.setdefault(key, {
             "id": key, "label": label, "file_type": "code", "source_file": module.path, "source_location": f"L{line}",
-            "community": self.communities.get(target), "_callable": True, "_origin": "backend"})
+            "community": self.communities.get(target), "_callable": True, "_origin": "backend", **({"_prefix": True} if prefix else {})})
         self.link(key, target, "routes_to", module, line)
 
     # --- FastAPI -----------------------------------------------------------------------------
@@ -384,6 +387,24 @@ class Project:
             for value in found[0].values.get(found[1], ()) if found else ():
                 self.depends(source, found[0], value, annotation, depth + 1)
 
+    # --- Route tables ------------------------------------------------------------------------
+
+    def tables_of_routes(self):
+        """`{("GET", "/v1/status"): status}` or `{"GET /v1/status": status}`, as AWS Lambda handlers write it."""
+        for module in self.modules.values():
+            for node in ast.walk(module.tree):
+                for key, value in zip(node.keys, node.values) if isinstance(node, ast.Dict) else ():
+                    if isinstance(key, ast.Tuple) and len(key.elts) == 2:
+                        method, path = text(key.elts[0]), self.string(module, key.elts[1])
+                    else:
+                        method, _, path = (text(key) or "").partition(" ")
+                    if not method or method.lower() not in (*HTTP, "any") or not path.startswith("/"):
+                        continue
+                    found = self.resolve(module, value) if isinstance(value, (ast.Name, ast.Attribute)) else None
+                    if isinstance(self.node(found), (ast.ClassDef, *FUNCTIONS)):
+                        # `/v1/component/` in such a table takes whatever follows it.
+                        self.endpoint(method.upper(), path, found, module, key.lineno, prefix=len(path) > 1 and path.endswith("/"))
+
     # --- Django URLs -------------------------------------------------------------------------
 
     def django(self):
@@ -439,13 +460,23 @@ class Project:
             view = argument(expr, 1, "view")
             here = prefix + self.route(self.string(module, argument(expr, 0, "route", "regex")), last(expr.func) != "path")
             if is_call(view, "include"):
-                target = self.included(module, view)
+                target, given = self.included(module, view), argument(view, 0, "arg")
+                space = text(argument(view, 1, "namespace"))
+                if not space and isinstance(given, ast.Tuple) and len(given.elts) > 1:
+                    space = text(given.elts[1])
+                if not space and isinstance(target, Module) and target.values.get("app_name"):
+                    space = text(target.values["app_name"][-1])
+                if space:
+                    seen = (*seen, ":" + space)  # no file path starts with a colon
                 if isinstance(target, Module):
                     self.urls(target, here, seen)
                 else:
                     self.patterns(module, target, here, seen, depth + 1)
             elif view is not None:
                 self.view(module, view, here, expr.lineno)
+                if text(argument(expr, 3, "name")):
+                    spaces = [item[1:] for item in seen if item.startswith(":")]
+                    self.url_names.setdefault(":".join([*spaces, text(argument(expr, 3, "name"))]), here)
         elif isinstance(expr, ast.Call):  # i18n_patterns(...), format_suffix_patterns(...)
             for item in expr.args:
                 again(item)
@@ -661,9 +692,13 @@ class Project:
         shift = name == "request"
         method = text(argument(node, 0, "method")) if shift else name
         url = argument(node, int(shift), "url")
-        if isinstance(url, ast.Name):  # the assignment just above the call, not the last in the file
-            near = [v for v in module.values.get(url.id, ()) if v.lineno < node.lineno]
+        name = url.id if isinstance(url, ast.Name) else self.dotted(url) if isinstance(url, ast.Attribute) else None
+        if name:  # the assignment just above the call, not the last in the file
+            near = [v for v in module.values.get(name, ()) if v.lineno < node.lineno]
             url = max(near, key=lambda v: v.lineno) if near else url
+        if is_call(url, "reverse", "reverse_lazy"):
+            path = self.url_names.get(text(argument(url, 0, "viewname")) or "")
+            url = ast.Constant("/" + path.lstrip("/")) if path is not None else None
         if not method or url is None or not isinstance(url, (ast.Constant, ast.JoinedStr, ast.BinOp, ast.Name, ast.Attribute)):
             return
         value = self.string(module, url)
@@ -673,7 +708,7 @@ class Project:
                                "source_file": module.path, "source_location": f"L{node.lineno}"})
 
     def run(self):
-        for step in (self.fastapi, self.dependencies, self.django, self.code):
+        for step in (self.fastapi, self.dependencies, self.tables_of_routes, self.django, self.code):
             step()
         return {"nodes": list(self.nodes.values()), "links": list(self.links.values()), "calls": self.calls, "tasks": self.tasks}
 

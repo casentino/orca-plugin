@@ -33,6 +33,11 @@ function color(i) {
 const count = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 const confidence = link => link.inferred ? 'INFERRED' : 'EXTRACTED';
 const isTest = file => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.|(^|\/)test_/i.test(file);
+// Says where code sits or what it loads, not what runs it.
+const STRUCTURE = new Set(['contains','method','defines','declares','imports','imports_from','re_exports','rationale_for']);
+// Question words, and the particles Korean adds to a noun: neither appears in code or its comments.
+const FILLER = new Set('a an the is are was do does did how what where which when why who of to in on for from with and or it this that i we me show find tell explain work works working used code 어떻게 어디 어디서 어디에 어디에서 어디야 무엇 무엇을 뭐 뭐야 왜 언제 누가 어떤 이 그 저 좀 및 또는 코드 부분 관련 관련된 하는 되는 하는지 되는지 있는 있어 있나 해 해줘 하나 하지 돼 되나 찾아 찾아줘 알려줘 보여줘 설명해줘 곳 곳은'.split(' '));
+const PARTICLE = /(?<=[가-힣]{2})(에서는|에서|으로|부터|까지|에게|하는|하고|하나|하기|해서|해요|합니다|되는|해|은|는|이|가|을|를|의|에|로|와|과|도|만)$/;
 const lineNumber = text => { const match = /\d+/.exec(text); return match ? Number(match[0]) : undefined; };
 const location = n => n.file ? n.file + (n.line ? ':' + n.line : '') : 'external';
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
@@ -265,9 +270,40 @@ export function createEngine(raw, {labels = {}} = {}) {
     };
   }
 
+  // Tests that end up running this code, nearest first: callers of callers, up to five steps.
+  function testsOf(start) {
+    const found = new Map(), seen = new Set([start]);
+    let frontier = [start];
+    // A class or a file is tested through what is inside it.
+    for (let level = 0, inside = [start]; level < 2; level++) {
+      inside = inside.flatMap(n => outgoing[n.index].filter(l => /^(contains|method|defines)$/.test(l.relation) && !seen.has(l.to)).map(l => { seen.add(l.to); return l.to; }));
+      frontier.push(...inside);
+    }
+    frontier = frontier.map(n => [n, false]);
+    for (let hop = 1; hop <= 5 && frontier.length; hop++) {
+      const next = [];
+      for (const [n, guessed] of frontier) for (const link of incoming[n.index]) {
+        const peer = link.from, test = isTest(peer.file), isFile = peer.file.endsWith(peer.label);
+        // In JavaScript the calls sit in unnamed callbacks, so the import is all that is known.
+        const imported = test && isFile && link.relation === 'imports';
+        if (seen.has(peer) || (STRUCTURE.has(link.relation) && !imported)) continue;
+        seen.add(peer);
+        const inferred = guessed || link.inferred || imported;
+        if (test && (isFile || /^\.?test/i.test(peer.label))) found.set(peer, {hop, inferred});
+        else next.push([peer, inferred]);
+      }
+      frontier = next;
+    }
+    const named = new Set([...found.keys()].filter(n => !n.file.endsWith(n.label)).map(n => n.file));
+    return [...found].filter(([n]) => !n.file.endsWith(n.label) || !named.has(n.file))
+      .sort((a, b) => a[1].hop - b[1].hop || Number(a[1].inferred) - Number(b[1].inferred) || a[0].index - b[0].index)
+      .map(([n, {hop, inferred}]) => ({id:n.id, label:n.label, confidence:inferred ? 'INFERRED' : 'EXTRACTED', hop, ...(n.file && {sourceFile:n.file}), ...(n.line && {sourceLocation:n.line})}));
+  }
+
   function nodeDetail(id) {
     const n = byId.get(id);
     if (!n) return null;
+    const tests = isTest(n.file) ? null : testsOf(n);
     const group = (list, side) => {
       const out = {};
       for (const link of [...list].sort((a, b) => byDegree(a[side], b[side])).slice(0, 2000)) {
@@ -278,11 +314,40 @@ export function createEngine(raw, {labels = {}} = {}) {
       return out;
     };
     return {id:n.id, label:n.label, community:n.community, communityLabel:communities.get(n.community).label, fileType:n.fileType, ...(n.file && {sourceFile:n.file}), ...(n.line && {sourceLocation:n.line, line:lineNumber(n.line)}),
-      degree:n.degree, isExternal:n.external, isCallable:n.callable, incoming:group(incoming[n.index], 'from'), outgoing:group(outgoing[n.index], 'to')};
+      degree:n.degree, isExternal:n.external, isCallable:n.callable, incoming:group(incoming[n.index], 'from'), outgoing:group(outgoing[n.index], 'to'), ...(tests && {tests:{total:tests.length, items:tests.slice(0, 15)}})};
+  }
+
+  // Each symbol with its comment: what a question is compared with.
+  let described;
+  function describedNodes() {
+    if (described) return described;
+    const notes = new Map(), owned = new Set();
+    for (const link of links) if (link.relation === 'rationale_for') { owned.add(link.from); notes.set(link.to, [...(notes.get(link.to) ?? []), link.from.label]); }
+    return described = nodes.filter(n => !owned.has(n) && !n.external).map(n => { const note = (notes.get(n) ?? []).join(' '); return {n, note, label:n.label.toLowerCase(), file:n.file.toLowerCase(), text:note.toLowerCase()}; });
+  }
+  function ask(terms, request, keep) {
+    const words = [...new Set(terms.map(t => t.replace(/[?!.,"'`]+$/g, '')).filter(t => !FILLER.has(t)).map(t => t.replace(PARTICLE, '')).filter(t => t && !FILLER.has(t)))];
+    if (!words.length) return [];
+    const list = describedNodes().filter(({n}) => keep(n) && (!request.communityId || n.community === request.communityId) && (!request.fileType || n.fileType === request.fileType));
+    // A word found everywhere says little about where to look.
+    const weight = words.map(word => Math.log(1 + list.length / (1 + list.filter(d => d.label.includes(word) || d.text.includes(word) || d.file.includes(word)).length)));
+    const hits = [];
+    for (const d of list) {
+      let score = 0, matched = 0;
+      words.forEach((word, i) => {
+        const points = d.label.includes(word) ? 3 : d.text.includes(word) ? 2 : d.file.includes(word) ? 1 : 0;
+        if (points) { matched++; score += points * weight[i]; }
+      });
+      if (!matched) continue;
+      score *= matched / words.length * (isTest(d.n.file) ? 0.4 : 1) * (d.n.callable ? 1.3 : 1);
+      hits.push([Math.round(score * 100), d.n, d.note]);
+    }
+    return hits;
   }
 
   function search(request = {}) {
-    const terms = String(request.query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean), keep = inFacet(request), hits = [];
+    const terms = String(request.query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean), keep = inFacet(request);
+    let hits = [];
     for (const n of nodes) {
       if (!keep(n) || (request.communityId && n.community !== request.communityId) || (request.fileType && n.fileType !== request.fileType)) continue;
       const label = n.label.toLowerCase(), bare = label.replace(/\(\)$/, ''), file = n.file.toLowerCase();
@@ -294,8 +359,9 @@ export function createEngine(raw, {labels = {}} = {}) {
       }
       if (score >= 0) hits.push([score, n]);
     }
+    if (terms.some(term => /[가-힣]/.test(term)) || (!hits.length && terms.length > 1)) hits = ask(terms, request, keep);
     hits.sort((a, b) => b[0] - a[0] || byDegree(a[1], b[1]));
-    return {total:hits.length, hits:hits.slice(0, clamp(request.limit, 1, 100, 20)).map(([score, n]) => ({id:n.id, label:n.label, community:n.community, fileType:n.fileType, ...(n.file && {sourceFile:n.file}), ...(n.line && {sourceLocation:n.line}), degree:n.degree, score}))};
+    return {total:hits.length, hits:hits.slice(0, clamp(request.limit, 1, 100, 20)).map(([score, n, note]) => ({...(note && {note:note.slice(0, 160)}), id:n.id, label:n.label, community:n.community, fileType:n.fileType, ...(n.file && {sourceFile:n.file}), ...(n.line && {sourceLocation:n.line}), degree:n.degree, score}))};
   }
 
   function context(request, scope = '') {
@@ -319,6 +385,9 @@ export function createEngine(raw, {labels = {}} = {}) {
         lines.push('', `${name} (${list.length}${list.length > 15 ? ', first 15' : ''}):`);
         for (const link of [...list].sort((a, b) => byDegree(a[side], b[side])).slice(0, 15)) { nodeCount++; lines.push(`- ${mention(link[side])} — ${link.relation}${link.inferred ? ' (inferred)' : ''}`); }
       }
+      const tests = isTest(n.file) ? [] : testsOf(n);
+      if (tests.length) lines.push('', `Tests that reach it (${tests.length}${tests.length > 15 ? ', nearest 15' : ''}):`);
+      for (const t of tests.slice(0, 15)) lines.push(`- ${mention(byId.get(t.id))}${t.confidence === 'INFERRED' ? ' (inferred)' : ''}`);
     } else if (request.kind === 'subgraph') {
       const sub = subgraph({...request, mode:request.subgraphMode ?? 'ego'}), focus = byId.get(sub.focusId);
       title = `${{ego:'Call flow', blast:'Blast radius', path:'Shortest path', community:'Community'}[sub.mode]}: ${focus?.label ?? communities.get(String(request.communityId))?.label ?? 'graph'}`;
