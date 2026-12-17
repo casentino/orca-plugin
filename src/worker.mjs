@@ -7,9 +7,10 @@ import {fileURLToPath} from 'node:url';
 import {createSyncer} from './autosync.mjs';
 import {mergeGraphs,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
-import {MERGED_FILE,TAB_FOLDER,graphLocation,readableGraph} from './location.mjs';
+import {MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
+import {exists,matchNames,nameCommunities,readValues,runTool,toolNamed,writeView} from './tools.mjs';
 import {openWindow} from './window.mjs';
 
 const run = promisify(execFile);
@@ -115,8 +116,8 @@ export default function activate(orca) {
     try {
       const file = await readableGraph(root), own = graphLocation(root);
       const backend = file === await realpath(own.file).catch(() => null) ? own.backend : null;
-      const added = backend ? (await stat(backend).catch(() => null))?.mtimeMs ?? 0 : 0;
-      return {file, backend, modified:Math.max((await stat(file)).mtimeMs, added)};
+      const at = async extra => (await stat(extra).catch(() => null))?.mtimeMs ?? 0;
+      return {file, backend, names:own.names, modified:Math.max((await stat(file)).mtimeMs, backend ? await at(backend) : 0, await at(own.names))};
     }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   }
@@ -126,6 +127,7 @@ export default function activate(orca) {
     if (found.backend) try { backend = JSON.parse(await readFile(found.backend, 'utf8')); } catch { /* made by the next sync */ }
     try { raw = JSON.parse(await readGraphText(found.file)); }
     catch (error) { throw error instanceof SyntaxError ? fail('graph.json is not valid JSON. Run Scan to rebuild it.') : error; }
+    try { labels = {...labels, ...matchNames(raw, JSON.parse(await readFile(found.names, 'utf8')))}; } catch { /* named only when asked to */ }
     return {raw, labels, backend};
   }
   async function engineFor(root) {
@@ -272,6 +274,77 @@ export default function activate(orca) {
     if (!result.ok) orca.log(`scan: ${result.error}`);
     const shown = workspaceId?.startsWith(MERGED) ? workspaceId : list[0].id;
     return {...result, mode:full ? 'extract' : 'update', durationMs:Date.now() - started, command:full ? 'graphify extract --force' : 'graphify extract', ...(result.ok && {summary:await summarize({workspaceId:shown})})};
+  });
+
+  // The other graphify commands. Each runs on a copy of the graph that has our backend links in it.
+  const execute = (command, args, options) => new Promise((done, failed) => execFile(command, args, options, (error, stdout, stderr) => {
+    if (error?.code === 'ENOENT') failed(fail('The graphify command was not found. Install it, then try again.'));
+    else if (error?.killed) failed(fail('graphify took too long and was stopped'));
+    else done({code:error ? error.code : 0, stdout, stderr});
+  }));
+  async function viewOf(id) {
+    const list = await members(id), name = list.map(w => w.name).join(' + '), roots = list.map(w => w.root), parts = [];
+    for (const w of list) { const found = await graphFile(w.root); if (found) parts.push({name:path.basename(w.root), root:w.root, found}); }
+    if (!parts.length) throw fail('No graph for this workspace yet. Run Scan first.');
+    const merged = id?.startsWith(MERGED), view = merged ? mergedView(id) : graphLocation(roots[0]).view;
+    return {view, name, roots, async write() {
+      const stamp = parts.map(p => `${p.root}:${p.found.modified}`).join('\n'), read = [];
+      for (const p of parts) read.push({...p, ...await readParts(p.found)});
+      const {raw, labels} = merged ? mergeGraphs(read) : {raw:withBackend(read[0].raw, read[0].backend), labels:read[0].labels};
+      await writeView(view, {raw, labels, root:merged ? null : roots[0], stamp});
+    }};
+  }
+  async function claudeFolders() {
+    const names = (await readdir(homedir(), {withFileTypes:true})).filter(e => e.isDirectory() && /^\.claude(-[\w.-]+)?$/.test(e.name)).map(e => e.name).sort(), found = [];
+    for (const name of names) if (await exists(path.join(homedir(), name, '.claude.json')) || name === '.claude') found.push(name);
+    return found;
+  }
+  const jobs = new Map();
+  handle('tools.options', async () => ({accounts:await claudeFolders()}));
+  handle('tools.run', async ({workspaceId, tool, values, account, confirmed}) => {
+    if (workspaceId?.startsWith('document:')) throw fail('Open the project itself to use these tools');
+    const key = JSON.stringify([workspaceId, tool, values, account]);
+    if (!jobs.has(key)) {
+      let start;
+      if (tool === 'label') {
+        if (confirmed !== true) throw fail('Confirm first that names may be sent', 'invalid_params');
+        if (!(await claudeFolders()).includes(account)) throw fail('Unknown Claude account', 'invalid_params');
+        if (workspaceId?.startsWith(MERGED)) throw fail('Name the communities of each project on its own');
+        start = async () => {
+          const {root} = await resolve(workspaceId), {directory, names} = graphLocation(root), found = await graphFile(root);
+          if (!found) throw fail('No graph for this workspace yet. Run Scan first.');
+          await mkdir(directory, {recursive:true, mode:0o700});
+          const saved = await nameCommunities({file:found.file, directory, config:path.join(homedir(), account), run:execute, env:scanEnvironment()});
+          await writeFile(names, JSON.stringify(saved) + '\n', {mode:0o600});
+          return {ok:true, output:saved.map(s => `${s.name} (${s.members.length})`).join('\n')};
+        };
+      } else {
+        const wanted = toolNamed(tool);
+        if (!wanted) throw fail('Unknown tool', 'invalid_params');
+        const {engine} = await engineOf(workspaceId), checked = readValues(wanted, values, id => engine.nodeDetail(id));
+        start = async () => {
+          const view = await viewOf(workspaceId);
+          await view.write();
+          return runTool(wanted, {...view, values:checked, run:execute, env:scanEnvironment()});
+        };
+      }
+      jobs.set(key, start().catch(error => ({ok:false, output:error.message})));
+    }
+    // A long one is asked for again until it is done.
+    let timer;
+    const result = await Promise.race([jobs.get(key), new Promise(done => { timer = setTimeout(() => done({pending:true}), SCAN_REPLY_MS); })]);
+    clearTimeout(timer);
+    if (!result.pending) jobs.delete(key);
+    return result;
+  });
+  // The panel names a tool, not a path: only what that tool exported can be opened.
+  handle('tools.open', async ({workspaceId, tool, reveal}) => {
+    const {file} = toolNamed(tool) ?? {};
+    if (!file) throw fail('Nothing to open', 'invalid_params');
+    const target = path.join((await viewOf(workspaceId)).view, file);
+    if (!await exists(target)) throw fail('That file is gone. Export it again.');
+    await run('/usr/bin/open', reveal ? ['-R', target] : [target]);
+    return {opened:true};
   });
 
   async function agents(workspaceId) {

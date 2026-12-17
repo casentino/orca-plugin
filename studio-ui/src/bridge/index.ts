@@ -146,7 +146,7 @@ export function detectHostBridge(): HostBridge {
   const call = async (method: string, input: unknown): Promise<unknown> => {
     // JSON has no undefined, and Orca refuses it.
     const clean = JSON.parse(JSON.stringify(input ?? {}));
-    const options = method === 'graph.sync' ? { timeoutMs: 120_000 } : undefined;
+    const options = method === 'graph.sync' || method === 'tools.run' ? { timeoutMs: 120_000 } : undefined;
     try {
       return await orca.plugin.request(method, clean, options);
     } catch (error) {

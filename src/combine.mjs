@@ -74,7 +74,7 @@ export function mergeGraphs(parts) {
       if (n._origin === 'backend') endpoints.push(node);
     }
     const ids = new Set(graph.nodes.map(n => String(n.id)));
-    for (const l of graph.links ?? graph.edges) links.push({...l, source:id(l.source), target:id(l.target), source_file:file(l.source_file)});
+    for (const l of graph.links ?? graph.edges) links.push({...l, source:id(l.source), target:id(l.target), source_file:file(l.source_file), ...(Array.isArray(l.also_seen) && {also_seen:l.also_seen.map(s => ({...s, ...(s?.source_file && {source_file:file(s.source_file)})}))})});
     for (const c of part.backend?.calls ?? []) if (ids.has(c.source)) calls.push({...c, source:id(c.source), source_file:file(c.source_file)});
     for (const [task, target] of Object.entries(part.backend?.tasks ?? {})) if (ids.has(target)) tasks.push({name:task, id:id(target)});
   }

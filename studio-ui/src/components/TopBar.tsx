@@ -14,6 +14,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  Wrench,
   Waypoints,
   X
 } from 'lucide-react';
@@ -35,6 +36,8 @@ interface TopBarProps {
   onOpenWindow?: () => void;
   onMerge: (workspaceIds: string[]) => Promise<void>;
   onToast: (message: string) => void;
+  onToggleTools?: () => void;
+  toolsOpen: boolean;
   onExport?: () => void;
   exportLabel: string;
   canExport: boolean;
@@ -62,6 +65,8 @@ export function TopBar({
   onOpenWindow,
   onMerge,
   onToast,
+  onToggleTools,
+  toolsOpen,
   onExport,
   exportLabel,
   canExport,
@@ -321,6 +326,20 @@ export function TopBar({
           onMerge={onMerge}
           onToast={onToast}
         />
+
+        {onToggleTools && (
+          <button
+            type="button"
+            className={`gs-btn${toolsOpen ? ' gs-btn--active' : ''}`}
+            onClick={onToggleTools}
+            aria-expanded={toolsOpen}
+            title="도구: 영향 범위, 호출 추적, 내보내기, PR"
+            aria-label="도구"
+          >
+            <Wrench size={13} aria-hidden="true" />
+            {!isCompact && <span>도구</span>}
+          </button>
+        )}
 
         {onOpenWindow && (
           <button

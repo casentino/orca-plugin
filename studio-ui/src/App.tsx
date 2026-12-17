@@ -14,6 +14,7 @@ import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js'
 import { RadarLens } from './components/RadarLens.js';
 import { SigmaMapLens } from './components/SigmaMapLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
+import { ToolsPanel } from './components/ToolsPanel.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
 import { applyThemeMode, detectInitialTheme } from './utils/theme.js';
 import { selectInitialWorkspaceId } from './utils/workspace.js';
@@ -35,6 +36,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [activeLanguage, setActiveLanguage] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<string | null>(null);
   const activeLanguageRef = useRef<string | null>(null);
@@ -468,6 +470,10 @@ export function App({ bridge: providedBridge }: AppProps) {
           handleSelectWorkspace(id);
         }}
         onToast={showToast}
+        onToggleTools={
+          summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined
+        }
+        toolsOpen={toolsOpen}
         onExport={activeLens === 'radar' ? undefined : handleTriggerExport}
         exportLabel={exportLabel}
         canExport={canExport}
@@ -611,6 +617,19 @@ export function App({ bridge: providedBridge }: AppProps) {
               }}
               onToast={showToast}
             />
+
+            {toolsOpen && !summary.workspaceId.startsWith('document:') && (
+              <ToolsPanel
+                bridge={bridge}
+                workspaceId={summary.workspaceId}
+                selected={nodeDetail}
+                onSearch={handleSearchQuery}
+                onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
+                onNamed={() => void handleRefresh()}
+                onToast={showToast}
+                onClose={() => setToolsOpen(false)}
+              />
+            )}
           </>
         )}
       </main>

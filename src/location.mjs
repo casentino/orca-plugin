@@ -12,10 +12,13 @@ export const TAB_FOLDER = path.join(home, 'Graph Studio');
 /** Sets of projects shown as one graph, newest first. */
 export const MERGED_FILE = path.join(home, 'merged.json');
 
+/** What the Tools panel reads and exports for a set of merged projects. */
+export const mergedView = id => path.join(home, 'merged', createHash('sha256').update(id).digest('hex').slice(0,16), 'merged');
+
 export function graphLocation(root) {
   const key = createHash('sha256').update(root).digest('hex').slice(0,16);
   const directory = path.join(home, 'projects', path.basename(root) + '-' + key);
-  return {directory, file:path.join(directory, 'graphify-out', 'graph.json'), backend:path.join(directory, 'graphify-out', 'backend.json'), synced:path.join(directory, 'synced.json')};
+  return {directory, file:path.join(directory, 'graphify-out', 'graph.json'), backend:path.join(directory, 'graphify-out', 'backend.json'), synced:path.join(directory, 'synced.json'), names:path.join(directory, 'names.json'), view:path.join(directory, 'view', path.basename(root))};
 }
 
 export async function readableGraph(root) {

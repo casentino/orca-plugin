@@ -42,6 +42,7 @@ test('FastAPI addresses include every prefix, and dependencies are linked',async
   assert.deepEqual(r.labels,['POST /api/orders/{order_id}/pay'])
   assert.ok(r.has('endpoint:POST /api/orders/{order_id}/pay','routes_to','app/orders.py:pay'))
   assert.ok(r.has('app/orders.py:pay','depends_on','app/deps.py:get_db'))
+  assert.equal(r.links.find((l:any)=>l.source==='app/orders.py:pay'&&l.relation==='depends_on').source_file,'app/orders.py','where it is used, not where the alias is written')
 })
 test('Django addresses follow include, routers and view classes',async()=>{
   const r=await analyse({

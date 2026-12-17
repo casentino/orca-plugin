@@ -424,7 +424,40 @@ export interface GraphNavigatePayload {
   note?: string;
 }
 
+/** `id` is set when the symbol was picked from the graph rather than typed. */
+export interface ToolValue {
+  text: string;
+  id?: string;
+}
+
+export interface ToolResult {
+  ok?: boolean;
+  /** Still running: ask again with the same input. */
+  pending?: boolean;
+  output?: string;
+  truncated?: boolean;
+  file?: string;
+}
+
 export interface GraphifyRpcMap {
+  'tools.options': {
+    input: Record<string, never>;
+    output: { accounts: string[] };
+  };
+  'tools.run': {
+    input: {
+      workspaceId: string;
+      tool: string;
+      values: Record<string, ToolValue>;
+      account?: string;
+      confirmed?: boolean;
+    };
+    output: ToolResult;
+  };
+  'tools.open': {
+    input: { workspaceId: string; tool: string; reveal: boolean };
+    output: { opened: boolean };
+  };
   'workspaces.list': {
     input: Record<string, never>;
     output: WorkspaceInfo[];

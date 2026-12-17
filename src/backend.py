@@ -370,22 +370,24 @@ class Project:
                 for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
                     self.depends(source, module, arg.annotation, arg.annotation)
 
-    def depends(self, source, module, expr, annotation, depth=0):
+    # `used` is where the function asks for it; an alias such as CurrentUser is written elsewhere.
+    def depends(self, source, module, expr, annotation, used=None, depth=0):
+        used = used or (module, getattr(expr, "lineno", 0))
         if expr is None or depth > 3:
             return
         if is_call(expr, "Depends", "Security"):
             target = expr.args[0] if expr.args else None
             if target is not None:
-                self.link(source, self.id(self.resolve(module, target)), "depends_on", module, expr.lineno)
+                self.link(source, self.id(self.resolve(module, target)), "depends_on", *used)
         elif isinstance(expr, ast.Subscript) and last(expr.value) == "Annotated" and isinstance(expr.slice, ast.Tuple):
             for item in expr.slice.elts[1:]:
                 if is_call(item, "Depends", "Security") and not item.args:
-                    self.link(source, self.id(self.resolve(module, expr.slice.elts[0])), "depends_on", module, item.lineno)
-                self.depends(source, module, item, annotation, depth + 1)
+                    self.link(source, self.id(self.resolve(module, expr.slice.elts[0])), "depends_on", *used)
+                self.depends(source, module, item, annotation, used, depth + 1)
         elif annotation is not None and isinstance(expr, (ast.Name, ast.Attribute)):  # CurrentUser = Annotated[...]
             found = self.resolve(module, expr)
             for value in found[0].values.get(found[1], ()) if found else ():
-                self.depends(source, found[0], value, annotation, depth + 1)
+                self.depends(source, found[0], value, annotation, used, depth + 1)
 
     # --- Route tables ------------------------------------------------------------------------
 

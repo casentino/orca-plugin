@@ -36,3 +36,95 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.gs-tools {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--gs-surface);
+  border-inline-start: 1px solid var(--gs-border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+  z-index: 50;
+}
+.gs-tools p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gs-muted);
+}
+.gs-tools-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-start: 5px;
+}
+.gs-tools-form,
+.gs-tools-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--gs-border);
+}
+.gs-tools-form > .gs-btn {
+  align-self: flex-start;
+}
+.gs-tools-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gs-tools-field .gs-select {
+  inline-size: 100%;
+  max-inline-size: none;
+}
+.gs-tools-hits {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+}
+.gs-tools .gs-tools-warning {
+  font-size: 12px;
+  color: var(--gs-warning);
+}
+.gs-tools-output {
+  padding: 8px 10px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-bg);
+  font-family: var(--gs-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+  user-select: text;
+}
+.gs-tools-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Columns only line up unwrapped. */
+.gs-tools-output[data-flat='true'] .gs-tools-line {
+  white-space: pre;
+}
+.gs-tools-place {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--gs-accent);
+  text-align: start;
+  cursor: pointer;
+}
+.gs-tools-place:hover {
+  text-decoration: underline;
+}
+/* Stacked, the search box's width would count as height and leave a gap. */
+.gs-topbar--compact .gs-search-wrap {
+  flex: 0 0 auto;
+}
