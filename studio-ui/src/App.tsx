@@ -8,6 +8,7 @@ import type {
   WorkspaceInfo
 } from './protocol';
 import { detectHostBridge } from './bridge/index.js';
+import { FeatureLens } from './components/FeatureLens.js';
 import { FlowDagLens } from './components/FlowDagLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
@@ -47,6 +48,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [toast, setToast] = useState<string | null>(null);
 
   const [activeLens, setActiveLens] = useState<ActiveLens>('map');
+  const [featureId, setFeatureId] = useState<string | null>(null);
   const [dagMode, setDagMode] = useState<SubgraphMode>('ego');
   const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
   const [dagTargetNodeId, setDagTargetNodeId] = useState<string | null>(null);
@@ -176,6 +178,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       } else if (event.type === 'graph.updated') {
         const switchedWorkspace = event.workspaceId !== activeWorkspaceIdRef.current;
         if (switchedWorkspace) {
+          setFeatureId(null);
           setSelectedNodeId(null);
           setNodeDetail(null);
           setDagFocusNodeId(null);
@@ -336,6 +339,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const handleSelectWorkspace = useCallback(
     (wsId: string) => {
+      setFeatureId(null);
       setSelectedNodeId(null);
       setDagFocusNodeId(null);
       setDagTargetNodeId(null);
@@ -442,6 +446,9 @@ export function App({ bridge: providedBridge }: AppProps) {
     setFocusSignal((prev) => ({ id: nodeId, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
+  const showsFeatures =
+    activeLens === 'features' &&
+    Boolean(summary && (summary.loaded ? !summary.workspaceId.startsWith('document:') : summary.workspaceId.startsWith('merged:')));
   const exportLabel = activeLens === 'map' ? 'PNG' : activeLens === 'dag' ? 'SVG' : 'Export';
 
   return (
@@ -474,7 +481,7 @@ export function App({ bridge: providedBridge }: AppProps) {
           summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined
         }
         toolsOpen={toolsOpen}
-        onExport={activeLens === 'radar' ? undefined : handleTriggerExport}
+        onExport={activeLens === 'radar' || activeLens === 'features' ? undefined : handleTriggerExport}
         exportLabel={exportLabel}
         canExport={canExport}
         onSearchQuery={handleSearchQuery}
@@ -488,7 +495,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         isCompact={isCompact}
       />
 
-      {errorBanner && (
+      {errorBanner && !(showsFeatures && !summary?.loaded) && (
         <ErrorBanner
           error={errorBanner}
           onRetry={() => void handleRefresh()}
@@ -497,9 +504,28 @@ export function App({ bridge: providedBridge }: AppProps) {
       )}
 
       <main className="gs-main">
+        {/* Reads its own small files, so it works even when a merged map would be too large. */}
+        {!loading && summary && showsFeatures && (
+          <FeatureLens
+            key={summary.workspaceId}
+            bridge={bridge}
+            workspaceId={summary.workspaceId}
+            revision={summary}
+            isCompact={isCompact}
+            hasGraph={summary.loaded}
+            selectedId={featureId}
+            onSelect={setFeatureId}
+            onSelectNode={(id) => {
+              setSelectedNodeId(id);
+              setDagFocusNodeId(id);
+            }}
+            onOpenInDag={(id) => openInDag(id)}
+            onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
+          />
+        )}
         {loading ? (
           <LoadingView />
-        ) : !summary || !summary.loaded ? (
+        ) : showsFeatures && !summary?.loaded ? null : !summary || !summary.loaded ? (
           <EmptyGraphView
             message={
               summary?.error ??

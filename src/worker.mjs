@@ -5,8 +5,9 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createSyncer} from './autosync.mjs';
-import {mergeGraphs,withBackend} from './combine.mjs';
+import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
+import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
 import {installApp} from './install.mjs';
 import {latest} from './navigation.mjs';
@@ -14,12 +15,12 @@ import {exists,matchNames,nameCommunities,readValues,runTool,toolNamed,writeView
 import {openWindow} from './window.mjs';
 
 const run = promisify(execFile);
-const MAX_GRAPH_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
+const MAX_GRAPH_BYTES = 300_000_000, MAX_MERGED_BYTES = 200_000_000, MAX_DOCUMENT_CHARS = 60_000_000;
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 // Panels give up on a request at two minutes; answer before that and let the scan go on.
 const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
 const MERGED = 'merged:', MAX_MERGED = 12, KEPT_MERGES = 5;
-const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url));
+const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url)), FEATURES = fileURLToPath(new URL('./features.py', import.meta.url));
 const PATHS = [path.join(homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin'];
 
 function fail(message, code = 'action_failed') { return Object.assign(Error(message), {code}); }
@@ -49,7 +50,7 @@ async function readGraphText(file) {
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw fail('graph.json is not a regular file');
-    if (info.size > MAX_GRAPH_BYTES) throw fail('graph.json is larger than 200 MB');
+    if (info.size > MAX_GRAPH_BYTES) throw fail('graph.json is larger than 300 MB');
     return await handle.readFile('utf8');
   } finally { await handle.close(); }
 }
@@ -144,6 +145,9 @@ export default function activate(orca) {
     if (!list.length) return null;
     const modified = list.map(w => `${w.root}:${w.found.modified}`).join('\n'), cached = engines.get(id);
     if (cached?.modified === modified) return remember(engines, id, cached, 3);
+    let size = 0;
+    for (const w of list) size += (await stat(w.found.file)).size;
+    if (size > MAX_MERGED_BYTES) throw fail('합친 그래프가 너무 커서 지도로는 볼 수 없습니다. 기능 탭은 볼 수 있습니다.');
     const parts = [];
     for (const w of list) parts.push({name:path.basename(w.root), root:w.root, ...await readParts(w.found)});
     const {raw, labels, roots} = mergeGraphs(parts);
@@ -261,8 +265,50 @@ export default function activate(orca) {
     // The graph is usable without these links, so a failure here is only logged.
     try { output += (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend], options)).stdout; }
     catch (error) { orca.log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); }
+    try { output += await split(root); }
+    catch (error) { orca.log(`features: ${String(error.stderr || error.message).trim().slice(-600)}`); }
     return {ok:true, output};
   }
+  // Domains, screens and pages are kept in a small file, so several large projects can be read at once.
+  async function split(root) {
+    const {directory, backend, features} = graphLocation(root), found = await graphFile(root);
+    if (!found) throw fail('No graph for this workspace yet. Run Scan first.');
+    await mkdir(directory, {recursive:true, mode:0o700});
+    return (await run(await graphifyPython(), ['-I', FEATURES, root, found.file, found.backend ?? backend, features], {cwd:directory, env:scanEnvironment(), timeout:300_000, maxBuffer:2_000_000})).stdout;
+  }
+  const splitting = new Map();
+  async function featuresFor(root) {
+    const found = await graphFile(root);
+    if (!found) return null;
+    const {features} = graphLocation(root), made = async () => (await stat(features).catch(() => null))?.mtimeMs ?? 0;
+    const read = async () => { try { const value = JSON.parse(await readGraphText(features)); return value.version === FEATURES_VERSION ? value : null; } catch { return null; } };
+    const code = Math.max((await stat(found.file)).mtimeMs, found.backend ? (await stat(found.backend).catch(() => null))?.mtimeMs ?? 0 : 0);
+    const current = await made() >= code ? await read() : null;
+    if (current) return current;
+    if (!splitting.has(root)) splitting.set(root, split(root).finally(() => splitting.delete(root)));
+    try { await splitting.get(root); }
+    catch (error) { throw error.code === 'action_failed' ? error : fail(`기능을 나누지 못했습니다: ${String(error.stderr || error.message).trim().slice(-400)}`); }
+    return await read() ?? (() => { throw fail('기능을 나누지 못했습니다'); })();
+  }
+  const featureSets = new Map();
+  async function featuresOf(id) {
+    if (id?.startsWith('document:')) throw fail('Open the project itself to see its features');
+    const list = await members(id), names = [], projects = [], missing = [];
+    for (const w of list) {
+      const features = await featuresFor(w.root);
+      if (features) { projects.push({features}); names.push(path.basename(w.root)); } else missing.push(w.name);
+    }
+    if (!projects.length) throw fail('No graph for this workspace yet. Run Scan first.');
+    const merged = Boolean(id?.startsWith(MERGED)), unique = projectNames(names);
+    return {missing, ...createFeatures(projects.map((p, i) => ({...p, name:unique[i]})), merged)};
+  }
+  async function cachedFeatures(id, fresh) {
+    const key = id ?? (await resolve(id)).id;
+    if (!fresh && featureSets.has(key)) return featureSets.get(key);
+    return remember(featureSets, key, await featuresOf(key), 4);
+  }
+  handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
+  handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));
   const syncer = createSyncer({scan, log:line => orca.log(line)});
   handle('graph.sync', async ({workspaceId, mode}) => {
     const full = mode === 'extract', started = Date.now(), list = await members(workspaceId);
@@ -376,8 +422,9 @@ export default function activate(orca) {
     let workspace, file = String(sourceFile);
     if (workspaceId?.startsWith(MERGED)) {
       // Merged files are named `<project>/<path>`.
-      const {roots} = await mergedEngine(workspaceId) ?? {}, project = file.slice(0, file.indexOf('/'));
-      workspace = (await members(workspaceId)).find(w => w.root === roots?.get(project));
+      const list = [], project = file.slice(0, file.indexOf('/'));
+      for (const w of await members(workspaceId)) if (await graphFile(w.root)) list.push(w);
+      workspace = list[projectNames(list.map(w => path.basename(w.root))).indexOf(project)];
       if (!workspace) throw fail(`${sourceFile} is not in these projects any more`);
       file = file.slice(project.length + 1);
     } else workspace = await resolve(workspaceId);

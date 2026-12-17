@@ -439,7 +439,71 @@ export interface ToolResult {
   file?: string;
 }
 
+export interface FeatureArea {
+  id: string;
+  name: string;
+  kind: string;
+  project: string;
+  folder: string;
+}
+export interface FeatureUnit {
+  id: string;
+  name: string;
+  kind: 'domain' | 'screen' | 'page' | 'app' | 'shared';
+  group: string;
+  area: string;
+  files: number;
+  entries: number;
+}
+export interface FeatureList {
+  areas: FeatureArea[];
+  units: FeatureUnit[];
+  /** Projects without a graph yet. */
+  missing: string[];
+}
+export interface FeatureEntry {
+  id: string | null;
+  label: string;
+  type: string;
+  file: string | null;
+  line: number | null;
+  part: string | null;
+  also: string[];
+  /** The React Native screen a native one shows. */
+  opens: string | null;
+}
+export interface FeatureFile {
+  path: string;
+  symbols: number;
+  users?: number;
+}
+export interface FeatureLinks {
+  units: (FeatureUnit & { areaName: string; count: number })[];
+  shared: (FeatureUnit & { areaName: string; count: number })[];
+}
+export interface FeatureDetail extends Omit<FeatureUnit, 'entries'> {
+  areaName: string;
+  areaKind: string;
+  entries: FeatureEntry[];
+  own: FeatureFile[];
+  ownCount: number;
+  common: FeatureFile[];
+  commonCount: number;
+  tests: FeatureFile[];
+  testCount: number;
+  uses: FeatureLinks;
+  usedBy: FeatureLinks;
+}
+
 export interface GraphifyRpcMap {
+  'features.list': {
+    input: { workspaceId: string };
+    output: FeatureList;
+  };
+  'features.unit': {
+    input: { workspaceId: string; id: string };
+    output: FeatureDetail | null;
+  };
   'tools.options': {
     input: Record<string, never>;
     output: { accounts: string[] };

@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   GitBranch,
+  LayoutGrid,
   Network,
   Play,
   RefreshCw,
@@ -21,7 +22,7 @@ import {
 
 import { MergeMenu } from './MergeMenu';
 
-export type ActiveLens = 'map' | 'dag' | 'radar';
+export type ActiveLens = 'map' | 'features' | 'dag' | 'radar';
 
 interface TopBarProps {
   workspaces: WorkspaceInfo[];
@@ -184,6 +185,18 @@ export function TopBar({
           <Network size={13} aria-hidden="true" />
           <span>{isCompact ? 'Map' : 'Community Map'}</span>
         </button>
+        {!activeWorkspaceId.startsWith('document:') && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeLens === 'features'}
+            className="gs-tab"
+            onClick={() => onChangeLens('features')}
+          >
+            <LayoutGrid size={13} aria-hidden="true" />
+            <span>기능</span>
+          </button>
+        )}
         <button
           type="button"
           role="tab"

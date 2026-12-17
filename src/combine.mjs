@@ -52,13 +52,24 @@ export function withBackend(raw, backend, joined = true) {
   return {...raw, nodes:[...raw.nodes, ...added], links:[...(raw.links ?? raw.edges), ...links]};
 }
 
+/** Two projects can have the same folder name; the second one gets a number. */
+export function projectNames(names) {
+  const taken = new Set();
+  return names.map(base => {
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
+    taken.add(name);
+    return name;
+  });
+}
+
 /** Parts are `{name, root, raw, labels, backend}`. Files become `<project>/<path>`; `roots` maps the project back. */
 export function mergeGraphs(parts) {
   const nodes = [], links = [], calls = [], endpoints = [], tasks = [], labels = {}, roots = new Map();
+  const names = projectNames(parts.map(part => part.name));
   let communities = 0;
-  for (const part of parts) {
-    let name = part.name;
-    for (let n = 2; roots.has(name); n++) name = `${part.name}-${n}`;
+  for (const [i, part] of parts.entries()) {
+    const name = names[i];
     roots.set(name, part.root);
     const graph = withBackend(part.raw, part.backend, false), numbers = new Map();
     const id = value => `${name}::${typeof value === 'object' && value ? value.id : value}`, file = value => value ? `${name}/${value}` : '';
