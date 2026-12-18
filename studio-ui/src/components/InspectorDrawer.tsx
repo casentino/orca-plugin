@@ -1,5 +1,7 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
-import { ExternalLink, Flame, ListTree, Pin, X } from 'lucide-react';
+import { useState } from 'react';
+import { ExternalLink, Flame, ListTree, Pin, StickyNote, X } from 'lucide-react';
+import { NoteEditor, NoteStrip } from './NoteEditor.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 interface InspectorDrawerProps {
@@ -18,6 +20,11 @@ interface InspectorDrawerProps {
   onShowFlow: (nodeId: string) => void;
   onSelectNeighbor: (nodeId: string) => void;
   onToast: (message: string) => void;
+  /** The note on this code; empty when there is none. */
+  note: string;
+  onSetNote: (id: string, text: string) => void;
+  /** The comment above it in the source, if any. */
+  comment?: string | null;
 }
 
 function renderGroupList(
@@ -84,8 +91,12 @@ export function InspectorDrawer({
   onBlastRadius,
   onShowFlow,
   onSelectNeighbor,
-  onToast
+  onToast,
+  note,
+  onSetNote,
+  comment
 }: InspectorDrawerProps) {
+  const [writing, setWriting] = useState<string | null>(null);
   if (!detail && !loading) return null;
 
   return (
@@ -117,6 +128,29 @@ export function InspectorDrawer({
 
       {detail && !loading && (
         <div className="gs-drawer-body">
+          {comment && (
+            <div className="gs-code-comment" data-tip="소스 코드에 적힌 주석입니다.">
+              {comment}
+            </div>
+          )}
+          {writing === detail.id ? (
+            <NoteEditor
+              label={detail.label}
+              text={note}
+              onSave={(text) => {
+                setWriting(null);
+                onSetNote(detail.id, text);
+              }}
+              onCancel={() => setWriting(null)}
+            />
+          ) : note ? (
+            <NoteStrip className="gs-note-strip--open" text={note} onEdit={() => setWriting(detail.id)} />
+          ) : (
+            <button type="button" className="gs-btn" data-tip="이 코드에 메모를 남깁니다. 이 코드가 나오는 모든 그림과 흐름에 보입니다." onClick={() => setWriting(detail.id)}>
+              <StickyNote size={13} aria-hidden="true" />
+              <span>메모 남기기</span>
+            </button>
+          )}
           <div className="gs-tag-row">
             <span className="gs-tag">{detail.communityLabel}</span>
             <span className="gs-tag">{detail.fileType}</span>

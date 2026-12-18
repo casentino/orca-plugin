@@ -1,8 +1,9 @@
 // Written for this plugin: every saved view from every project in one list, to read, reopen, rename or remove.
 import { useEffect, useMemo, useState } from 'react';
-import { FolderOpen, Pencil, Search, Trash2 } from 'lucide-react';
+import { FolderOpen, Pencil, Search, StickyNote, Trash2 } from 'lucide-react';
 import type { HostBridge, SavedViewInfo } from './../protocol';
 import { filterSaved, pickSaved } from '../utils/saved.js';
+import type { OrphanNote } from '../utils/notes.js';
 
 const LENS_NAMES: Record<string, string> = { features: '기능', flow: '흐름', dag: 'Call Flow', radar: 'Radar' };
 const MARK = '<!-- graph-studio:view -->';
@@ -15,9 +16,36 @@ interface SavedLensProps {
   /** A name or memo changed, or the view was removed. */
   onChanged: (id: string, info: SavedViewInfo | null) => void;
   onToast: (message: string) => void;
+  /** Notes in this project whose code is no longer in the graph. */
+  orphans: OrphanNote[];
+  onRemoveOrphan: (key: string) => void;
 }
 
-export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: SavedLensProps) {
+/** Notes whose code is gone: shown so they can be read once more and removed. */
+function LostNotes({ orphans, onRemove }: { orphans: OrphanNote[]; onRemove: (key: string) => void }) {
+  if (!orphans.length) return null;
+  return (
+    <details className="gs-lost-notes">
+      <summary>
+        <StickyNote size={12} aria-hidden="true" /> 코드를 찾지 못한 메모 {orphans.length}개
+      </summary>
+      {orphans.map((o) => (
+        <div key={o.key} className="gs-lost-note">
+          <div>
+            <strong>{o.label ?? o.id}</strong>
+            <span>{[o.project, o.file && `${o.file}${o.line ? `:${o.line}` : ''}`].filter(Boolean).join(' · ')}</span>
+            <p>{o.text}</p>
+          </div>
+          <button type="button" className="gs-btn gs-btn--danger" data-tip="이 메모를 지웁니다. 되돌릴 수 없습니다." onClick={() => onRemove(o.key)}>
+            <Trash2 size={12} aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orphans, onRemoveOrphan }: SavedLensProps) {
   const [list, setList] = useState<SavedViewInfo[] | null>(null);
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('');
@@ -114,6 +142,7 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: Sav
   if (list.length === 0) {
     return (
       <div className="gs-saved gs-saved--empty">
+        <LostNotes orphans={orphans} onRemove={onRemoveOrphan} />
         아직 저장한 화면이 없습니다. 흐름이나 Call Flow에서 파악한 것을 상단의 <strong>저장</strong> 버튼으로 남기면 여기에 모입니다.
       </div>
     );
@@ -142,6 +171,7 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: Sav
             ))}
           </select>
         </div>
+        <LostNotes orphans={orphans} onRemove={onRemoveOrphan} />
         <div className="gs-saved-list" role="listbox" aria-label="저장한 화면">
           {shown.length === 0 && <div className="gs-save-empty">맞는 것이 없습니다.</div>}
           {shown.map((e) => (

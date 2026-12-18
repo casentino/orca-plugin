@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, Maximize2 } from 'lucide-react';
-import { API_COLOR, CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
+import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
+import type { CommentMap, NoteMap } from '../utils/notes.js';
+import { NoteEditor } from './NoteEditor.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
@@ -15,6 +17,7 @@ const nodeTypes = { file: FileCardNode, repo: RepoBoxNode };
 const edgeTypes = { beside: BesideEdge };
 // Below this, rows can no longer be read, so the drawing is moved around instead of shrunk.
 const READABLE = 0.8;
+const NO_COMMENTS: CommentMap = {};
 
 const MODES = [
   ['community', '도메인', '도메인이나 지면 하나에서 중요한 파일들이 서로 어떻게 부르는지 봅니다.'],
@@ -45,12 +48,19 @@ interface CardLensProps {
   /** Lets the app read what is drawn here, to save it. */
   onRegisterView?: (read: (() => CardsViewState) | null) => void;
   restore?: LensRestore<CardsViewState> | null;
+  /** Notes on code, by node id as this workspace names it. */
+  notes: NoteMap;
+  onSetNote: (id: string, text: string) => void;
 }
 
 export function CardLens({
   bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, externalTargetNodeId, unitIds, onChangeUnitIds,
-  communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast, onRegisterView, restore
+  communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast, onRegisterView, restore, notes, onSetNote
 }: CardLensProps) {
+  const [editing, setEditing] = useState<{ id: string; label: string; x: number; y: number } | null>(null);
+  const [showComments, setShowComments] = useState(true);
+  // Read for the drawing they belong to; a new drawing waits for its own before it is laid out.
+  const [comments, setComments] = useState<{ result: CardsResult; map: CommentMap } | null>(null);
   const [depth, setDepth] = useState<number | null>(null);
   const [includeInferred, setIncludeInferred] = useState(true);
   const [targetNodeId, setTargetNodeId] = useState<string>(externalTargetNodeId ?? '');
@@ -138,7 +148,8 @@ export function CardLens({
   // A saved view's opened cards, put back when its drawing comes up instead of being cleared.
   const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
   const viewRef = useRef<CardsViewState | null>(null);
-  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened] };
+  const noted = (found?.result?.cards ?? []).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id && notes[id]));
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], noted };
   useEffect(() => {
     onRegisterView?.(() => viewRef.current!);
     return () => onRegisterView?.(null);
@@ -246,20 +257,41 @@ export function CardLens({
       return next;
     });
   }, []);
+  // The editor opens where the note button was pressed, kept inside the drawing.
+  const editNote = useCallback((id: string, label: string, at: { x: number; y: number }) => {
+    const box = stageRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setEditing({ id, label, x: Math.max(8, Math.min(at.x - box.left - 20, box.width - 320)), y: Math.max(8, Math.min(at.y - box.top + 14, box.height - 150)) });
+  }, []);
   const goFurther = useCallback((side: 'up' | 'down', file: string) => setExpanded((prev) => [...prev, `${side}:${file}`]), []);
 
   useEffect(() => {
-    if (!result?.cards.length || !current) return;
+    if (!result?.cards.length || !current || !showComments || comments?.result === result) return;
+    let stale = false;
+    const ids = result.cards.flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id));
+    bridge
+      .request('graph.comments', { workspaceId, ids })
+      .then((map) => !stale && setComments({ result, map }))
+      .catch(() => !stale && setComments({ result, map: {} }));
+    return () => {
+      stale = true;
+    };
+  }, [bridge, workspaceId, result, current, showComments, comments]);
+  const shownComments = showComments && comments?.result === result ? comments.map : NO_COMMENTS;
+  const commentsReady = !showComments || comments?.result === result;
+
+  useEffect(() => {
+    if (!result?.cards.length || !current || !commentsReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, merged).then(({ places, boxes }) => {
+    void layoutCards(result, opened, merged, notes, shownComments).then(({ places, boxes }) => {
       if (stale) return;
       setBoxes(boxes);
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
           id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: CARD_WIDTH, height: place.height,
-          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther }
+          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote }
         };
       });
       setNodes(placed);
@@ -273,7 +305,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, opened, drawing, listed, merged, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame]);
+  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
@@ -292,9 +324,9 @@ export function CardLens({
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, nodes, boxes, result, opened, onToast]);
+  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);
@@ -387,6 +419,9 @@ export function CardLens({
         <button type="button" className="gs-chip" data-tip={includeInferred ? '이름으로 짐작한 호출도 점선으로 그리고 있습니다. 누르면 숨깁니다.' : '이름으로 짐작한 호출을 숨겼습니다. 누르면 다시 그립니다.'} aria-pressed={includeInferred} onClick={() => setIncludeInferred((v) => !v)}>
           추정 포함
         </button>
+        <button type="button" className="gs-chip" data-tip={showComments ? '소스 코드의 주석을 카드에 보여 주고 있습니다. 누르면 숨깁니다.' : '소스 코드의 주석을 숨겼습니다. 누르면 카드에 보여 줍니다.'} aria-pressed={showComments} onClick={() => setShowComments((v) => !v)}>
+          주석
+        </button>
 
         <div className="gs-depth" style={{ marginInlineStart: 'auto' }}>
           {(mode !== 'community' || shownCommunity || entry?.length === 1) && (
@@ -415,6 +450,20 @@ export function CardLens({
           <div className="gs-progress-pill" role="status" aria-live="polite">
             그리는 중…
           </div>
+        )}
+        {editing && (
+          <NoteEditor
+            key={editing.id}
+            className="gs-note-editor--floating"
+            style={{ insetInlineStart: editing.x, insetBlockStart: editing.y }}
+            label={editing.label}
+            text={notes[editing.id]?.text ?? ''}
+            onSave={(text) => {
+              setEditing(null);
+              onSetNote(editing.id, text);
+            }}
+            onCancel={() => setEditing(null)}
+          />
         )}
         {(empty || (!loading && !result)) && (
           <p className="gs-cards-empty">

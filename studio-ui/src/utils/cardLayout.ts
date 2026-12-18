@@ -3,6 +3,7 @@ import type { CardRow, CardsResult, FileCard } from './../protocol';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { nestByRepo, unnest, type Place, type RepoBox } from './repos.js';
+import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
 
 export const CARD_WIDTH = 296;
 export const HEAD_HEIGHT = 46;
@@ -24,6 +25,12 @@ export interface FileCardData extends Record<string, unknown> {
   onOpenEditor: (file: string, line?: number) => void;
   onToggleRows: (file: string) => void;
   onFurther: (side: 'up' | 'down', file: string) => void;
+  /** Notes on this card's file and rows. */
+  notes: NoteMap;
+  /** The comments in the source, shown when the person wants them. */
+  comments: CommentMap;
+  /** Opens the note editor for a node, beside the place that was clicked. */
+  onEditNote: (id: string, label: string, at: { x: number; y: number }) => void;
 }
 export type CardNode = Node<FileCardData>;
 
@@ -58,8 +65,24 @@ export function rowText(row: CardRow, shared: string | null = null): { method: s
 }
 
 export const rowsOf = (card: FileCard, open: boolean): CardRow[] => (open ? [...card.rows, ...card.more] : card.rows);
-const heightOf = (card: FileCard, open: boolean): number =>
-  HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING;
+/** The card's own file node, when it has one apart from its rows: a note on it sits under the card's head. */
+export const fileNodeOf = (card: FileCard): string | null => ([...card.rows, ...card.more].some((row) => row.id === card.id) ? null : card.id);
+/** The rows drawn and the folded rest, as connection points. */
+export const pointsOf = (card: FileCard, open: boolean): string[] => [...rowsOf(card, open).map((row) => row.id), ...(card.more.length ? [MORE] : [])];
+/** A comment and a note each take a strip under the head or row they are on. */
+const stripsOf = (notes: NoteMap, comments: CommentMap) => (id: string | null): number => (id ? (notes[id] ? 1 : 0) + (comments[id] ? 1 : 0) : 0);
+/** The middle of each connection point from the top of the card, the strips under rows included. */
+export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap = {}): Map<string, number> => {
+  const ids = pointsOf(card, open);
+  const strips = stripsOf(notes, comments);
+  const middles = rowMiddles(ids, strips(fileNodeOf(card)), strips, HEAD_HEIGHT, ROW_HEIGHT);
+  return new Map(ids.map((id, i) => [id, middles[i]]));
+};
+const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap): number => {
+  const strips = stripsOf(notes, comments);
+  return HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING +
+    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips);
+};
 
 /** Everything that leads to a row and everything it leads to, through the code beside it as well. */
 export function wayThrough(result: CardsResult, id: string): Set<string> {
@@ -127,7 +150,7 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
 }
 
 /** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   const port = (side: string, file: string, id: string) => `${side}|${file}|${id}`;
   const graph: ElkNode = {
@@ -142,14 +165,13 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
     },
     children: result.cards.map((card) => {
       const open = opened.has(card.file);
-      const ids = [...rowsOf(card, open).map((row) => row.id), ...(card.more.length ? [MORE] : [])];
+      const middles = middlesOf(card, open, notes, comments);
       return {
         id: card.file,
         width: CARD_WIDTH,
-        height: heightOf(card, open),
+        height: heightOf(card, open, notes, comments),
         layoutOptions: { 'elk.portConstraints': 'FIXED_POS' },
-        ports: ids.flatMap((id, i) => {
-          const y = HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2;
+        ports: [...middles].flatMap(([id, y]) => {
           return [
             { id: port('in', card.file, id), x: 0, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },
             { id: port('out', card.file, id), x: CARD_WIDTH, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } }

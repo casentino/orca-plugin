@@ -391,6 +391,9 @@ export function createEngine(raw, {labels = {}, hideTests = false} = {}) {
   const flow = createFlow({byId, outgoing, incoming}), draw = createCards({nodes, byId, outgoing, incoming, flow});
   /** A community is drawn from the files its members sit in. */
   const cards = request => draw(request.mode === 'community' && !request.groups ? {...request, groups:[{name:null, files:new Set((communities.get(String(request.communityId ?? ordered[0]?.id))?.members ?? []).map(n => n.file))}]} : request);
-  return {summary, subgraph, nodeDetail, search, context, flow, cards, callsOf:createCalls({links, incoming}), linkedTo:createLinked({nodes, incoming, outgoing}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
+  // Light lookups for notes: what a node is, and which nodes a name in a file could be now.
+  const node = id => { const n = byId.get(id); return n ? {id:n.id, label:n.label, file:n.file || null, line:n.line ? lineNumber(n.line) : null, isFile:isFileNode(n)} : null; };
+  const find = (label, file) => (byFile.get(file) ?? []).filter(n => n.label === label).map(n => n.id);
+  return {summary, subgraph, nodeDetail, node, find, search, context, flow, cards, callsOf:createCalls({links, incoming}), linkedTo:createLinked({nodes, incoming, outgoing}), builtAtCommit:typeof raw.built_at_commit === 'string' ? raw.built_at_commit : null,
     version:raw.graph?.graphify_version == null ? null : String(raw.graph.graphify_version), schema:raw.graph?.schema_version == null ? null : String(raw.graph.schema_version)};
 }

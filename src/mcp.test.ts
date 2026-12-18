@@ -29,6 +29,9 @@ async function setup(options:any={}){
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
       'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[]}:null,
+      'notes.list':async({workspaceId}:any)=>({notes:{only:{text:'kept for '+workspaceId,updatedAt:1}},orphans:[{key:'k',label:'gone()',file:'a.py',text:'old'}]}),
+      'notes.set':async(input:any)=>{calls.push({note:input});return {ok:true}},
+      'notes.remove':async(input:any)=>{calls.push({removed:input});return {ok:true}},
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
@@ -211,5 +214,20 @@ test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins a
     for(const bad of [{},{features:['nope']},{lens:'flow'},{lens:'dag',mode:'path',node:'only'},{lens:'features'},{lens:'nowhere',node:'only'}]){
       const r=await call('views_save',{name:'n',...bad});assert.equal(r.isError,true,JSON.stringify(bad))
     }
+  }finally{await rm(dir,{recursive:true})}
+})
+
+test('notes on code are read and written by symbol, and a lost one can be removed',async()=>{
+  const {dir,calls,call}=await setup()
+  try{
+    const listed=json(await call('notes_list',{project:'app (main)'}))
+    assert.deepEqual(listed.notes,[{id:'only',label:'x',text:'kept for m'}])
+    assert.deepEqual(listed.orphans,[{key:'k',label:'gone()',file:'a.py',text:'old'}])
+    calls.length=0
+    assert.equal((await call('notes_set',{project:'app (main)',node:'only',text:'entry'})).isError,undefined)
+    assert.deepEqual(calls.find((c:any)=>c.note).note,{workspaceId:'m',id:'only',text:'entry'})
+    assert.equal((await call('notes_set',{node:'fn',text:'x'})).isError,true,'a name of several symbols is refused')
+    await call('notes_remove',{key:'k'})
+    assert.deepEqual(calls.find((c:any)=>c.removed).removed,{key:'k'})
   }finally{await rm(dir,{recursive:true})}
 })

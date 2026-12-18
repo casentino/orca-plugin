@@ -1,3 +1,4 @@
+import type { NoteMap, OrphanNote } from './utils/notes.js';
 export interface RawGraphNode {
   id: string;
   label: string;
@@ -646,6 +647,25 @@ export interface GraphifyRpcMap {
     input: { id: string };
     output: { ok: boolean };
   };
+  /** Notes on code: by node id as this workspace names it, and the ones whose code is gone. */
+  'notes.list': {
+    input: { workspaceId: string };
+    output: { notes: NoteMap; orphans: OrphanNote[] };
+  };
+  /** Empty text removes the note. */
+  'notes.set': {
+    input: { workspaceId: string; id: string; text: string };
+    output: { ok: boolean };
+  };
+  /** What the authors wrote above code (or in its docstring), by node id; code without one is left out. */
+  'graph.comments': {
+    input: { workspaceId: string; ids: string[] };
+    output: Record<string, string>;
+  };
+  'notes.remove': {
+    input: { key: string };
+    output: { ok: boolean };
+  };
   /** Names what was picked in one view as another view names it; what it lacks is left out. */
   'workspaces.carry': {
     input: { from: string; to: string; nodeIds: string[]; unitIds: string[]; folder: string | null };
@@ -761,6 +781,8 @@ export interface CardsViewState {
   entryIds: string[];
   expanded: string[];
   opened: string[];
+  /** Drawn code that has a note, so the saved text can carry them. */
+  noted?: string[];
 }
 /** A screen as it was saved: the app's picks, and each lens's own. */
 export interface SavedView {

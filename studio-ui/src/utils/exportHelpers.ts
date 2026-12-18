@@ -1,10 +1,11 @@
 import type { Edge } from '@xyflow/react';
 import type { RepoBox } from './repos.js';
-import { CARD_WIDTH, HEAD_HEIGHT, MORE, ROW_HEIGHT, layerColor, ownerOf, rowText, rowsOf, type CardNode } from './cardLayout.js';
+import { CARD_WIDTH, HEAD_HEIGHT, MORE, ROW_HEIGHT, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, type CardNode } from './cardLayout.js';
+import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
 
 const escapeXml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = []): string {
+export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}): string {
   const pad = 40;
   const left = Math.min(...nodes.map((n) => n.position.x), ...boxes.map((b) => b.x)) - pad;
   const top = Math.min(...nodes.map((n) => n.position.y), ...boxes.map((b) => b.y)) - pad;
@@ -14,9 +15,7 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const rowY = (n: CardNode, handle: string): number => {
     const id = handle.slice(handle.indexOf(':') + 1);
-    const rows = rowsOf(n.data.card, n.data.open);
-    const i = id === MORE ? rows.length : rows.findIndex((row) => row.id === id);
-    return n.position.y + HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2;
+    return n.position.y + (middlesOf(n.data.card, n.data.open, notes, comments).get(id) ?? HEAD_HEIGHT + ROW_HEIGHT / 2);
   };
   const lines = edges.map((e) => {
     const from = byId.get(e.source);
@@ -36,11 +35,20 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const parts = card.file.split('/');
     const name = parts.pop() ?? card.file;
     const color = layerColor(card.layer);
-    const rows = rowsOf(card, open).map((row, i) => {
+    const middles = middlesOf(card, open, notes, comments);
+    const strip = (top: number, text: string, comment = false) =>
+      `<rect x="6" y="${top + 2}" width="${CARD_WIDTH - 12}" height="${NOTE_HEIGHT - 4}" rx="4" fill="${comment ? '#f1f5f9' : '#fef3c7'}" /><text x="14" y="${top + 22}" font-family="sans-serif" font-size="11" fill="${comment ? '#475569' : '#78350f'}">${escapeXml(text.replace(/\s+/g, ' ').slice(0, 44))}</text>`;
+    // Under a head or row: its comment, then its note.
+    const under = (top: number, id: string) =>
+      (comments[id] ? strip(top, comments[id], true) : '') + (notes[id] ? strip(top + (comments[id] ? NOTE_HEIGHT : 0), notes[id].text) : '');
+    const own = fileNodeOf(card);
+    const rows = rowsOf(card, open).map((row) => {
       const { method, text } = rowText(row, ownerOf(card));
-      return `<text x="12" y="${HEAD_HEIGHT + i * ROW_HEIGHT + 17}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, 42))}</text>`;
+      const middle = middles.get(row.id) ?? 0;
+      return `<text x="12" y="${middle + 4}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, 42))}</text>${under(middle + ROW_HEIGHT / 2, row.id)}`;
     });
-    const more = card.more.length && !open ? `<text x="12" y="${HEAD_HEIGHT + card.rows.length * ROW_HEIGHT + 17}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
+    if (own) rows.unshift(under(HEAD_HEIGHT, own));
+    const more = card.more.length && !open ? `<text x="12" y="${(middles.get(MORE) ?? 0) + 4}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
     return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${CARD_WIDTH}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${CARD_WIDTH}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${CARD_WIDTH - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#f8fafc" />${repos.join('')}${lines.join('')}${cards.join('')}</svg>`;

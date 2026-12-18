@@ -226,3 +226,13 @@ test('a flow step names its repository where the flow crosses into another one',
   assert.equal(repoChange(step(null,'cms/urls.py'),step('fe/a.ts'),true),'cms')
   assert.equal(repoChange(step('cms/views.py'),step('fe/a.ts'),false),null,'one project names none')
 })
+
+test('a note or comment under a card row pushes the rows below it down by its own height',async()=>{
+  const {NOTE_HEIGHT,rowMiddles,notesHeight}=await import('../studio-ui/src/utils/notes.ts')
+  const none=()=>0
+  assert.deepEqual(rowMiddles(['a','b','more'],0,none,46,26),[59,85,111],'nothing under the rows: as before')
+  assert.equal(notesHeight(['a','b'],0,none),0)
+  const strips=(id:string)=>id==='a'?2:0
+  assert.deepEqual(rowMiddles(['a','b','more'],1,strips,46,26),[59+NOTE_HEIGHT,85+3*NOTE_HEIGHT,111+3*NOTE_HEIGHT])
+  assert.equal(notesHeight(['a','b','more'],1,strips),3*NOTE_HEIGHT)
+})

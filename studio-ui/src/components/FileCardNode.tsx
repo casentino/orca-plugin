@@ -1,7 +1,8 @@
 // Written for this plugin: one file in the call drawing, with a connection point on every row.
 import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
-import { ArrowLeft, ArrowRight, FileCode2, LocateFixed } from 'lucide-react';
-import { MORE, layerColor, ownerOf, rowText, rowsOf, type FileCardData } from '../utils/cardLayout.js';
+import { ArrowLeft, ArrowRight, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
+import { MORE, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, type FileCardData } from '../utils/cardLayout.js';
+import { CommentStrip, NoteStrip } from './NoteEditor.js';
 
 const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
   <>
@@ -12,7 +13,9 @@ const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> 
 );
 
 export function FileCardNode({ data }: NodeProps) {
-  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther } = data as FileCardData;
+  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote } = data as FileCardData;
+  const own = fileNodeOf(card);
+  const edit = (id: string, label: string) => (e: React.MouseEvent) => onEditNote(id, label, { x: e.clientX, y: e.clientY });
   const parts = card.file.split('/');
   const name = parts.pop() ?? card.file;
   const color = layerColor(card.layer);
@@ -39,17 +42,34 @@ export function FileCardNode({ data }: NodeProps) {
         <button type="button" className="gs-file-card-btn nodrag" data-tip="편집기에서 파일을 엽니다." aria-label={`${name} 열기`} onClick={() => onOpenEditor(card.file)}>
           <FileCode2 size={13} aria-hidden="true" />
         </button>
+        {own && (
+          <button type="button" className="gs-file-card-btn nodrag" data-tip={notes[own] ? '이 파일의 메모를 고칩니다.' : '이 파일에 메모를 남깁니다. 이 파일이 나오는 모든 그림에 보입니다.'} aria-label={`${name} 메모`} onClick={edit(own, name)}>
+            <StickyNote size={13} aria-hidden="true" />
+          </button>
+        )}
       </div>
+      {own && comments[own] && <CommentStrip text={comments[own]} />}
+      {own && notes[own] && <NoteStrip className="gs-note-strip--file" text={notes[own].text} onEdit={edit(own, name)} />}
       {rowsOf(card, open).map((row) => {
         const { method, text, full } = rowText(row, owner);
+        const note = notes[row.id];
         return (
-          <div key={row.id} className="gs-file-card-row" onMouseEnter={() => onHover(row.id)} onMouseLeave={() => onHover(null)}>
+          <div key={row.id} className="gs-file-card-group">
+          <div className="gs-file-card-row" onMouseEnter={() => onHover(row.id)} onMouseLeave={() => onHover(null)}>
             <Ends id={row.id} file={card.file} ends={ends} />
             <button type="button" className={`nodrag${row.picked ? ' gs-file-card-picked' : ''}${lit && !lit.has(row.id) ? ' gs-file-card-dim' : ''}`} data-tip={`${full}${row.line ? `\n${row.line}번째 줄` : ''}\n눌러서 상세를 엽니다.`} onClick={() => onPick(row.id)}>
               {method && <b className={`gs-method gs-method--${method.toLowerCase()}`}>{method}</b>}
               <span>{text}</span>
               {row.addresses.length > 1 && <em>+{row.addresses.length - 1}</em>}
             </button>
+            {!note && (
+              <button type="button" className="gs-note-add nodrag" data-tip="이 코드에 메모를 남깁니다. 이 코드가 나오는 모든 그림에 보입니다." aria-label={`${text} 메모`} onClick={edit(row.id, `${method ? `${method} ` : ''}${text}`)}>
+                <StickyNote size={12} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {comments[row.id] && <CommentStrip text={comments[row.id]} />}
+          {note && <NoteStrip text={note.text} onEdit={edit(row.id, `${method ? `${method} ` : ''}${text}`)} />}
           </div>
         );
       })}

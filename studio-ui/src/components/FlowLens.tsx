@@ -1,6 +1,8 @@
 // Written for this plugin: one piece of code and only what it runs, or only what leads to it, read top to bottom.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, FileCode2, LocateFixed } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
+import type { CommentMap, NoteMap } from '../utils/notes.js';
+import { CommentStrip, NoteEditor, NoteStrip } from './NoteEditor.js';
 import type { FlowResult, FlowStep, FlowViewState, HostBridge, LensRestore } from './../protocol';
 import { repoChange } from '../utils/repos.js';
 
@@ -17,6 +19,8 @@ interface FlowLensProps {
   /** Lets the app read what is open here, to save it. */
   onRegisterView?: (read: (() => FlowViewState) | null) => void;
   restore?: LensRestore<FlowViewState> | null;
+  notes: NoteMap;
+  onSetNote: (id: string, text: string) => void;
 }
 
 const REASON: Record<string, string> = {
@@ -37,7 +41,11 @@ const nameOf = (step: FlowStep) => {
 };
 const shortFile = (file: string) => file.split('/').slice(-2).join('/');
 
-export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, onStart, onSelectNode, onOpenEditor, onRegisterView, restore }: FlowLensProps) {
+export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, onStart, onSelectNode, onOpenEditor, onRegisterView, restore, notes, onSetNote }: FlowLensProps) {
+  // The step whose note is being written, by its place in the tree.
+  const [writing, setWriting] = useState<string | null>(null);
+  const [showComments, setShowComments] = useState(true);
+  const [comments, setComments] = useState<CommentMap>({});
   const [up, setUp] = useState(false);
   const [flow, setFlow] = useState<FlowResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +101,27 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
     };
   }, [bridge, workspaceId, revision, nodeId, up, restored]);
 
+  // The comments on every step, read once the flow is there.
+  useEffect(() => {
+    setComments({});
+    if (!flow || !showComments) return;
+    const ids = new Set<string>();
+    const walk = (step: FlowStep) => {
+      if (ids.size >= 600) return;
+      ids.add(step.id);
+      for (const next of [...step.children, ...step.helpers]) walk(next);
+    };
+    walk(flow.root);
+    let stale = false;
+    bridge
+      .request('graph.comments', { workspaceId, ids: [...ids] })
+      .then((map) => !stale && setComments(map))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [bridge, workspaceId, flow, showComments]);
+
   useEffect(() => {
     if (found) listRef.current?.querySelector('[data-found="true"]')?.scrollIntoView({ block: 'center' });
   }, [found]);
@@ -132,7 +161,9 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
     const at = up ? step.at : step.file ? { file: step.file, line: step.line } : null;
     // In a merged graph: which repository, at the start and wherever the flow crosses into another.
     const repo = repoChange(step, parent, workspaceId.startsWith('merged:'));
+    const note = notes[step.id];
     return (
+      <>
       <div className="gs-flow-row" data-found={found === key} aria-current={step.id === selectedId}>
         {folds ? (
           <button type="button" data-tip={open ? '아래 단계를 접습니다.' : '아래 단계를 펼칩니다.'} className="gs-flow-fold" aria-expanded={open} aria-label={`${nameOf(step)} ${open ? '접기' : '펼치기'}`} onClick={() => toggle(key, depth)}>
@@ -167,6 +198,11 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
               {at.line ? `:${at.line}` : ''}
             </button>
           )}
+          {!note && (
+            <button type="button" className="gs-flow-file gs-flow-note-add" data-tip="이 코드에 메모를 남깁니다. 이 코드가 나오는 모든 그림과 흐름에 보입니다." aria-label={`${nameOf(step)} 메모`} onClick={() => setWriting(key)}>
+              <StickyNote size={12} aria-hidden="true" />
+            </button>
+          )}
           {parent && (
             <button type="button" className="gs-flow-file" data-tip="이 코드를 시작점으로 흐름을 다시 봅니다." aria-label={`${nameOf(step)}부터 보기`} onClick={() => onStart(step.id)}>
               <LocateFixed size={12} aria-hidden="true" />
@@ -174,6 +210,22 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
           )}
         </span>
       </div>
+      {showComments && comments[step.id] && <CommentStrip className="gs-flow-comment" text={comments[step.id]} />}
+      {writing === key ? (
+        <NoteEditor
+          className="gs-flow-note"
+          label={nameOf(step)}
+          text={note?.text ?? ''}
+          onSave={(text) => {
+            setWriting(null);
+            onSetNote(step.id, text);
+          }}
+          onCancel={() => setWriting(null)}
+        />
+      ) : (
+        note && <NoteStrip className="gs-flow-note" text={note.text} onEdit={() => setWriting(key)} />
+      )}
+      </>
     );
   };
   const branch = (step: FlowStep, key: string, depth: number, parent: FlowStep | null): React.ReactNode => {
@@ -220,6 +272,9 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
         </button>
         <button type="button" className="gs-chip" data-tip="처음 두 단계만 남기고 접습니다." onClick={() => setAll(false)}>
           접기
+        </button>
+        <button type="button" className="gs-chip" data-tip={showComments ? '소스 코드의 주석을 단계 아래에 보여 주고 있습니다. 누르면 숨깁니다.' : '소스 코드의 주석을 숨겼습니다. 누르면 단계 아래에 보여 줍니다.'} aria-pressed={showComments} onClick={() => setShowComments((v) => !v)}>
+          주석
         </button>
         {flow && <span className="gs-feature-count">{flow.total}단계</span>}
       </div>

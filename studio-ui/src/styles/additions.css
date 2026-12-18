@@ -1132,3 +1132,198 @@ span.gs-flow-fold {
   background: color-mix(in srgb, #6366f1 16%, transparent);
   color: color-mix(in srgb, #6366f1 80%, var(--gs-fg));
 }
+
+/* Notes on code. On a card a strip is exactly NOTE_HEIGHT (utils/notes.ts) tall, so lines still leave from the right row. */
+.gs-note-strip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  inline-size: 100%;
+  padding: 4px 10px;
+  border: 0;
+  background: color-mix(in srgb, #f59e0b 16%, var(--gs-surface));
+  color: var(--gs-fg);
+  font: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.gs-note-strip > svg {
+  flex: none;
+  margin-block-start: 1px;
+  color: #d97706;
+}
+.gs-note-strip > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gs-file-card .gs-note-strip {
+  block-size: 36px;
+}
+.gs-note-strip:hover {
+  background: color-mix(in srgb, #f59e0b 26%, var(--gs-surface));
+}
+.gs-note-strip--open,
+.gs-flow-note.gs-note-strip {
+  border-radius: 6px;
+}
+.gs-note-strip--open > span {
+  -webkit-line-clamp: unset;
+}
+.gs-flow-note {
+  margin: 2px 0 4px 22px;
+  inline-size: auto;
+  max-inline-size: 640px;
+}
+.gs-file-card-row > button.gs-note-add {
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-start: 3px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--gs-muted);
+  background: var(--gs-surface);
+}
+.gs-file-card-row:hover > button.gs-note-add {
+  display: flex;
+}
+.gs-flow-note-add {
+  opacity: 0;
+}
+.gs-flow-row:hover .gs-flow-note-add,
+.gs-flow-note-add:focus-visible {
+  opacity: 1;
+}
+.gs-note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--gs-border));
+  border-radius: 8px;
+  background: var(--gs-surface);
+}
+.gs-note-editor--floating {
+  position: absolute;
+  z-index: 20;
+  inline-size: 300px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+}
+.gs-note-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  color: #d97706;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-note-editor textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  resize: vertical;
+  padding: 6px;
+  border: 1px solid var(--gs-border);
+  border-radius: 4px;
+  background: var(--gs-bg, var(--gs-surface));
+  color: var(--gs-fg);
+  font: inherit;
+  font-size: 12px;
+}
+.gs-note-editor small {
+  font-size: 10px;
+  color: var(--gs-muted);
+}
+.gs-lost-notes {
+  margin-block-end: 8px;
+  padding: 6px 8px;
+  border: 1px dashed color-mix(in srgb, #f59e0b 45%, var(--gs-border));
+  border-radius: 6px;
+  font-size: 12px;
+}
+.gs-lost-notes > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #d97706;
+}
+.gs-lost-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-block-start: 6px;
+}
+.gs-lost-note > div {
+  flex: 1;
+  min-inline-size: 0;
+}
+.gs-lost-note span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--gs-muted);
+  word-break: break-all;
+}
+.gs-lost-note p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+
+/* Comments from the source: grey, beside the amber notes. On a card a strip is NOTE_HEIGHT tall, like a note. */
+.gs-comment-strip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--gs-muted) 12%, var(--gs-surface));
+  color: var(--gs-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+.gs-comment-strip > svg {
+  flex: none;
+  margin-block-start: 1px;
+}
+.gs-comment-strip > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gs-file-card .gs-comment-strip {
+  block-size: 36px;
+}
+.gs-flow-comment {
+  margin: 1px 0 2px 22px;
+  max-inline-size: 640px;
+  border-radius: 6px;
+}
+.gs-flow-comment > span {
+  -webkit-line-clamp: 1;
+}
+.gs-code-comment {
+  padding: 6px 8px;
+  border-inline-start: 3px solid var(--gs-muted);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--gs-muted) 10%, transparent);
+  color: var(--gs-muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

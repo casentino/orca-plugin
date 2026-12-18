@@ -36,6 +36,9 @@ const TOOLS = {
     properties:{project, name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), up:{type:'boolean'}, to:str('Second symbol, for a path'),
       mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
       pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
+  notes_list:{description:'Notes the person (or an agent) put on code in Graph Studio, shown on its cards and flow steps: symbol, file and text. orphans are notes whose code is gone from the graph.', properties:{project}},
+  notes_set:{description:'Puts a note on a symbol or file node, shown in Graph Studio wherever that code is drawn, merged graphs too. Empty text removes it.', properties:{project, node:str('Symbol id or unique label'), text:str('The note; empty removes it')}, required:['node', 'text']},
+  notes_remove:{description:'Removes a note whose code is gone (an orphan from notes_list).', properties:{key:str('key from notes_list orphans')}, required:['key']},
   studio_show:{description:'Shows something in the Graph Studio window: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the window when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
 };
 
@@ -208,6 +211,19 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
           flow:lens === 'flow' ? {up:args.up === true, toggled:{}, openAll:true} : null, cards:null};
         return {...await h['views.save']({workspaceId:row.id, name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
       }
+      case 'notes_list': {
+        const row = await pick(args.project), {notes, orphans} = await h['notes.list']({workspaceId:row.id}), list = [];
+        for (const [id, note] of Object.entries(notes)) {
+          const at = await h['graph.nodeDetail']({workspaceId:row.id, id}).catch(() => null);
+          list.push({id, label:at?.label ?? id, ...(at?.sourceFile && {file:`${at.sourceFile}${at.sourceLocation ? `:${at.sourceLocation}` : ''}`}), text:note.text});
+        }
+        return {notes:list, orphans:orphans.map(({key, label, file, text}) => ({key, label, file, text}))};
+      }
+      case 'notes_set': {
+        const row = await pick(args.project);
+        return h['notes.set']({workspaceId:row.id, id:await symbol(row.id, String(args.node)), text:String(args.text ?? '')});
+      }
+      case 'notes_remove': return h['notes.remove']({key:String(args.key)});
       case 'studio_show': {
         const row = await pick(args.project), shown = {project:await rootOf(row)};
         if (args.lens !== undefined && !LENSES.includes(args.lens)) throw fail(`lens is one of ${LENSES.join(', ')}`);

@@ -8,11 +8,13 @@ import {fileURLToPath} from 'node:url';
 import {createSyncer} from './autosync.mjs';
 import {withLock} from './lock.mjs';
 import {listSaved,newSavedId,readSaved,removeSaved,writeSaved} from './saved.mjs';
+import {readNotes,removeNote,writeNote} from './notes.mjs';
+import {commentAt} from './comments.mjs';
 import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
-import {MERGED_FILE,SAVED_FOLDER,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
+import {MERGED_FILE,NOTES_FOLDER,SAVED_FOLDER,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
 import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 
 
@@ -544,7 +546,7 @@ export function createStudio({host, log = () => {}}) {
   const MAX_FLOW_LINES = 400;
   // The same view as text, for reading outside the studio or handing to an agent.
   async function viewText(id, place, entry) {
-    const v = entry.view ?? {}, lines = [];
+    const v = entry.view ?? {}, lines = [], shown = new Set([v.noted, v.cards?.noted].flatMap(list => Array.isArray(list) ? list.map(String) : []));
     const {engine} = await engineOf(id).catch(() => ({engine:null}));
     if (!engine) return '';
     const where = step => step.file ? ` — \`${step.file}${step.line ? `:${step.line}` : ''}\`` : '';
@@ -554,6 +556,7 @@ export function createStudio({host, log = () => {}}) {
         lines.push(`## ${v.flow?.up ? '여기로 오는 흐름' : '여기서 시작하는 흐름'}`, '');
         const walk = (step, depth) => {
           if (lines.length > MAX_FLOW_LINES) return;
+          shown.add(step.id);
           lines.push(`${'  '.repeat(depth)}- ${step.owner && !step.label.includes('.') ? `${step.owner}.` : ''}${step.label}${where(step)}${step.relation && depth ? ` (${step.relation})` : ''}${step.again ? ' ↺' : ''}`);
           for (const child of step.again ? [] : step.children) walk(child, depth + 1);
         };
@@ -567,16 +570,26 @@ export function createStudio({host, log = () => {}}) {
         const unit = features?.unit(String(unitId));
         if (!unit) continue;
         lines.push('', `## ${unit.name}`, '');
+        for (const e of unit.entries.slice(0, 60)) shown.add(e.id);
         for (const e of unit.entries.slice(0, 60)) lines.push(`- ${e.label}${e.file ? ` — \`${e.file}${e.line ? `:${e.line}` : ''}\`` : ''}`);
         // No entry points, as in a shared folder: its own files say what it is.
         if (!unit.entries.length) for (const f of (unit.own ?? []).slice(0, 60)) lines.push(`- \`${f.path}\`${f.symbols ? ` (${f.symbols})` : ''}`);
       }
     } else if (v.lens === 'dag' && v.dagFocusNodeId) {
-      try { lines.push('', engine.context({kind:'subgraph', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown); }
+      try {
+        lines.push('', engine.context({kind:'subgraph', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown);
+        for (const n of engine.subgraph({mode:v.dagMode ?? 'ego', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined}).nodes) shown.add(n.id);
+      }
       catch { /* the code is gone from the graph */ }
     }
     const pinned = (v.pinned ?? []).map(p => String(p.id));
     if (pinned.length) try { lines.push('', '## 핀으로 모은 코드', '', engine.context({kind:'pinned', nodeIds:pinned}, place.name).markdown); } catch { /* gone */ }
+    for (const p of pinned) shown.add(p);
+    const {notes} = shown.size ? await notesOf(id).catch(() => ({notes:{}})) : {notes:{}}, noted = [...shown].filter(n => Object.hasOwn(notes, n));
+    if (noted.length) lines.push('', '## 메모', '', ...noted.map(n => {
+      const at = engine.node(n);
+      return `- \`${at?.label ?? n}\`${at?.file ? ` (\`${at.file}${at.line ? `:${at.line}` : ''}\`)` : ''}: ${notes[n].text.replace(/\s*\n\s*/g, ' / ')}`;
+    }));
     return lines.join('\n').replace(/^\n+/, '') + '\n';
   }
   handle('views.list', async ({project} = {}) => {
@@ -619,6 +632,77 @@ export function createStudio({host, log = () => {}}) {
     const closed = roots.filter(root => !open.has(root));
     if (closed.length) throw fail(`Orca에 열려 있지 않은 프로젝트가 있어 열 수 없습니다: ${closed.map(root => path.basename(root)).join(', ')}`);
     return {workspaceId:roots.length === 1 ? open.get(roots[0]) : await keepMerge(roots), entry};
+  });
+
+  // Notes on code. A merged view names a node `<name>::<id>`; its note is kept with the project that name stands for.
+  async function noteRoots(workspaceId) {
+    if (!workspaceId || String(workspaceId).startsWith('document:')) throw fail('Open the project itself to write notes');
+    if (!workspaceId.startsWith(MERGED)) return [{root:(await resolve(workspaceId)).root, prefix:''}];
+    // Named as mergedEngine names them, without building the merged graph: it can be too big to build.
+    const roots = [];
+    for (const w of await members(workspaceId)) if (await graphFile(w.root).catch(() => null)) roots.push(w.root);
+    const names = projectNames(roots.map(root => path.basename(root)));
+    return roots.map((root, i) => ({root, prefix:`${names[i]}::`}));
+  }
+  // A graph built again can give code a new id: the same name in the same file is the same code. Otherwise the note is kept apart.
+  async function projectNotes(root) {
+    const engine = (await engineFor(root).catch(() => null))?.engine, live = [], orphans = [], all = await readNotes(NOTES_FOLDER, root);
+    // Code that already has a note keeps it; a note moving there is kept apart instead.
+    const taken = new Set(all.map(note => note.id));
+    for (const note of all) {
+      if (!engine || engine.node(note.id)) { live.push(note); continue; }
+      const [now, ...more] = note.label && note.file ? engine.find(note.label, note.file) : [];
+      if (!now || more.length || taken.has(now)) { orphans.push(note); continue; }
+      taken.add(now);
+      await writeNote(NOTES_FOLDER, {...note, ...engine.node(now), root, text:note.text});
+      await removeNote(NOTES_FOLDER, note.key);
+      live.push({...note, id:now});
+    }
+    return {live, orphans};
+  }
+  async function notesOf(workspaceId) {
+    const notes = {}, orphans = [];
+    for (const {root, prefix} of await noteRoots(workspaceId)) {
+      const found = await projectNotes(root);
+      for (const note of found.live) notes[prefix + note.id] = {text:note.text, updatedAt:note.updatedAt};
+      for (const note of found.orphans) orphans.push({key:note.key, root, project:path.basename(root), id:note.id, label:note.label, file:note.file, line:note.line ?? null, text:note.text, updatedAt:note.updatedAt});
+    }
+    return {notes, orphans};
+  }
+  handle('notes.list', ({workspaceId}) => notesOf(workspaceId));
+  handle('notes.set', async ({workspaceId, id, text}) => {
+    const value = String(id ?? ''), place = (await noteRoots(workspaceId)).find(p => value.startsWith(p.prefix));
+    const local = place ? value.slice(place.prefix.length) : null, node = place && (await engineFor(place.root))?.engine.node(local);
+    if (!node) throw fail('That code is not in the graph', 'invalid_params');
+    await writeNote(NOTES_FOLDER, {...node, root:place.root, id:local, text});
+    return {ok:true};
+  });
+  handle('notes.remove', async ({key}) => ({ok:await removeNote(NOTES_FOLDER, key)}));
+  // The comments the authors wrote on code, read from its source. Only files inside the project are read.
+  const MAX_COMMENT_IDS = 600, MAX_SOURCE_BYTES = 2_000_000;
+  handle('graph.comments', async ({workspaceId, ids}) => {
+    const places = await noteRoots(workspaceId), found = {}, sources = new Map(), graphs = new Map();
+    const lines = async (root, file) => {
+      const key = `${root}\n${file}`;
+      if (!sources.has(key)) sources.set(key, (async () => {
+        const at = await realpath(path.join(root, file)).catch(() => null);
+        const info = at && at.startsWith(root + path.sep) ? await stat(at) : null;
+        // Only plain files: a pipe would never finish reading.
+        if (!info?.isFile() || info.size > MAX_SOURCE_BYTES) return null;
+        return (await readFile(at, 'utf8')).split(/\r?\n/);
+      })().catch(() => null));
+      return sources.get(key);
+    };
+    for (const id of (Array.isArray(ids) ? ids : []).slice(0, MAX_COMMENT_IDS).map(String)) {
+      const place = places.find(p => id.startsWith(p.prefix));
+      if (place && !graphs.has(place.root)) graphs.set(place.root, engineFor(place.root).catch(() => null));
+      const node = place && (await graphs.get(place.root))?.engine.node(id.slice(place.prefix.length));
+      if (!node?.file) continue;
+      const text = await lines(place.root, node.file);
+      const comment = text && commentAt(text, node.isFile ? null : node.line, node.file);
+      if (comment) found[id] = comment;
+    }
+    return found;
   });
 
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.

@@ -15,6 +15,7 @@ export const MERGED_FILE = path.join(home, 'merged.json');
 
 /** Views the person saved, from every project and merged set alike. */
 export const SAVED_FOLDER = path.join(home, 'saved');
+export const NOTES_FOLDER = path.join(home, 'notes');
 
 /** What the Tools panel reads and exports for a set of merged projects. */
 export const mergedView = id => path.join(home, 'merged', createHash('sha256').update(id).digest('hex').slice(0,16), 'merged');

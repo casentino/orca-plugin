@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNotes } from './utils/useNotes.js';
 import type {
   AgentApproval,
   CardsViewState,
@@ -95,6 +96,22 @@ export function App({ bridge: providedBridge }: AppProps) {
   }, []);
 
   const pinnedIds = useMemo(() => new Set(pinnedNodes.map((n) => n.id)), [pinnedNodes]);
+  const [nodeComment, setNodeComment] = useState<{ id: string; text: string | null } | null>(null);
+  // The comment in the source of the code shown in the inspector.
+  useEffect(() => {
+    const workspaceId = summary?.workspaceId;
+    if (!nodeDetail || !workspaceId || workspaceId.startsWith('document:')) return;
+    let stale = false;
+    const id = nodeDetail.id;
+    bridge
+      .request('graph.comments', { workspaceId, ids: [id] })
+      .then((map) => !stale && setNodeComment({ id, text: map[id] ?? null }))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [bridge, nodeDetail, summary?.workspaceId]);
+  const { notes, orphans, setNote, removeOrphan } = useNotes(bridge, summary?.workspaceId ?? (activeWorkspaceId || null), summary, showToast);
 
   const togglePinNode = useCallback((id: string, label: string) => {
     setPinnedNodes((prev) =>
@@ -697,6 +714,8 @@ export function App({ bridge: providedBridge }: AppProps) {
               if (savedView?.id === id) setSavedView(info ? { id, name: info.name, memo: info.memo } : null);
             }}
             onToast={showToast}
+            orphans={orphans}
+            onRemoveOrphan={removeOrphan}
           />
         ) : (
           <>
@@ -750,6 +769,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
                 onRegisterView={registerFlowView}
                 restore={flowRestore}
+                notes={notes}
+                onSetNote={setNote}
               />
             )}
 
@@ -773,6 +794,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onToast={showToast}
                 onRegisterView={registerCardsView}
                 restore={cardsRestore}
+                notes={notes}
+                onSetNote={setNote}
               />
             )}
 
@@ -822,6 +845,9 @@ export function App({ bridge: providedBridge }: AppProps) {
                 setDagFocusNodeId(id);
               }}
               onToast={showToast}
+              note={nodeDetail ? (notes[nodeDetail.id]?.text ?? '') : ''}
+              comment={nodeDetail && nodeComment?.id === nodeDetail.id ? nodeComment.text : null}
+              onSetNote={setNote}
             />
 
             <PinBasketBar
