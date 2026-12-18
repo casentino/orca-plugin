@@ -6,15 +6,15 @@ import {home} from './location.mjs';
 import {installApp} from './install.mjs';
 import {answerApproval,beat,latest,latestNavigation,pendingApprovals} from './navigation.mjs';
 import {createUpdater} from './update.mjs';
-import {openWindow} from './window.mjs';
+import {openFile as openByCommand, openWindow} from './window.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')).version;
 const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 
 function fail(message, code = 'action_failed') { return Object.assign(Error(message), {code}); }
 
-/** `stateDirectory` is for tests: where agents' requests are read from. */
-export default function activate(orca, {stateDirectory} = {}) {
+/** `stateDirectory` and `openFile` are for tests: where agents' requests are read from, and how a file is opened. */
+export default function activate(orca, {stateDirectory, openFile = openByCommand} = {}) {
   installApp(VERSION).catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
   const studio = createStudio({
     host:{
@@ -62,7 +62,12 @@ export default function activate(orca, {stateDirectory} = {}) {
     return {ok:true, terminalId};
   });
   handle('editor.open', async ({workspaceId, sourceFile, line}) => {
-    const found = await studio.handlers['editor.resolve']({workspaceId, sourceFile});
+    const {worktree, ...found} = await studio.handlers['editor.resolve']({workspaceId, sourceFile});
+    // The orca command opens the tab in the window and goes to the line; the host call does neither when the studio has a window of its own.
+    try {
+      await openFile(found.path, worktree, Number(line) || undefined);
+      return {opened:true, note:`Opened ${sourceFile}${line ? `:${line}` : ''}`};
+    } catch (error) { orca.log(`orca file open failed, trying the editor: ${error.message}`); }
     // The tab opens in the file's own project: show that project first, or the tab is out of sight (merged views, another window).
     const shown = await orca.host.call('workspace.readContext', {}).then(c => c?.workspaceId, () => null);
     if (shown !== found.workspaceId) await orca.host.call('workspace.open', {workspaceId:found.workspaceId}).catch(() => {});

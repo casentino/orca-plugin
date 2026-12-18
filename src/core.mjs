@@ -726,7 +726,8 @@ export function createStudio({host, log = () => {}}) {
     catch { throw fail(`${sourceFile} is not in this workspace any more`); }
     if (!target.startsWith(workspace.root + path.sep)) throw fail('That file is outside the workspace');
     // Orca knows the project by its own path, which can go through a link: a resolved path is not inside it to Orca.
-    return {workspaceId:workspace.id, path:workspace.path ? path.join(workspace.path, path.relative(workspace.root, target)) : target};
+    const worktree = workspace.path ?? workspace.root;
+    return {workspaceId:workspace.id, path:path.join(worktree, path.relative(workspace.root, target)), worktree};
   });
 
   return {handlers, resolve, members, localWorkspaces, focusedId, openedFrom, graphFile, syncer, mergedId, busy:() => working > 0 || syncer.busy()};

@@ -17,6 +17,10 @@ export async function orcaCommand() {
   }
   throw Error('The orca command was not found');
 }
+/** Opens a file as a tab of its worktree, at its line, and brings Orca's window to it. */
+export async function openFile(file, worktree, line) {
+  await cli('file', 'open', file, '--worktree', `path:${worktree}`, ...(line ? ['--line', String(line)] : []), '--focus');
+}
 async function cli(...args) {
   const {ELECTRON_RUN_AS_NODE, ...env} = process.env;
   try { return JSON.parse((await run(await orcaCommand(), [...args, '--json'], {env, timeout:30_000, maxBuffer:32 * 1024 * 1024})).stdout).result; }

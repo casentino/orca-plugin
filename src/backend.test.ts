@@ -141,7 +141,7 @@ test('the worker merges projects, and opens a merged file in its own project',as
     if(method==='workspace.list')return {workspaces:roots.map(path=>({id:basename(path),name:basename(path),path,branch:null,hostId:'local'}))}
     if(method==='editor.open'){opened.push(params);return {}}
     if(method==='workspace.open'){opened.push({shown:params.workspaceId});return {}}
-  }}})
+  }}},{openFile:async()=>{throw Error('no window')}})
   const {id}=await handlers['workspaces.merge']({workspaceIds:['web','api']})
   assert.equal((await handlers['workspaces.list']({})).find((w:any)=>w.id===id).hasGraph,true)
   const summary=await handlers['graph.summary']({workspaceId:id})
@@ -337,7 +337,8 @@ test('a file is opened by the path Orca knows its project by, even through a lin
     if(method==='workspace.readContext')return {workspaceId:'shop'}
     if(method==='workspace.list')return {workspaces:[{id:'shop',name:'shop',path:join(linked,'shop'),branch:null,hostId:'local'}]}
     if(method==='editor.open'){opened.push(params);return {}}
-  }}})
-  await handlers['editor.open']({workspaceId:'shop',sourceFile:'a.py'})
-  assert.deepEqual(opened,[{workspaceId:'shop',path:join(linked,'shop','a.py')}])
+  }}},{openFile:async(file:string,worktree:string,line?:number)=>{opened.push({file,worktree,line})}})
+  const r=await handlers['editor.open']({workspaceId:'shop',sourceFile:'a.py',line:7})
+  assert.deepEqual(opened,[{file:join(linked,'shop','a.py'),worktree:join(linked,'shop'),line:7}],'opened at its line by the orca command, in the project Orca knows')
+  assert.match(r.note,/a\.py:7/)
 })
