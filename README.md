@@ -88,7 +88,7 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 바꾸는 일(`graph_sync`, `projects_merge`, 무언가를 바꾸는 `tools_run`)은 패널 위에 허용·거절 바를 띄우고, 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
   - 오래 걸리면 50초 안에 "같은 호출을 다시 하라"고 답하고, 일은 계속됩니다.
   - 비밀번호·API 키가 필요한 도구와 코드를 Claude로 보내는 도구(`label`, `documents`)는 패널에서만 씁니다.
-  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 패널에서 열기, 합친 그래프는 다시 합침), `views_save`(심볼에서 시작하는 흐름을 이름·메모와 저장).
+  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 패널에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`도 함께. `lens`를 빼면 입력으로 짐작).
   - 예전 도구(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`, `graphify_get_context`)도 그대로 있습니다.
 
 ## 한계

@@ -249,3 +249,10 @@ test('overwriting a saved view from another project is refused, so it never move
   const {entry}=await h['views.get']({id})
   assert.equal(entry.project,a.root);assert.equal(entry.name,'z flow')
 })
+test('a saved domain with no entry points lists its files in the text',async()=>{
+  const a=await project('theta','t'),h=await studioOver([a])
+  const {units}=await h['features.list']({workspaceId:'theta'})
+  const unit=units.find((u:any)=>u.files>0)
+  const {id}=await h['views.save']({workspaceId:'theta',name:'domain',memo:'',view:{lens:'features',featureId:unit.id,drawnUnitIds:[unit.id]}})
+  assert.match((await h['views.get']({id})).markdown,/src\/a\.py/)
+})

@@ -32,7 +32,10 @@ const TOOLS = {
   views_list:{description:'Views the person (or an agent) saved in Graph Studio, from every project and merged set, newest first: name, memo, lens, projects. With project, only those showing it.', properties:{project}},
   views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{id:str('Id from views_list')}, required:['id']},
   views_open:{description:'Opens a saved view in the Graph Studio panel exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
-  views_save:{description:'Saves the flow from (or, with up, to) a symbol as a view with a name and memo, to read or open later.', properties:{project, node:str('Symbol the flow starts at'), up:{type:'boolean'}, name:str('Name'), memo:str('What was found')}, required:['node', 'name']},
+  views_save:{description:'Saves a view with a name and memo, to read (views_read) or open (views_open) later. Any lens: a flow from node (up: to it); a domain (features: one id from features_list); a call drawing (lens dag: node with mode ego or blast, node + to for a path, community, or several features drawn together); radar. pins adds symbols to the pinned list. The lens is guessed when left out.',
+    properties:{project, name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), up:{type:'boolean'}, to:str('Second symbol, for a path'),
+      mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
+      pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
   studio_show:{description:'Shows something in the Graph Studio panel: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the panel when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
 };
 
@@ -184,10 +187,25 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
         return {opened:String(args.id), name:entry.name, panel:open ? 'open' : 'opening'};
       }
       case 'views_save': {
-        const row = await pick(args.project), nodeId = await symbol(row.id, String(args.node));
-        const view = {lens:'flow', language:null, folder:null, featureId:null, drawnUnitIds:[], selectedNodeId:nodeId, dagMode:'ego', dagFocusNodeId:nodeId, dagTargetNodeId:null, dagCommunityId:null, pinned:[],
-          flow:{up:args.up === true, toggled:{}, openAll:true}, cards:null};
-        return h['views.save']({workspaceId:row.id, name:String(args.name), memo:String(args.memo ?? ''), view});
+        const row = await pick(args.project), features = [args.features ?? []].flat().map(String);
+        if (args.lens !== undefined && !LENSES.includes(args.lens)) throw fail(`lens is one of ${LENSES.join(', ')}`);
+        const node = args.node ? await symbol(row.id, String(args.node)) : null, to = args.to ? await symbol(row.id, String(args.to)) : null;
+        for (const id of features) if (!await h['features.unit']({workspaceId:row.id, id})) throw fail(`No domain, screen or page "${id}". See features_list.`);
+        const drawing = Boolean(to || args.mode || args.community !== undefined || features.length > 1);
+        const lens = args.lens ?? (drawing ? 'dag' : features.length ? 'features' : node ? 'flow' : null);
+        if (!lens) throw fail('Say what to save: node, features, community or lens.');
+        const mode = args.mode ?? (to ? 'path' : args.community !== undefined || (features.length && !node) ? 'community' : 'ego');
+        if (lens === 'flow' && !node) throw fail('A flow needs node.');
+        if (lens === 'features' && !features.length) throw fail('The features lens needs features (one id from features_list).');
+        if (lens === 'dag' && mode === 'path' && !(node && to)) throw fail('A path needs node and to.');
+        if (lens === 'dag' && (mode === 'ego' || mode === 'blast') && !node) throw fail(`${mode} needs node.`);
+        if (lens === 'dag' && mode === 'community' && args.community === undefined && !features.length) throw fail('community needs community or features.');
+        const pinned = [];
+        for (const pin of [args.pins ?? []].flat()) { const id = await symbol(row.id, String(pin)); pinned.push({id, label:(await h['graph.nodeDetail']({workspaceId:row.id, id}))?.label ?? id}); }
+        const view = {lens, language:args.language === undefined ? null : String(args.language), folder:args.folder === undefined ? null : String(args.folder),
+          featureId:features[0] ?? null, drawnUnitIds:features, selectedNodeId:node, dagMode:mode, dagFocusNodeId:node, dagTargetNodeId:to, dagCommunityId:args.community === undefined ? null : String(args.community), pinned,
+          flow:lens === 'flow' ? {up:args.up === true, toggled:{}, openAll:true} : null, cards:null};
+        return {...await h['views.save']({workspaceId:row.id, name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
       }
       case 'studio_show': {
         const row = await pick(args.project), shown = {project:await rootOf(row)};

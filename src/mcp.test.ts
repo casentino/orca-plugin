@@ -28,6 +28,7 @@ async function setup(options:any={}){
       'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat}}),
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
+      'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[]}:null,
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
@@ -187,5 +188,28 @@ test('saved views can be listed, read as text, opened in the panel and saved fro
     const {save}=calls.find((c:any)=>c.save)
     assert.equal(save.workspaceId,'n');assert.equal(save.name,'how only works');assert.equal(save.memo,'found it')
     assert.equal(save.view.lens,'flow');assert.equal(save.view.dagFocusNodeId,'only');assert.deepEqual(save.view.flow,{up:true,toggled:{},openAll:true})
+  }finally{await rm(dir,{recursive:true})}
+})
+test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins and filters',async()=>{
+  const {dir,calls,call}=await setup()
+  const saved=async(args:any)=>{calls.length=0;const r=await call('views_save',{name:'n',...args});assert.equal(r.isError,undefined,r.text);return calls.find((c:any)=>c.save).save.view}
+  try{
+    let v=await saved({features:['orders']})
+    assert.equal(v.lens,'features');assert.equal(v.featureId,'orders');assert.deepEqual(v.drawnUnitIds,['orders'])
+    v=await saved({lens:'dag',features:['orders','billing']})
+    assert.equal(v.lens,'dag');assert.equal(v.dagMode,'community');assert.deepEqual(v.drawnUnitIds,['orders','billing'])
+    v=await saved({node:'only',mode:'blast'})
+    assert.equal(v.lens,'dag');assert.equal(v.dagMode,'blast');assert.equal(v.dagFocusNodeId,'only');assert.equal(v.flow,null)
+    v=await saved({node:'only',to:'a_fn'})
+    assert.equal(v.lens,'dag');assert.equal(v.dagMode,'path');assert.equal(v.dagTargetNodeId,'a_fn')
+    v=await saved({lens:'dag',community:'3'})
+    assert.equal(v.dagMode,'community');assert.equal(v.dagCommunityId,'3')
+    v=await saved({lens:'radar',pins:['only'],language:'python',folder:'src'})
+    assert.equal(v.lens,'radar');assert.deepEqual(v.pinned,[{id:'only',label:'x'}]);assert.equal(v.language,'python');assert.equal(v.folder,'src')
+    v=await saved({node:'only'})
+    assert.equal(v.lens,'flow');assert.deepEqual(v.flow,{up:false,toggled:{},openAll:true})
+    for(const bad of [{},{features:['nope']},{lens:'flow'},{lens:'dag',mode:'path',node:'only'},{lens:'features'},{lens:'nowhere',node:'only'}]){
+      const r=await call('views_save',{name:'n',...bad});assert.equal(r.isError,true,JSON.stringify(bad))
+    }
   }finally{await rm(dir,{recursive:true})}
 })

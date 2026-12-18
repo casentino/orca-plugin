@@ -568,6 +568,8 @@ export function createStudio({host, log = () => {}}) {
         if (!unit) continue;
         lines.push('', `## ${unit.name}`, '');
         for (const e of unit.entries.slice(0, 60)) lines.push(`- ${e.label}${e.file ? ` — \`${e.file}${e.line ? `:${e.line}` : ''}\`` : ''}`);
+        // No entry points, as in a shared folder: its own files say what it is.
+        if (!unit.entries.length) for (const f of (unit.own ?? []).slice(0, 60)) lines.push(`- \`${f.path}\`${f.symbols ? ` (${f.symbols})` : ''}`);
       }
     } else if (v.lens === 'dag' && v.dagFocusNodeId) {
       try { lines.push('', engine.context({kind:'subgraph', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown); }
