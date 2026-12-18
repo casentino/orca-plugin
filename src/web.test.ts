@@ -63,3 +63,16 @@ test('a download button\'s endpoint prop is a call, with or without its leading 
   assert.deepEqual(short("export function Point() { return <FileDownloadButton endpoint=\"/calculates/point-stat/detail/export\" ext=\"xlsx\" method=\"post\" />; }"),['POST /calculates/point-stat/detail/export Point'])
   assert.deepEqual(short("export function Nav() { return <Link to=\"/calculates\" /> }"),[],'a route is not a call')
 })
+test('makeEndpoint takes its address from the list it is given, and the method from the flow that uses the entry',()=>{
+  const text="const QueryKey = ['shipping-management-list/address-csv'];\nconst entry = makeEntry.ENDPOINT_PARAM((params) => makeEndpoint(QueryKey, params));\nconst query = flow(liftPromiseReturn(entry), GET, fetchADAdminAPI, withSchema(csvResponseSchema));\nexport const useLazyGetCsv = pipe({ entry, query }, makeQuery, withLazy);\n"
+  assert.deepEqual(callsIn(text).map((c:any)=>[c.method,c.path,c.line]),[['GET','/shipping-management-list/address-csv',2]])
+  assert.deepEqual(short("const entry = makeEntry.ENDPOINT_AND_BODY(makeEndpoint(['items/save']), (b) => b);\nconst query = flow(liftPromiseReturn(entry), POST, fetchADAdminAPI);"),['POST /items/save entry'])
+  assert.deepEqual(short("const QueryKey = ['not/a/call'];\nconst x = makeEndpoint(QueryKey);"),[],'makeEndpoint alone is not a call')
+})
+test('a call made by a value with no symbol of its own belongs to the exported symbols built from it',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'web-'));await mkdir(path.join(root,'src'))
+  await writeFile(path.join(root,'src/csv.ts'),"const QueryKey = ['csv'];\nconst entry = makeEntry.ENDPOINT_PARAM((p) => makeEndpoint(QueryKey, p));\nconst query = flow(liftPromiseReturn(entry), GET, fetchADAdminAPI);\nexport const useCsv = pipe({ entry, query }, makeQuery);\nexport const useOther = () => 1;\n")
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line})
+  const calls=await webCalls(root,{nodes:[n('file','csv.ts','src/csv.ts'),n('hook','useCsv()','src/csv.ts',4),n('other','useOther()','src/csv.ts',5)],links:[]})
+  assert.deepEqual(calls.map((c:any)=>[c.source,c.method,c.path]),[['hook','GET','/csv']])
+})

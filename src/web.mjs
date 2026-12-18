@@ -3,7 +3,7 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 3;
+export const WEB_VERSION = 4;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
 const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
@@ -75,7 +75,54 @@ function method(text, item) {
 
 /** The calls in one file: `{method, path, partial, line, names}`. A null method was not to be found. */
 // `makeEntry.ENDPOINT_PARAM((p: P) => `/x`)`: the address, or what the function given first returns.
-const ENTRY = /\bmakeEntry\.\w+\s*\(\s*(?:(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^=()]*)?=>\s*)?$/;
+// `makeEntry.ENDPOINT_PARAM((p) => makeEndpoint(['x'], p))` too.
+const ENTRY = /\bmakeEntry\.\w+\s*\(\s*(?:(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^=()]*)?=>\s*)?(?:makeEndpoint\s*\(\s*\[\s*)?$/;
+const WORD = /(?<![\w.'"`])(GET|POST|PUT|PATCH|DELETE)(?![\w'"`])/;
+const escape = word => word.replace(/\$/g, '\\$');
+
+/** `makeEndpoint(QueryKey, p)` with `const QueryKey = ['x']`: the list written in its place. Lines stay where they were. */
+function spelled(text) {
+  if (!/\bmakeEndpoint\s*\(/.test(text)) return text;
+  return text.replace(/\bmakeEndpoint\s*\(\s*([\w$]+)\b(?!\s*\()/g, (whole, name) => {
+    const list = new RegExp(`\\b(?:const|let|var)\\s+${escape(name)}\\s*(?::[^=;]+)?=\\s*\\[\\s*(['"\`])([^'"\`\\n]*)\\1`).exec(text);
+    return list ? `makeEndpoint([${list[1]}${list[2]}${list[1]}]` : whole;
+  });
+}
+
+/** To the bracket that closes the one at `start`, past what is quoted. */
+function closing(text, start) {
+  for (let i = start, deep = 0; i < text.length; i++) {
+    const c = text[i];
+    if ('\'"`'.includes(c)) { const end = text.indexOf(c, i + 1); if (end < 0) return text.length; i = end; }
+    else if ('([{'.includes(c)) deep++;
+    else if (')]}'.includes(c) && --deep === 0) return i;
+  }
+  return text.length;
+}
+
+/** An entry made apart from its request: the method in the `flow(entry, GET, …)` that uses it. */
+function flowMethod(text, holder) {
+  if (!holder) return null;
+  const uses = new RegExp(`\\b${escape(holder)}\\b`);
+  for (const found of text.matchAll(/\bflow\s*\(/g)) {
+    const open = found.index + found[0].length - 1, inside = text.slice(open, closing(text, open) + 1);
+    if (uses.test(inside)) { const verb = WORD.exec(inside); if (verb) return verb[1]; }
+  }
+  return null;
+}
+
+/** The top-level declarations built, directly or through others, from `holder`. */
+export function builtFrom(text, holder) {
+  const declared = [...text.matchAll(/^(?:export\s+(?:default\s+)?)?(?:const|let|var|(?:async\s+)?function\*?|class)\s+([\w$]+)/gm)];
+  const parts = declared.map((m, i) => ({name:m[1], text:text.slice(m.index + m[0].length, declared[i + 1]?.index ?? text.length)}));
+  const reached = new Set([holder]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const part of parts) if (!reached.has(part.name) && [...reached].some(name => new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`).test(part.text))) { reached.add(part.name); grew = true; }
+  }
+  reached.delete(holder);
+  return [...reached];
+}
 // `<FileDownloadButton endpoint="/x" method="get" />`
 const PROP = /\bendpoint\s*=\s*\{?\s*$/;
 const ASKED = /\burl\s*:\s*$|\bfetch\s*(<[^()]*>)?\(\s*$|\.(get|post|put|patch|delete)\s*(<[^()]*>)?\(\s*$/;
@@ -87,22 +134,22 @@ function tagMethod(text, item) {
   return said ? said[1].toUpperCase() : 'GET';
 }
 
-export function callsIn(text) {
-  const calls = [];
+export function callsIn(original) {
+  const calls = [], text = spelled(original);
   for (const item of literals(text)) {
     let value = item.value.trim();
-    const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before);
-    // A prop can leave out the first slash.
-    if (prop && /^[\w][\w.-]*\//.test(value)) value = `/${value}`;
+    const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before), entry = ENTRY.test(before);
+    // A prop or a makeEndpoint list can leave out the first slash.
+    if ((prop && /^[\w][\w.-]*\//.test(value)) || (entry && /^[\w][\w.-]*(\/|$)/.test(value))) value = `/${value}`;
     const versioned = /^(?:https?:\/\/[^/?#]*|\{\})?(\/v\d+\/[^\s]*)$/.exec(value);
     const asked = versioned ? null : /^(?:\{\})?(\/[\w{][^\s]*)$/.exec(value);
-    if (!versioned && !(asked && (ASKED.test(before) || ENTRY.test(before) || prop))) continue;
+    if (!versioned && !(asked && (ASKED.test(before) || entry || prop))) continue;
     value = (versioned ?? asked)[1].replace(/[?#].*$/, '');
     if (value.endsWith('/') && /^\s*\+/.test(text.slice(item.end + 1, item.end + 20))) value += '{}';
     // `/reviews${query}`: what is glued to the last word is the query.
     value = value.replace(/([\w-])\{\}$/, '$1');
     if (!/\/[\w-]/.test(value.replace(/^\/v\d+/, ''))) continue;
-    calls.push({method:prop ? tagMethod(text, item) : method(text, item), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names});
+    calls.push({method:prop ? tagMethod(text, item) : method(text, item) ?? (entry ? flowMethod(text, item.names[0]) : null), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names});
   }
   return calls;
 }
@@ -140,8 +187,11 @@ export async function webCalls(root, raw) {
       const nodes = files.get(file), whole = nodes.find(n => n.label === path.basename(file));
       for (const call of callsIn(text)) {
         const line = n => Number(/\d+/.exec(n.source_location)?.[0]) || 0;
-        const maker = call.names.toReversed().map(name => nodes.filter(n => String(n.label).replace(/^\./, '').replace(/\(\)$/, '') === name && line(n) <= call.line).sort((a, b) => line(b) - line(a))[0]).find(Boolean) ?? whole;
-        if (maker) calls.push({source:String(maker.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`, home});
+        const named = name => String(name).replace(/^\./, '').replace(/\(\)$/, '');
+        const maker = call.names.toReversed().map(name => nodes.filter(n => named(n.label) === name && line(n) <= call.line).sort((a, b) => line(b) - line(a))[0]).find(Boolean);
+        // `const entry = makeEntry…` has no symbol in the graph: the call is made by what is exported from it, such as a hook.
+        const built = maker || !call.names.length ? [] : builtFrom(text, call.names[0]).flatMap(name => nodes.filter(n => named(n.label) === name)).slice(0, 5);
+        for (const by of maker ? [maker] : built.length ? built : whole ? [whole] : []) calls.push({source:String(by.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`, home});
       }
     }
   }));
