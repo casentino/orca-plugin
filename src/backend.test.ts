@@ -172,26 +172,69 @@ test('what was picked in one project is still picked after merging it with other
   const back=await handlers['workspaces.carry']({from:id,to:'shop',nodeIds:['shop::f','pay::f'],unitIds:[shopUnit],folder:'pay/src'})
   assert.deepEqual(back,{nodes:{'shop::f':'f'},units:{[shopUnit]:'0/checkout'},folder:null})
 })
-test('a view is saved with its text, listed, replaced and removed',async()=>{
-  const root=join(home,'saving'),location=graphLocation(root)
-  await put(root,{'src/a.py':'','src/b.py':''});await mkdir(dirname(location.file),{recursive:true})
-  await writeFile(location.file,JSON.stringify({nodes:[{...n('start','src/a.py'),label:'start()'},{...n('next','src/b.py'),label:'next()'}],links:[{source:'start',target:'next',relation:'calls'}]}))
+// A studio over whatever projects the test says are open in Orca right now.
+async function studioOver(open:Array<{id:string,root:string}>){
   const handlers:any={}
   activate({log(){},commands:{register(){}},panels:{handle:(k:string,f:any)=>{handlers[k]=f}},host:{async call(method:string){
-    if(method==='workspace.readContext')return {workspaceId:'saving'}
-    if(method==='workspace.list')return {workspaces:[{id:'saving',name:'saving',path:root,branch:null,hostId:'local'}]}
+    if(method==='workspace.readContext')return {workspaceId:open[0]?.id}
+    if(method==='workspace.list')return {workspaces:open.map(w=>({id:w.id,name:w.id,path:w.root,branch:null,hostId:'local'}))}
   }}})
-  const view={lens:'flow',selectedNodeId:'start',dagFocusNodeId:'start',flow:{up:false,toggled:{},openAll:true}}
-  const {id}=await handlers['views.save']({workspaceId:'saving',name:'how start works',memo:'next does the work',view})
-  const [listed]=await handlers['views.list']({workspaceId:'saving'})
-  assert.equal(listed.id,id);assert.equal(listed.name,'how start works');assert.equal(listed.lens,'flow')
-  const {entry,markdown}=await handlers['views.get']({workspaceId:'saving',id})
+  return handlers
+}
+async function project(name:string,label:string){
+  const root=await realpath(await mkdtemp(join(home,name+'-'))),location=graphLocation(root)
+  await put(root,{'src/a.py':''});await mkdir(dirname(location.file),{recursive:true})
+  await writeFile(location.file,JSON.stringify({nodes:[{...n(label,'src/a.py'),label:label+'()'},{...n(label+'_next','src/a.py'),label:label+'_next()'}],links:[{source:label,target:label+'_next',relation:'calls'}]}))
+  return {id:name,root}
+}
+const flowOf=(node:string)=>({lens:'flow',selectedNodeId:node,dagFocusNodeId:node,flow:{up:false,toggled:{},openAll:true}})
+test('views saved in any project are listed together, with their text, and can be renamed and removed',async()=>{
+  const a=await project('alpha','start'),b=await project('beta','other'),h=await studioOver([a,b])
+  const view=flowOf('start')
+  const {id}=await h['views.save']({workspaceId:'alpha',name:'how start works',memo:'next does the work',view})
+  await h['views.save']({workspaceId:'beta',name:'other one',memo:'',view:flowOf('other')})
+  const all=await h['views.list']({})
+  assert.deepEqual(all.map((e:any)=>e.name).sort(),['how start works','other one'])
+  const mine=all.find((e:any)=>e.id===id)
+  assert.equal(mine.projectName,'alpha');assert.deepEqual(mine.roots,[a.root]);assert.equal(mine.lens,'flow')
+  assert.deepEqual((await h['views.list']({project:b.root})).map((e:any)=>e.name),['other one'])
+  const {entry,markdown}=await h['views.get']({id})
   assert.deepEqual(entry.view,view)
-  assert.match(markdown,/# how start works/);assert.match(markdown,/next does the work/);assert.match(markdown,/next\(\)/);assert.match(markdown,/src\/b\.py/)
-  await handlers['views.save']({workspaceId:'saving',id,name:'renamed',memo:'',view})
-  assert.deepEqual((await handlers['views.list']({workspaceId:'saving'})).map((e:any)=>e.name),['renamed'])
-  assert.equal((await handlers['views.get']({workspaceId:'saving',id})).entry.createdAt,entry.createdAt)
-  await assert.rejects(handlers['views.save']({workspaceId:'saving',id:'../x',name:'bad',view}))
-  assert.deepEqual(await handlers['views.remove']({workspaceId:'saving',id}),{ok:true})
-  assert.deepEqual(await handlers['views.list']({workspaceId:'saving'}),[])
+  assert.match(markdown,/# how start works/);assert.match(markdown,/next does the work/);assert.match(markdown,/start_next\(\)/);assert.match(markdown,/src\/a\.py/)
+  assert.deepEqual(await h['views.update']({id,name:'renamed',memo:'new note'}),{ok:true})
+  const after=await h['views.get']({id})
+  assert.equal(after.entry.name,'renamed');assert.deepEqual(after.entry.view,view)
+  assert.match(after.markdown,/# renamed/);assert.match(after.markdown,/new note/);assert.doesNotMatch(after.markdown,/next does the work/);assert.match(after.markdown,/start_next\(\)/)
+  await h['views.save']({workspaceId:'alpha',id,name:'replaced',memo:'',view})
+  assert.equal((await h['views.get']({id})).entry.createdAt,entry.createdAt)
+  await assert.rejects(h['views.save']({workspaceId:'alpha',id:'../x',name:'bad',view}))
+  assert.deepEqual(await h['views.remove']({id}),{ok:true})
+  assert.deepEqual((await h['views.list']({})).map((e:any)=>e.name),['other one'])
+})
+test('a view saved on merged projects opens from anywhere, merging them again if needed, and says which project is closed',async()=>{
+  const a=await project('gamma','g'),b=await project('delta','d'),h=await studioOver([a,b])
+  const {id:merged}=await h['workspaces.merge']({workspaceIds:['gamma','delta']})
+  const {id}=await h['views.save']({workspaceId:merged,name:'both',memo:'',view:flowOf('g')})
+  const [listed]=(await h['views.list']({project:a.root})).filter((e:any)=>e.id===id)
+  assert.equal(listed.project,merged);assert.match(listed.projectName,/gamma.*delta|delta.*gamma/)
+  const {MERGED_FILE}:any=await import('./location.mjs')
+  await writeFile(MERGED_FILE,'[]\n')
+  const opened=await h['views.open']({id})
+  assert.equal(opened.workspaceId,merged);assert.equal(opened.entry.name,'both')
+  assert.equal((await h['workspaces.list']({})).some((w:any)=>w.id===merged),true)
+  const single=await h['views.save']({workspaceId:'gamma',name:'one',memo:'',view:flowOf('g')})
+  assert.equal((await h['views.open']({id:single.id})).workspaceId,'gamma')
+  const closed=await studioOver([a])
+  await assert.rejects(closed['views.open']({id}),(e:any)=>e.message.includes(basename(b.root)))
+})
+test('views saved beside a project by the previous version move to the shared folder',async()=>{
+  const a=await project('epsilon','e'),h=await studioOver([a])
+  const old=join(graphLocation(a.root).directory,'saved')
+  await mkdir(old,{recursive:true})
+  await writeFile(join(old,'old-view-1.json'),JSON.stringify({v:1,id:'old-view-1',name:'from before',memo:'kept',createdAt:5,updatedAt:6,project:a.root,lens:'flow',view:flowOf('e'),commit:null}))
+  await writeFile(join(old,'old-view-1.md'),'# from before\n')
+  const found=(await h['views.list']({})).find((e:any)=>e.id==='old-view-1')
+  assert.equal(found.name,'from before');assert.deepEqual(found.roots,[a.root]);assert.equal(found.projectName,basename(a.root))
+  assert.equal((await h['views.open']({id:'old-view-1'})).workspaceId,'epsilon')
+  await assert.rejects(readFile(join(old,'old-view-1.json')))
 })

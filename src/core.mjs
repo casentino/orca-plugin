@@ -1,6 +1,6 @@
 // The studio's features, shared by the Orca worker and the MCP server. Nothing here needs Orca's panel API.
 import {execFile} from 'node:child_process';
-import {mkdir,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
+import {mkdir,open,readFile,readdir,realpath,rm,rmdir,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -12,7 +12,7 @@ import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
-import {MERGED_FILE,TAB_FOLDER,graphLocation,mergedView,readableGraph} from './location.mjs';
+import {MERGED_FILE,SAVED_FOLDER,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
 import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 
 
@@ -243,10 +243,14 @@ export function createStudio({host, log = () => {}}) {
     if (!Array.isArray(workspaceIds) || workspaceIds.length < 2 || workspaceIds.length > MAX_MERGED) throw fail(`Pick 2 to ${MAX_MERGED} projects`, 'invalid_params');
     const roots = [];
     for (const id of workspaceIds) roots.push((await resolve(String(id))).root);
+    return {id:await keepMerge(roots)};
+  });
+  // The newest merge goes first; only the last few are kept in the list.
+  async function keepMerge(roots) {
     const unique = [...new Set(roots)].sort(), id = mergedId(unique);
     await writeFile(MERGED_FILE, JSON.stringify([unique, ...(await merges()).filter(other => mergedId(other) !== id)].slice(0, KEPT_MERGES)) + '\n', {mode:0o600});
-    return {id};
-  });
+    return id;
+  }
   handle('graph.summary', summarize);
   handle('graph.reload', async input => {
     if (input.workspaceId?.startsWith(MERGED)) engines.delete(input.workspaceId);
@@ -492,27 +496,53 @@ export function createStudio({host, log = () => {}}) {
     return {nodes, units, folder:folder ? move(folder, '/') : null};
   });
 
-  // Saved views live beside the graph of what they show: a project, or a set of merged projects.
+  // Saved views are kept together; each names the project, or the merged projects, it shows.
+  const rootsOf = project => project?.startsWith(MERGED) ? project.slice(MERGED.length).split(',').map(decodeURIComponent) : [project];
   async function savedOf(id) {
     if (id?.startsWith('document:')) throw fail('Open the project itself to save what you see');
-    if (id?.startsWith(MERGED)) { await members(id); return {folder:path.join(path.dirname(mergedView(id)), 'saved'), project:id, name:(await members(id)).map(w => w.name).join(' + ')}; }
-    const workspace = await resolve(id);
-    return {folder:path.join(graphLocation(workspace.root).directory, 'saved'), project:workspace.root, name:workspace.name, root:workspace.root};
+    const list = await members(id);
+    return {project:id?.startsWith(MERGED) ? id : list[0].root, name:list.map(w => w.name).join(' + '), roots:list.map(w => w.root), root:list.length === 1 ? list[0].root : null};
   }
+  // Version 0.23.0 kept them beside each project's graph: move those once.
+  let moved = null;
+  const settled = () => moved ??= (async () => {
+    for (const parent of [path.join(DATA_HOME, 'projects'), path.join(DATA_HOME, 'merged')]) {
+      for (const name of await readdir(parent).catch(() => [])) {
+        const folder = path.join(parent, name, 'saved');
+        for (const file of await readdir(folder).catch(() => [])) {
+          if (!file.endsWith('.json')) continue;
+          const found = await readSaved(folder, file.slice(0, -5));
+          if (!found) continue;
+          const roots = found.entry.roots ?? rootsOf(found.entry.project), {v, ...entry} = found.entry;
+          await writeSaved(SAVED_FOLDER, {...entry, roots, projectName:entry.projectName ?? roots.map(root => path.basename(root)).join(' + ')}, found.markdown);
+          await removeSaved(folder, entry.id);
+        }
+        await rmdir(folder).catch(() => {});
+      }
+    }
+  })().catch(error => { moved = null; log(`moving saved views: ${error.message}`); });
+  const savedEntry = async id => {
+    await settled();
+    const found = await readSaved(SAVED_FOLDER, String(id));
+    if (!found) throw fail('That saved view is gone');
+    return found;
+  };
+  // The text: a head with the name and memo, then what the view shows, kept apart so the head can be rewritten.
+  const TEXT_MARK = '<!-- graph-studio:view -->';
+  const savedHead = entry => [`# ${entry.name}`, '', `- 프로젝트: ${entry.projectName}`, `- 화면: ${LENS_NAMES[entry.lens] ?? entry.lens ?? ''}`, `- 저장: ${new Date(entry.updatedAt).toISOString()}`,
+    ...(entry.commit ? [`- 커밋: ${entry.commit}`] : []), ...(entry.memo ? ['', entry.memo] : []), '', TEXT_MARK, ''].join('\n');
   const LENS_NAMES = {features:'기능', flow:'흐름', dag:'Call Flow & Blast', radar:'Risk Radar'};
   const MAX_FLOW_LINES = 400;
   // The same view as text, for reading outside the studio or handing to an agent.
   async function viewText(id, place, entry) {
-    const v = entry.view ?? {}, lines = [`# ${entry.name}`, '', `- 프로젝트: ${place.name}`, `- 화면: ${LENS_NAMES[v.lens] ?? v.lens ?? ''}`, `- 저장: ${new Date(entry.updatedAt).toISOString()}`];
-    if (entry.commit) lines.push(`- 커밋: ${entry.commit}`);
-    if (entry.memo) lines.push('', entry.memo);
+    const v = entry.view ?? {}, lines = [];
     const {engine} = await engineOf(id).catch(() => ({engine:null}));
-    if (!engine) return lines.join('\n') + '\n';
+    if (!engine) return '';
     const where = step => step.file ? ` — \`${step.file}${step.line ? `:${step.line}` : ''}\`` : '';
     if (v.lens === 'flow' && v.dagFocusNodeId) {
       const flow = engine.flow({nodeId:String(v.dagFocusNodeId), up:v.flow?.up === true});
       if (flow) {
-        lines.push('', `## ${v.flow?.up ? '여기로 오는 흐름' : '여기서 시작하는 흐름'}`, '');
+        lines.push(`## ${v.flow?.up ? '여기로 오는 흐름' : '여기서 시작하는 흐름'}`, '');
         const walk = (step, depth) => {
           if (lines.length > MAX_FLOW_LINES) return;
           lines.push(`${'  '.repeat(depth)}- ${step.owner && !step.label.includes('.') ? `${step.owner}.` : ''}${step.label}${where(step)}${step.relation && depth ? ` (${step.relation})` : ''}${step.again ? ' ↺' : ''}`);
@@ -536,26 +566,48 @@ export function createStudio({host, log = () => {}}) {
     }
     const pinned = (v.pinned ?? []).map(p => String(p.id));
     if (pinned.length) try { lines.push('', '## 핀으로 모은 코드', '', engine.context({kind:'pinned', nodeIds:pinned}, place.name).markdown); } catch { /* gone */ }
-    return lines.join('\n') + '\n';
+    return lines.join('\n').replace(/^\n+/, '') + '\n';
   }
-  handle('views.list', async ({workspaceId}) => listSaved((await savedOf(workspaceId)).folder));
-  handle('views.get', async ({workspaceId, id}) => {
-    const found = await readSaved((await savedOf(workspaceId)).folder, String(id));
-    if (!found) throw fail('That saved view is gone');
-    return found;
+  handle('views.list', async ({project} = {}) => {
+    await settled();
+    const all = await listSaved(SAVED_FOLDER);
+    if (!project) return all;
+    return all.filter(e => String(project).startsWith(MERGED) ? e.project === project : (e.roots ?? rootsOf(e.project)).includes(project));
   });
+  handle('views.get', async ({id}) => savedEntry(id));
   handle('views.save', async ({workspaceId, id, name, memo, view}) => {
     const place = await savedOf(workspaceId), now = Date.now(), title = String(name ?? '').trim().slice(0, 200);
     if (!title) throw fail('Give it a name', 'invalid_params');
     if (!view || typeof view !== 'object') throw fail('Nothing to save', 'invalid_params');
-    const before = id ? await readSaved(place.folder, String(id)) : null;
+    await settled();
+    const before = id ? await readSaved(SAVED_FOLDER, String(id)) : null;
     if (id && !before) throw fail('That saved view is gone', 'invalid_params');
     const entry = {id:before ? before.entry.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
-      project:place.project, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
-    await writeSaved(place.folder, entry, await viewText(workspaceId, place, entry));
+      project:place.project, projectName:place.name, roots:place.roots, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
+    await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + await viewText(workspaceId, place, entry));
     return {id:entry.id};
   });
-  handle('views.remove', async ({workspaceId, id}) => ({ok:await removeSaved((await savedOf(workspaceId)).folder, String(id))}));
+  // A new name or memo; what the view shows stays as saved.
+  handle('views.update', async ({id, name, memo}) => {
+    const {entry: before, markdown} = await savedEntry(id), title = String(name ?? before.name).trim().slice(0, 200);
+    if (!title) throw fail('Give it a name', 'invalid_params');
+    const {v, ...rest} = before, entry = {...rest, name:title, memo:String(memo ?? before.memo ?? '').slice(0, 20_000), updatedAt:Date.now()};
+    const at = markdown.indexOf(TEXT_MARK), shown = at < 0 ? '' : markdown.slice(at + TEXT_MARK.length).replace(/^\n+/, '');
+    await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + shown);
+    return {ok:true};
+  });
+  handle('views.remove', async ({id}) => { await settled(); return {ok:await removeSaved(SAVED_FOLDER, String(id))}; });
+  // Which workspace shows a saved view now: its project, or its projects merged again. Says which are closed.
+  handle('views.open', async ({id}) => {
+    const {entry} = await savedEntry(id), roots = entry.roots ?? rootsOf(entry.project), open = new Map();
+    for (const w of await localWorkspaces()) {
+      const root = await realpath(w.path).catch(() => null);
+      if (root && roots.includes(root) && !open.has(root)) open.set(root, w.id);
+    }
+    const closed = roots.filter(root => !open.has(root));
+    if (closed.length) throw fail(`Orca에 열려 있지 않은 프로젝트가 있어 열 수 없습니다: ${closed.map(root => path.basename(root)).join(', ')}`);
+    return {workspaceId:roots.length === 1 ? open.get(roots[0]) : await keepMerge(roots), entry};
+  });
 
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.
   handle('editor.resolve', async ({workspaceId, sourceFile}) => {

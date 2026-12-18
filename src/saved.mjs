@@ -1,5 +1,5 @@
 // Views the person saved: what was on screen, to open again, and the same as text to read anywhere.
-// Kept beside the project's graph, outside the project.
+// All in one folder outside every project, each naming the projects it was saved from.
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -21,7 +21,8 @@ export async function listSaved(folder) {
     if (!name.endsWith('.json') || !valid(name.slice(0, -5))) continue;
     try {
       const entry = JSON.parse(await readFile(path.join(folder, name), 'utf8'));
-      if (entry?.v === 1) list.push({id:entry.id, name:entry.name, memo:entry.memo, lens:entry.lens, createdAt:entry.createdAt, updatedAt:entry.updatedAt});
+      if (entry?.v === 1) list.push({id:entry.id, name:entry.name, memo:entry.memo, lens:entry.lens, createdAt:entry.createdAt, updatedAt:entry.updatedAt,
+        project:entry.project, projectName:entry.projectName, roots:entry.roots});
     } catch { /* half written or not ours */ }
   }
   return list.sort((a, b) => b.updatedAt - a.updatedAt);
