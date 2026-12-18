@@ -120,6 +120,8 @@ export function detectHostBridge(): HostBridge {
       }
     });
   });
+  // The tab's own project as the worker names it, once known: agents' requests for it are this tab's.
+  let ownId: string | null = null;
   // A tab must never show another project in place of its own, so it fails instead.
   const ownFirst = async (list: WorkspaceInfo[]): Promise<WorkspaceInfo[]> => {
     const late = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), DOCUMENT_WAIT_MS));
@@ -140,6 +142,7 @@ export function detectHostBridge(): HostBridge {
           }
         : undefined);
     if (!own) throw new Error("This tab's project is not open in Orca. Close the tab and open it again.");
+    ownId = own.id;
     return [own, ...list.filter((item) => item !== own)];
   };
 
@@ -162,8 +165,8 @@ export function detectHostBridge(): HostBridge {
     }
   };
 
-  // Agents talk to the sidebar panel only; tabs and the editor keep their own project.
-  const followsAgents = surface === 'panel' && !ownWindow;
+  // Agents talk to the tabs of the Graph Studio window, each about its own project; the editor keeps to its file.
+  const followsAgents = ownWindow;
   // Undefined until the first poll, so a request made before the panel opened is not replayed.
   let lastRequest: string | null | undefined;
   const loadedAt = Date.now();
@@ -183,7 +186,7 @@ export function detectHostBridge(): HostBridge {
         lastApprovals = seen;
         emit({ type: 'approvals.changed', approvals });
       }
-      const fresh = requestToApply(lastRequest, result.request, loadedAt);
+      const fresh = requestToApply(lastRequest, result.request, loadedAt, ownId);
       lastRequest = result.request?.token ?? null;
       if (fresh && result.request) {
         emit({ type: 'graph.navigate', payload: result.request.payload });

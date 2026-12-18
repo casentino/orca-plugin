@@ -1,5 +1,5 @@
 // The studio's features as MCP tools. Reads run at once; what changes a project waits for the
-// person to allow it in the panel. Each call answers within `replyMs`: unfinished work keeps running,
+// person to allow it in the Graph Studio window. Each call answers within `replyMs`: unfinished work keeps running,
 // and the same call made again picks it up.
 import {realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -31,12 +31,12 @@ const TOOLS = {
   projects_merge:{description:'Saves several projects as one merged graph. Asks the person first.', properties:{projects:{type:'array', items:{type:'string'}}}, required:['projects']},
   views_list:{description:'Views the person (or an agent) saved in Graph Studio, from every project and merged set, newest first: name, memo, lens, projects. With project, only those showing it.', properties:{project}},
   views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{id:str('Id from views_list')}, required:['id']},
-  views_open:{description:'Opens a saved view in the Graph Studio panel exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
+  views_open:{description:'Opens a saved view in the Graph Studio window exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
   views_save:{description:'Saves a view with a name and memo, to read (views_read) or open (views_open) later. Any lens: a flow from node (up: to it); a domain (features: one id from features_list); a call drawing (lens dag: node with mode ego or blast, node + to for a path, community, or several features drawn together); radar. pins adds symbols to the pinned list. The lens is guessed when left out.',
     properties:{project, name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), up:{type:'boolean'}, to:str('Second symbol, for a path'),
       mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
       pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
-  studio_show:{description:'Shows something in the Graph Studio panel: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the panel when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
+  studio_show:{description:'Shows something in the Graph Studio window: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the window when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
 };
 
 const later = ms => new Promise(done => setTimeout(done, ms));
@@ -47,7 +47,7 @@ const offered = ([name, tool]) => !PANEL_ONLY.has(name) && !secret(tool);
 class Reply { constructor(text) { this.text = text; } }
 const short = text => text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… cut at ${MAX_TEXT} characters` : text;
 
-export function createTools({studio, stateDirectory, openPanel, version, replyMs = 50_000, pollMs = 500, keepMs = 60_000}) {
+export function createTools({studio, stateDirectory, openStudio, version, replyMs = 50_000, pollMs = 500, keepMs = 60_000}) {
   const h = studio.handlers, jobs = new Map(), asked = new Map();
 
   async function projects() { return h['workspaces.list']({}); }
@@ -101,21 +101,23 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
     return result;
   }
 
-  // What changes something runs only after the person allows it in the panel, and once per allowing:
+  // What changes something runs only after the person allows it in the Graph Studio window, and once per allowing:
   // the job is kept with the approval until its result or failure has been handed back.
-  async function allowed(key, request, start) {
+  // Brings the project's tab forward in the Graph Studio window, opening the window when needed.
+  const bringForward = (project, name) => Promise.resolve().then(() => openStudio(project, name)).catch(() => {});
+  async function allowed(key, request, start, name) {
     let entry = asked.get(key);
     if (!entry) {
       entry = {token:await requestApproval(request, stateDirectory), job:null};
       asked.set(key, entry);
-      if (!await panelSeen(undefined, stateDirectory)) await openPanel().catch(() => {});
+      if (!await panelSeen(undefined, stateDirectory)) await bringForward(request.project, name);
     }
     const until = Date.now() + replyMs;
     while (!entry.job) {
       const state = await approvalState(entry.token, undefined, stateDirectory);
       if (state === 'allowed') { entry.job = start(); entry.job.catch(() => {}); break; }
       if (state !== 'pending') { asked.delete(key); throw fail(state === 'denied' ? 'The person did not allow this.' : 'Nobody answered in time, so it did not run.'); }
-      if (Date.now() >= until) return pending('Waiting for the person to allow it in the Graph Studio panel');
+      if (Date.now() >= until) return pending('Waiting for the person to allow it in the Graph Studio window');
       await later(pollMs);
     }
     let result;
@@ -162,7 +164,7 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
         const values = Object.fromEntries(Object.entries(args.values ?? {}).map(([k, v]) => [k, {text:String(v)}]));
         const start = async () => { for (;;) { const r = await h['tools.run']({workspaceId:row.id, tool, values, confirmed:true}); if (!r?.pending) return r; } };
         if (!t.asks && !t.scan) return read(key, start);
-        return allowed(key, {what:`graphify ${tool}`, project:await rootOf(row), detail:Object.entries(args.values ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')}, start);
+        return allowed(key, {what:`graphify ${tool}`, project:await rootOf(row), detail:Object.entries(args.values ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')}, start, row.name);
       }
       case 'graph_sync': {
         const row = await pick(args.project), full = args.mode === 'extract';
@@ -170,21 +172,20 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
           const results = await Promise.all((await studio.members(row.id)).map(w => studio.syncer.sync(w.root, full)));
           const failed = results.find(r => !r.ok);
           return failed ?? {ok:true, output:results.map(r => r.output ?? '').join('\n').slice(-2000)};
-        });
+        }, row.name);
       }
       case 'projects_merge': {
         const rows = []; for (const name of [args.projects ?? []].flat()) rows.push(await pick(String(name)));
         const roots = await Promise.all(rows.map(rootOf));
-        return allowed(key, {what:'Merge', project:roots[0] ?? '', detail:rows.map(r => r.name).join(' + ')}, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}));
+        return allowed(key, {what:'Merge', project:roots[0] ?? '', detail:rows.map(r => r.name).join(' + ')}, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}), rows[0]?.name);
       }
       case 'views_list': return h['views.list'](args.project ? {project:await rootOf(await pick(args.project))} : {});
       case 'views_read': return new Reply((await h['views.get']({id:String(args.id)})).markdown);
       case 'views_open': {
         const {entry} = await h['views.open']({id:String(args.id)});
         await postNavigation({project:entry.project, savedId:String(args.id)}, stateDirectory);
-        const open = await panelSeen(undefined, stateDirectory);
-        if (!open) await openPanel().catch(() => {});
-        return {opened:String(args.id), name:entry.name, panel:open ? 'open' : 'opening'};
+        await bringForward(entry.project, entry.projectName);
+        return {opened:String(args.id), name:entry.name, project:entry.projectName};
       }
       case 'views_save': {
         const row = await pick(args.project), features = [args.features ?? []].flat().map(String);
@@ -218,9 +219,8 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
         shown.lens = args.lens ?? (shown.featureId ? 'features' : shown.dagMode ? 'dag' : shown.nodeId ? 'flow' : undefined);
         if (!shown.lens) delete shown.lens;
         await postNavigation(shown, stateDirectory);
-        const open = await panelSeen(undefined, stateDirectory);
-        if (!open) await openPanel().catch(() => {});
-        return {shown:{...shown, project:row.name}, panel:open ? 'open' : 'opening'};
+        await bringForward(shown.project, row.name);
+        return {shown:{...shown, project:row.name}};
       }
       default: throw fail(`Unknown tool ${name}`);
     }

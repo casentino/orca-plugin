@@ -61,6 +61,13 @@ async function tabId(file) {
 async function show(folder, name) {
   // A merged view has a name and no folder of its own.
   const root = name ? folder : await realpath(folder);
+  // Asked from the window itself (its tabs' folder is the focused workspace): just bring it forward.
+  if (!name && root === await realpath(TAB_FOLDER).catch(() => null)) {
+    const {windows} = await cli('window', 'list');
+    const open = windows.find(w => w.kind === 'tab' && w.claims.some(c => c.workspaceKey?.endsWith(`::${TAB_FOLDER}`)))?.windowKey;
+    if (open) return void await cli('window', 'focus', open);
+    throw Object.assign(Error('Pick a project in Orca first, then open Graph Studio'), {code:'action_failed'});
+  }
   const {worktrees} = await cli('worktree', 'list'), {repos} = await cli('repo', 'list');
   let found = null;
   if (!name) {

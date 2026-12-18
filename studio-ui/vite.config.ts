@@ -16,7 +16,6 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       input: {
-        panel: path.resolve(__dirname, 'panel.html'),
         editor: path.resolve(__dirname, 'editor.html'),
         tab: path.resolve(__dirname, 'tab.html')
       },

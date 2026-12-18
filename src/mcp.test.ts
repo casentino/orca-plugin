@@ -25,17 +25,17 @@ async function setup(options:any={}){
       'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
       'views.list':async({project}:any)=>[{id:'saved-0001',name:'checkout flow '+(project??'everywhere'),memo:'m',lens:'flow',createdAt:1,updatedAt:2}],
-      'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat}}),
+      'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project'}}),
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
       'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[]}:null,
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
-  let opened=0
-  const tools=createTools({studio,stateDirectory:state,openPanel:async()=>{opened++},version:'9.9.9',replyMs:150,pollMs:10,keepMs:0})
+  const shown:Array<[string,string]>=[]
+  const tools=createTools({studio,stateDirectory:state,openStudio:async(project:string,name:string)=>{shown.push([project,name])},version:'9.9.9',replyMs:150,pollMs:10,keepMs:0})
   const call=async(name:string,args:any={})=>tools.call(name,args)
-  return {dir,state,paths,calls,counts,call,tools,opened:()=>opened}
+  return {dir,state,paths,calls,counts,call,tools,opened:()=>shown.length,shown}
 }
 const json=(r:any)=>JSON.parse(r.text)
 const later=(ms:number)=>new Promise(done=>setTimeout(done,ms))
@@ -91,10 +91,10 @@ test('tools that need a secret or send code to Claude are left to the panel',asy
   }finally{await rm(dir,{recursive:true})}
 })
 test('a change waits for the person, and runs once when allowed',async()=>{
-  const {dir,state,counts,call,opened}=await setup()
+  const {dir,state,paths,counts,call,shown}=await setup()
   try{
     const first=await call('graph_sync',{project:'notes'})
-    assert.match(first.text,/again/);assert.equal(counts.sync,0);assert.equal(opened(),1)
+    assert.match(first.text,/again/);assert.equal(counts.sync,0);assert.deepEqual(shown,[[paths.notes,'notes']])
     const [asked]=await pendingApprovals(undefined,state)
     assert.equal(asked.what,'Sync')
     assert.equal(await answerApproval(asked.token,true,state),true)
@@ -112,16 +112,16 @@ test('a change the person refuses does not run',async()=>{
     assert.equal(refused.isError,true);assert.equal(counts.merge,0)
   }finally{await rm(dir,{recursive:true})}
 })
-test('showing something moves the sidebar panel, and opens it only when it is closed',async()=>{
-  const {dir,state,paths,call,opened}=await setup()
+test('showing something brings that project forward in the Graph Studio window, every time',async()=>{
+  const {dir,state,paths,call,shown}=await setup()
   try{
     await call('studio_show',{project:'app (feat/x)',node:'only'})
     const asked=await latestNavigation(state)
     assert.equal(asked.project,paths.feat);assert.equal(asked.nodeId,'only');assert.equal(asked.lens,'flow')
-    assert.equal(opened(),1)
+    assert.deepEqual(shown,[[paths.feat,'app (feat/x)']])
     await beat(state)
     await call('studio_show',{project:'notes',lens:'radar'})
-    assert.equal(opened(),1);assert.equal((await latestNavigation(state)).lens,'radar')
+    assert.deepEqual(shown[1],[paths.notes,'notes']);assert.equal((await latestNavigation(state)).lens,'radar')
   }finally{await rm(dir,{recursive:true})}
 })
 test('outside Orca\'s panel, projects come from the orca command',async()=>{
@@ -174,7 +174,7 @@ test('a failed read is tried again on the next call',async()=>{
   }finally{await rm(dir,{recursive:true})}
 })
 test('saved views can be listed, read as text, opened in the panel and saved from a flow',async()=>{
-  const {dir,state,paths,calls,call,tools,opened}=await setup()
+  const {dir,state,paths,calls,call,tools,shown}=await setup()
   try{
     for(const name of ['views_list','views_read','views_open','views_save'])assert.equal(tools.list().some((t:any)=>t.name===name),true,name)
     assert.equal(json(await call('views_list',{}))[0].name,'checkout flow everywhere')
@@ -183,7 +183,7 @@ test('saved views can be listed, read as text, opened in the panel and saved fro
     assert.equal(read.text,'# checkout flow\n\n- start()')
     await call('views_open',{id:'saved-0001'})
     const asked=await latestNavigation(state)
-    assert.equal(asked.project,paths.feat);assert.equal(asked.savedId,'saved-0001');assert.equal(opened(),1)
+    assert.equal(asked.project,paths.feat);assert.equal(asked.savedId,'saved-0001');assert.deepEqual(shown.at(-1),[paths.feat,'checkout flow project'])
     assert.equal(json(await call('views_save',{node:'only',up:true,name:'how only works',memo:'found it'})).id,'saved-0002')
     const {save}=calls.find((c:any)=>c.save)
     assert.equal(save.workspaceId,'n');assert.equal(save.name,'how only works');assert.equal(save.memo,'found it')

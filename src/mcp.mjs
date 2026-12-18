@@ -1,7 +1,8 @@
 import {publish} from './navigation.mjs';
 import {createInterface} from 'node:readline';
 import {readFile,realpath} from 'node:fs/promises';
-import {createCliHost,runOrca} from './cli-host.mjs';
+import {createCliHost} from './cli-host.mjs';
+import {openWindow} from './window.mjs';
 import {createStudio} from './core.mjs';
 import {createTools} from './mcp-tools.mjs';
 import {graphLocation,readableGraph} from './location.mjs';
@@ -14,11 +15,12 @@ const fields={
   graphify_show_community:['community'],
   graphify_get_context:['node']
 };
-const VERSION='0.25.0';
+const VERSION='0.26.0';
 // The studio's own features, run in this process: the plugin's worker may be asleep.
 const tools=createTools({
   studio:createStudio({host:createCliHost(),log:line=>process.stderr.write(line+'\n')}),
-  openPanel:()=>runOrca(['plugin','open','casentino.graph-studio','--panel','graph-studio']),
+  // The project's tab in the Graph Studio window; a merged view is named, having no folder of its own.
+  openStudio:(project,name)=>project.startsWith('merged:') ? openWindow(project,name) : openWindow(project),
   version:VERSION
 });
 async function dispatch(method,params){

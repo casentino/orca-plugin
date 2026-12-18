@@ -176,6 +176,15 @@ test('a panel that was just opened shows the request that opened it, but not an 
   assert.equal(requestToApply('a',{token:'b',at:now-60_000},now),true)
   assert.equal(requestToApply('a',null,now),false)
 })
+test('a tab in the Graph Studio window shows only what an agent asked for its own project',async()=>{
+  const {requestToApply}=await import('../studio-ui/src/utils/agentRequest.ts')
+  const now=Date.now(),asked=(workspaceId:string)=>({token:'b',at:now,payload:{workspaceId}})
+  assert.equal(requestToApply('a',asked('mine'),now,'mine'),true)
+  assert.equal(requestToApply('a',asked('other'),now,'mine'),false)
+  assert.equal(requestToApply(undefined,asked('other'),now,'mine'),false)
+  // Before the tab knows its project it takes nothing.
+  assert.equal(requestToApply('a',asked('mine'),now,null),false)
+})
 
 test('the saved list filters by words and project, and never shows a view the filter hides',async()=>{
   const {filterSaved,pickSaved}=await import('../studio-ui/src/utils/saved.ts')
