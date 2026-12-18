@@ -6,6 +6,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createSyncer} from './autosync.mjs';
+import {withLock} from './lock.mjs';
 import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
@@ -275,8 +276,13 @@ export function createStudio({host, log = () => {}}) {
 
   // Sync re-reads changed files only; Scan starts over. Both write outside the project.
   async function scan(root, full, extra = {}) {
-    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
+    const {directory} = graphLocation(root);
     await mkdir(directory, {recursive:true, mode:0o700});
+    // The panel's worker and an agent's MCP server must not run graphify on one project at once.
+    return withLock(path.join(directory, 'scan.lock'), () => scanNow(root, full, extra), {staleMs:SCAN_LIMIT_MS + 60_000});
+  }
+  async function scanNow(root, full, extra) {
+    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
     if (extra.reset) await rm(path.join(path.dirname(file), BUILD_OPTIONS), {force:true});
     let output;
     try { output = (await run('graphify', ['extract', root, ...(extra.documents ? [] : ['--code-only']), '--out', directory, ...(full ? ['--force'] : []), ...(extra.args ?? [])], options)).stdout.slice(-2000); }
