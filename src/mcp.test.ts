@@ -24,6 +24,9 @@ async function setup(options:any={}){
       'workspaces.merge':async({workspaceIds}:any)=>{counts.merge++;return {id:'merged:'+workspaceIds.join(',')}},
       'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
+      'views.list':async({workspaceId}:any)=>[{id:'saved-0001',name:'checkout flow '+workspaceId,memo:'m',lens:'flow',createdAt:1,updatedAt:2}],
+      'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
+      'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
@@ -166,5 +169,21 @@ test('a failed read is tried again on the next call',async()=>{
   try{
     assert.equal((await call('graph_search',{query:'q'})).isError,true)
     assert.equal((await call('graph_search',{query:'q'})).isError,undefined)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('saved views can be listed, read as text, opened in the panel and saved from a flow',async()=>{
+  const {dir,state,paths,calls,call,tools,opened}=await setup()
+  try{
+    for(const name of ['views_list','views_read','views_open','views_save'])assert.equal(tools.list().some((t:any)=>t.name===name),true,name)
+    assert.equal(json(await call('views_list',{}))[0].name,'checkout flow n')
+    const read=await call('views_read',{id:'saved-0001'})
+    assert.equal(read.text,'# checkout flow\n\n- start()')
+    await call('views_open',{project:'app (feat/x)',id:'saved-0001'})
+    const asked=await latestNavigation(state)
+    assert.equal(asked.project,paths.feat);assert.equal(asked.savedId,'saved-0001');assert.equal(opened(),1)
+    assert.equal(json(await call('views_save',{node:'only',up:true,name:'how only works',memo:'found it'})).id,'saved-0002')
+    const {save}=calls.find((c:any)=>c.save)
+    assert.equal(save.workspaceId,'n');assert.equal(save.name,'how only works');assert.equal(save.memo,'found it')
+    assert.equal(save.view.lens,'flow');assert.equal(save.view.dagFocusNodeId,'only');assert.deepEqual(save.view.flow,{up:true,toggled:{},openAll:true})
   }finally{await rm(dir,{recursive:true})}
 })
