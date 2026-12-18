@@ -51,3 +51,15 @@ test('a base belongs to the app that names it, and a base that misses falls back
   const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
   assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`),['web::w > api::endpoint:GET /advertisements/events/{pk}/winners/delivery/','web::o > api::endpoint:GET /api/orders/mine'])
 })
+test('makeEntry endpoints take the method from the flow they are in',()=>{
+  assert.deepEqual(short("const postGenerateDownloadInfo = flow(\n  liftPromiseReturn(makeEntry.ENDPOINT_AND_BODY('/file-storage/generate-download-info', (p) => JSON.stringify(p))),\n  POST,\n  fetchADAdminAPI,\n);"),['POST /file-storage/generate-download-info postGenerateDownloadInfo'])
+  assert.deepEqual(short("export const getCoupons = flow(\n  liftPromiseReturn(makeEntry.ENDPOINT_PARAM((p: Params) => `/coupons?${toQueryString(p)}`)),\n  GET,\n  fetchADAdminAPI,\n);"),['GET /coupons getCoupons'])
+  assert.deepEqual(short("export const getMe = flow(makeEntry.ENDPOINT_ONLY('/me'), fetchADAdminAPI);"),['GET /me getMe'],'no method in the flow: the name says it')
+  assert.deepEqual(short("export const putItem = flow(makeEntry.ENDPOINT_PARAM_AND_BODY(({ id }) => `/items/${id}`, (b) => b), PUT, fetchADAdminAPI);"),['PUT /items/{} putItem'])
+})
+test('a download button\'s endpoint prop is a call, with or without its leading slash',()=>{
+  assert.deepEqual(short("export function Detail({ watchedId }) {\n  return <FileDownloadButton endpoint={`calculate/curator-settlements/${watchedId}/excel-export`} method=\"get\" isRemoveTrailingSlash />;\n}"),['GET /calculate/curator-settlements/{}/excel-export Detail'])
+  assert.deepEqual(short("export function List() {\n  return (\n    <FileDownloadButton endpoint={`/calculate/curator-settlements/excel-export?${toQueryString({ a })}`} />\n  );\n}"),['GET /calculate/curator-settlements/excel-export List'])
+  assert.deepEqual(short("export function Point() { return <FileDownloadButton endpoint=\"/calculates/point-stat/detail/export\" ext=\"xlsx\" method=\"post\" />; }"),['POST /calculates/point-stat/detail/export Point'])
+  assert.deepEqual(short("export function Nav() { return <Link to=\"/calculates\" /> }"),[],'a route is not a call')
+})

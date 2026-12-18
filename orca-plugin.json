@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "graph-studio",
   "name": "Local Graph Studio",
-  "version": "0.28.2",
+  "version": "0.29.0",
   "description": "Code graph exploration on this computer. Graphs stay in your home folder. It uses the network to update itself, which you can turn off, and for the GitHub and AI naming tools when you run them.",
   "engines": {
     "orca": ">=1.4.276"

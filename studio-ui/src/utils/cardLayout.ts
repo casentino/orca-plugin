@@ -2,7 +2,7 @@
 import type { CardRow, CardsResult, FileCard } from './../protocol';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
-import { nestByRepo, unnest, type Place, type RepoBox } from './repos.js';
+import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
 
 export const CARD_WIDTH = 296;
@@ -185,6 +185,13 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
       targets: [port('in', link.toFile, handle.get(link.to) ?? MORE)]
     }))
   };
-  const placed = await elk.layout(byRepo ? nestByRepo(graph) : graph);
-  return unnest(placed as Parameters<typeof unnest>[0]);
+  // Several repositories: each laid out in its own box, then the boxes, callers of an API on the left.
+  const parts = byRepo ? repoParts(graph.children ?? [], result.links.map((link, i) => ({ ...graph.edges![i], sources: graph.edges![i].sources!, targets: graph.edges![i].targets!, fromFile: link.fromFile, toFile: link.toFile })), graph.layoutOptions ?? {}) : null;
+  if (!parts) return { places: flatPlaces((await elk.layout(graph)) as Parameters<typeof flatPlaces>[0]), boxes: [] };
+  const laid = await Promise.all(parts.map(async ({ repo, graph: part }) => {
+    const placedPart = await elk.layout({ ...part, edges: part.edges.map(({ id, sources, targets }) => ({ id, sources, targets })) } as ElkNode);
+    return { repo, laid: placedPart as Parameters<typeof joinRepos>[0][number]['laid'] };
+  }));
+  const root = await elk.layout(repoRoot(laid, result.links, { ...graph.layoutOptions, 'elk.spacing.nodeNode': '40' }) as ElkNode);
+  return joinRepos(laid, root as Parameters<typeof joinRepos>[1]);
 }

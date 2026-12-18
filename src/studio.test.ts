@@ -199,22 +199,30 @@ test('the saved list filters by words and project, and never shows a view the fi
   assert.equal(pickSaved([],'3'),null)
 })
 
-test('a merged drawing puts each repository in a box of its own, around only its cards',async()=>{
-  const {repoOf,nestByRepo,unnest}=await import('../studio-ui/src/utils/repos.ts')
+test('a merged drawing lays out each repository alone, then puts the callers of an API left of what answers it',async()=>{
+  const {repoOf,repoParts,repoRoot,joinRepos}=await import('../studio-ui/src/utils/repos.ts')
   assert.equal(repoOf('fe/apps/a.ts'),'fe')
   const child=(id:string)=>({id,width:296,height:80})
-  const graph={id:'root',layoutOptions:{'elk.direction':'RIGHT'},children:['fe/a.ts','cms/v.py','fe/b.ts'].map(child),edges:[]}
-  const nested=nestByRepo(graph)
-  assert.equal(nested.layoutOptions['elk.hierarchyHandling'],'INCLUDE_CHILDREN')
-  assert.deepEqual(nested.children.map((c:any)=>[c.id,c.children.map((k:any)=>k.id)]),[['repo:fe',['fe/a.ts','fe/b.ts']],['repo:cms',['cms/v.py']]])
-  assert.equal(nestByRepo({...graph,children:[child('fe/a.ts'),child('fe/b.ts')]}).children.length,2,'one repository is drawn without a box')
-  const placed={id:'root',children:[{id:'repo:fe',x:10,y:20,width:400,height:300,children:[{id:'fe/a.ts',x:5,y:40,height:80},{id:'fe/b.ts',x:5,y:140,height:80}]},{id:'repo:cms',x:500,y:0,width:320,height:150,children:[{id:'cms/v.py',x:12,y:40,height:90}]}]}
-  const {places,boxes}=unnest(placed)
-  assert.deepEqual(places.get('fe/b.ts'),{x:15,y:160,height:80})
-  assert.deepEqual(places.get('cms/v.py'),{x:512,y:40,height:90})
-  assert.deepEqual(boxes,[{repo:'fe',x:10,y:20,width:400,height:300},{repo:'cms',x:500,y:0,width:320,height:150}])
-  const flat=unnest({id:'root',children:[{id:'fe/a.ts',x:1.4,y:2.6,height:80}]})
-  assert.deepEqual([flat.places.get('fe/a.ts'),flat.boxes],[{x:1,y:3,height:80},[]])
+  const edge=(id:string,from:string,to:string)=>({id,sources:[`out|${from}|r`],targets:[`in|${to}|r`],fromFile:from,toFile:to})
+  const children=['cms/v.py','fe/a.ts','fe/b.ts','api/u.py'].map(child)
+  const edges=[edge('l0','fe/b.ts','fe/a.ts'),edge('l1','fe/a.ts','cms/v.py'),edge('l2','cms/v.py','fe/b.ts')]
+  assert.equal(repoParts(children.slice(1,3),edges,{}),null,'one repository needs no boxes')
+  const parts=repoParts(children,edges,{'elk.direction':'RIGHT'})!
+  assert.deepEqual(parts.map((p:any)=>[p.repo,p.graph.children.map((c:any)=>c.id),p.graph.edges.map((e:any)=>e.id)]),[['cms',['cms/v.py'],[]],['fe',['fe/a.ts','fe/b.ts'],['l0']],['api',['api/u.py'],[]]])
+  assert.match(parts[0].graph.layoutOptions['elk.padding'],/top=/)
+  const laid=parts.map((p:any,i:number)=>({repo:p.repo,laid:{id:p.repo,width:300+i,height:100+i,children:p.graph.children.map((c:any,k:number)=>({...c,x:18,y:34+k*90}))}}))
+  const links=[{fromFile:'fe/a.ts',toFile:'cms/v.py',relation:'calls_api'},{fromFile:'cms/v.py',toFile:'fe/b.ts',relation:'calls'},{fromFile:'fe/b.ts',toFile:'fe/a.ts',relation:'calls'}]
+  const root=repoRoot(laid,links,{'elk.direction':'RIGHT'})
+  const of=(id:string)=>root.children.find((c:any)=>c.id===id)
+  assert.equal(of('repo:fe').layoutOptions['elk.layered.layering.layerConstraint'],'FIRST','what calls an API is drawn first, on the left')
+  assert.equal(of('repo:cms').layoutOptions['elk.layered.layering.layerConstraint'],'LAST')
+  assert.equal(of('repo:api').layoutOptions?.['elk.layered.layering.layerConstraint'],undefined)
+  assert.deepEqual([of('repo:cms').width,of('repo:fe').height],[300,101])
+  assert.deepEqual(root.edges.map((e:any)=>`${e.sources[0]}>${e.targets[0]}`).sort(),['repo:cms>repo:fe','repo:fe>repo:cms'])
+  const {places,boxes}=joinRepos(laid,{id:'root',children:[{id:'repo:fe',x:10,y:20},{id:'repo:cms',x:500,y:0},{id:'repo:api',x:500,y:200}]})
+  assert.deepEqual(places.get('fe/b.ts'),{x:28,y:144,height:80})
+  assert.deepEqual(places.get('cms/v.py'),{x:518,y:34,height:80})
+  assert.deepEqual(boxes.find((b:any)=>b.repo==='fe'),{repo:'fe',x:10,y:20,width:301,height:101})
 })
 
 test('a flow step names its repository where the flow crosses into another one',async()=>{

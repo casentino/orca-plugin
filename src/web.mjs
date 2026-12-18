@@ -3,9 +3,9 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 2;
+export const WEB_VERSION = 3;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
-const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
+const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
 
 /** Text in quotes with what surrounds it: the brackets it sits in and the names being declared there. Comments are passed over. */
@@ -74,19 +74,35 @@ function method(text, item) {
 }
 
 /** The calls in one file: `{method, path, partial, line, names}`. A null method was not to be found. */
+// `makeEntry.ENDPOINT_PARAM((p: P) => `/x`)`: the address, or what the function given first returns.
+const ENTRY = /\bmakeEntry\.\w+\s*\(\s*(?:(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^=()]*)?=>\s*)?$/;
+// `<FileDownloadButton endpoint="/x" method="get" />`
+const PROP = /\bendpoint\s*=\s*\{?\s*$/;
+const ASKED = /\burl\s*:\s*$|\bfetch\s*(<[^()]*>)?\(\s*$|\.(get|post|put|patch|delete)\s*(<[^()]*>)?\(\s*$/;
+
+/** The method a JSX element says in its `method` prop; a download is a GET. */
+function tagMethod(text, item) {
+  const start = text.lastIndexOf('<', item.at), end = text.indexOf('>', item.end);
+  const said = /\bmethod\s*=\s*\{?\s*['"`](get|post|put|patch|delete)['"`]/i.exec(text.slice(start < 0 ? item.at : start, end < 0 ? undefined : end));
+  return said ? said[1].toUpperCase() : 'GET';
+}
+
 export function callsIn(text) {
   const calls = [];
   for (const item of literals(text)) {
     let value = item.value.trim();
+    const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before);
+    // A prop can leave out the first slash.
+    if (prop && /^[\w][\w.-]*\//.test(value)) value = `/${value}`;
     const versioned = /^(?:https?:\/\/[^/?#]*|\{\})?(\/v\d+\/[^\s]*)$/.exec(value);
     const asked = versioned ? null : /^(?:\{\})?(\/[\w{][^\s]*)$/.exec(value);
-    if (!versioned && !(asked && /\burl\s*:\s*$|\bfetch\s*(<[^()]*>)?\(\s*$|\.(get|post|put|patch|delete)\s*(<[^()]*>)?\(\s*$/.test(text.slice(Math.max(0, item.at - 200), item.at)))) continue;
+    if (!versioned && !(asked && (ASKED.test(before) || ENTRY.test(before) || prop))) continue;
     value = (versioned ?? asked)[1].replace(/[?#].*$/, '');
     if (value.endsWith('/') && /^\s*\+/.test(text.slice(item.end + 1, item.end + 20))) value += '{}';
     // `/reviews${query}`: what is glued to the last word is the query.
     value = value.replace(/([\w-])\{\}$/, '$1');
     if (!/\/[\w-]/.test(value.replace(/^\/v\d+/, ''))) continue;
-    calls.push({method:method(text, item), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names});
+    calls.push({method:prop ? tagMethod(text, item) : method(text, item), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names});
   }
   return calls;
 }

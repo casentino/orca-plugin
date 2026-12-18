@@ -26,43 +26,86 @@ interface LaidNode {
 export const repoOf = (file: string): string => file.split('/')[0] ?? '';
 const BOX = 'repo:';
 
-/** Wraps the cards of each repository in a node of its own, so the layout keeps them together. One repository needs no box. */
-export function nestByRepo<T extends LaidNode>(graph: T): T {
+export interface CardEdge {
+  id: string;
+  sources: string[];
+  targets: string[];
+  fromFile: string;
+  toFile: string;
+}
+export interface RepoLink {
+  fromFile: string;
+  toFile: string;
+  relation: string;
+}
+type Laid = { repo: string; laid: LaidNode };
+
+/** Each repository's cards with the lines among them, to lay out alone in its box. Null when there is only one repository. */
+export function repoParts(children: LaidNode[], edges: CardEdge[], options: Record<string, string>): Array<{ repo: string; graph: LaidNode & { edges: CardEdge[] } }> | null {
   const byRepo = new Map<string, LaidNode[]>();
-  for (const child of graph.children ?? []) {
+  for (const child of children) {
     const repo = repoOf(child.id);
     (byRepo.get(repo) ?? byRepo.set(repo, []).get(repo)!).push(child);
   }
-  if (byRepo.size < 2) return graph;
+  if (byRepo.size < 2) return null;
+  return [...byRepo].map(([repo, cards]) => ({
+    repo,
+    graph: {
+      id: repo,
+      layoutOptions: { ...options, 'elk.padding': `[top=${BOX_TOP},left=${BOX_SIDE},bottom=${BOX_SIDE},right=${BOX_SIDE}]` },
+      children: cards,
+      edges: edges.filter((e) => repoOf(e.fromFile) === repo && repoOf(e.toFile) === repo)
+    }
+  }));
+}
+
+/** The boxes as one drawing: a repository that calls another's API goes in the first column, one that only answers in the last. */
+export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<string, string>): LaidNode & { edges: Array<{ id: string; sources: string[]; targets: string[] }> } {
+  const calls = new Set<string>();
+  const answers = new Set<string>();
+  const pairs = new Set<string>();
+  for (const link of links) {
+    const from = repoOf(link.fromFile);
+    const to = repoOf(link.toFile);
+    if (from === to) continue;
+    pairs.add(`${from}\n${to}`);
+    if (link.relation === 'calls_api') {
+      calls.add(from);
+      answers.add(to);
+    }
+  }
+  const side = (repo: string) => (calls.has(repo) && !answers.has(repo) ? 'FIRST' : answers.has(repo) && !calls.has(repo) ? 'LAST' : null);
   return {
-    ...graph,
-    // Lines between cards in different boxes are laid out with the whole drawing.
-    layoutOptions: { ...graph.layoutOptions, 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' },
-    children: [...byRepo].map(([repo, children]) => ({
-      id: BOX + repo,
-      layoutOptions: { ...graph.layoutOptions, 'elk.padding': `[top=${BOX_TOP},left=${BOX_SIDE},bottom=${BOX_SIDE},right=${BOX_SIDE}]` },
-      children
-    }))
+    id: 'root',
+    layoutOptions: options,
+    children: parts.map(({ repo, laid }) => {
+      const constraint = side(repo);
+      return { id: BOX + repo, width: laid.width ?? 0, height: laid.height ?? 0, ...(constraint && { layoutOptions: { 'elk.layered.layering.layerConstraint': constraint } }) };
+    }),
+    edges: [...pairs].map((pair, i) => {
+      const [from, to] = pair.split('\n');
+      return { id: `r${i}`, sources: [BOX + from], targets: [BOX + to] };
+    })
   };
 }
 
 /** Where each card ended up in the whole drawing, and the boxes around them. */
-export function unnest(placed: LaidNode): { places: Map<string, Place>; boxes: RepoBox[] } {
+export function joinRepos(parts: Laid[], root: LaidNode): { places: Map<string, Place>; boxes: RepoBox[] } {
   const places = new Map<string, Place>();
   const boxes: RepoBox[] = [];
-  const put = (node: LaidNode, x: number, y: number) =>
-    places.set(node.id, { x: Math.round(x + (node.x ?? 0)), y: Math.round(y + (node.y ?? 0)), height: node.height ?? 0 });
-  for (const child of placed.children ?? []) {
-    if (!child.id.startsWith(BOX) || !child.children) {
-      put(child, 0, 0);
-      continue;
-    }
-    const x = child.x ?? 0;
-    const y = child.y ?? 0;
-    boxes.push({ repo: child.id.slice(BOX.length), x: Math.round(x), y: Math.round(y), width: Math.round(child.width ?? 0), height: Math.round(child.height ?? 0) });
-    for (const card of child.children) put(card, x, y);
+  for (const { repo, laid } of parts) {
+    const at = root.children?.find((c) => c.id === BOX + repo);
+    const x = Math.round(at?.x ?? 0);
+    const y = Math.round(at?.y ?? 0);
+    boxes.push({ repo, x, y, width: Math.round(laid.width ?? 0), height: Math.round(laid.height ?? 0) });
+    for (const card of laid.children ?? []) places.set(card.id, { x: Math.round(x + (card.x ?? 0)), y: Math.round(y + (card.y ?? 0)), height: card.height ?? 0 });
   }
   return { places, boxes };
+}
+
+/** A drawing with no boxes: where each card is. */
+export function flatPlaces(placed: LaidNode): Map<string, Place> {
+  return new Map((placed.children ?? []).map((child) => [child.id, { x: Math.round(child.x ?? 0), y: Math.round(child.y ?? 0), height: child.height ?? 0 }]));
 }
 
 /** The repository a flow step is in, when it is not the one the step before it was in: where the flow crosses over. */
