@@ -267,3 +267,13 @@ test('a linked code\'s place opens at its line',async()=>{
   assert.equal(lineOf(undefined),undefined)
   assert.equal(lineOf('top'),undefined)
 })
+test('in the whole summary every address of the list counts as drawn, and unticking one draws the rest',async()=>{
+  const {entryOn,entryToggle}=await import('../studio-ui/src/utils/entries.ts')
+  const all=['a','b','c']
+  assert.equal(entryOn([],'b'),true,'nothing picked: the summary stands for all')
+  assert.equal(entryOn(['a'],'b'),false);assert.equal(entryOn(['a'],'a'),true)
+  assert.deepEqual(entryToggle([],all,'b'),['a','c'])
+  assert.deepEqual(entryToggle(['a','b'],all,'b'),['a']);assert.deepEqual(entryToggle(['a'],all,'c'),['a','c'])
+  assert.deepEqual(entryToggle(['a'],all,'a'),[],'the last one unticked is the summary again')
+  assert.deepEqual(entryToggle([],['a'],'a'),[],'a list of one stays the summary')
+})

@@ -1,6 +1,7 @@
 // Written for this plugin: every address, screen or page of the picked domains, beside the drawing. One or more can be drawn.
 import { Fragment, useState } from 'react';
 import type { FeatureEntry } from './../protocol';
+import { entryOn, entryToggle } from '../utils/entries';
 
 const PARTS: Array<[string | null, string]> = [
   ['public', '공개'],
@@ -26,14 +27,16 @@ export function EntryList({ groups, selected, onSelect }: EntryListProps) {
   const wanted = query.trim().toLowerCase();
   const all = groups.flatMap((group) => group.entries);
   const noun = all.some((entry) => entry.type === 'endpoint') ? 'API' : '화면';
-  const toggle = (id: string) => onSelect(selected.includes(id) ? selected.filter((other) => other !== id) : [...selected, id]);
+  const ids = all.flatMap((entry) => (entry.id ? [entry.id] : []));
+  const whole = selected.length === 0;
+  const toggle = (id: string) => onSelect(entryToggle(selected, ids, id));
 
   const row = (entry: FeatureEntry) => {
     const [, method, path] = /^([A-Z]+) (.*)$/.exec(entry.label) ?? [null, null, entry.label];
-    const on = entry.id !== null && selected.includes(entry.id);
+    const on = entry.id !== null && entryOn(selected, entry.id);
     return (
-      <div key={`${entry.id}|${entry.label}`} className={`gs-entry${on ? ' gs-entry--on' : ''}`}>
-        <input type="checkbox" checked={on} disabled={!entry.id} data-tip={on ? '그림에서 뺍니다.' : '지금 그림에 더합니다.'} aria-label={`${entry.label} 같이 그리기`} onChange={() => entry.id && toggle(entry.id)} />
+      <div key={`${entry.id}|${entry.label}`} className={`gs-entry${on && !whole ? ' gs-entry--on' : ''}`}>
+        <input type="checkbox" checked={on} disabled={!entry.id} data-tip={whole ? '전체 요약에서 이것만 빼고 나머지를 그립니다.' : on ? '그림에서 뺍니다.' : '지금 그림에 더합니다.'} aria-label={`${entry.label} 같이 그리기`} onChange={() => entry.id && toggle(entry.id)} />
         <button type="button" disabled={!entry.id} data-tip={`${entry.label}\n눌러서 이것이 거치는 코드만 그립니다.`} onClick={() => entry.id && onSelect([entry.id])}>
           {method && <b className={`gs-method gs-method--${method.toLowerCase()}`}>{method}</b>}
           <span>
