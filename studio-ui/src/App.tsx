@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNotes } from './utils/useNotes.js';
+import { popSpot, pushSpot, type Spot } from './utils/backStack.js';
 import type {
   AgentApproval,
   CardsViewState,
@@ -96,6 +97,8 @@ export function App({ bridge: providedBridge }: AppProps) {
   }, []);
 
   const pinnedIds = useMemo(() => new Set(pinnedNodes.map((n) => n.id)), [pinnedNodes]);
+  // Places to go back to after moving to linked code from the inspector.
+  const [backStack, setBackStack] = useState<Spot[]>([]);
   const [nodeComment, setNodeComment] = useState<{ id: string; text: string | null } | null>(null);
   // The comment in the source of the code shown in the inspector.
   useEffect(() => {
@@ -238,6 +241,7 @@ export function App({ bridge: providedBridge }: AppProps) {
           setDagFocusNodeId(null);
           setDagTargetNodeId(null);
           setDagCommunityId(null);
+          setBackStack([]);
           setActiveLanguage(null);
           setActiveFolder(null);
           setPinnedNodes([]);
@@ -296,6 +300,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
         if (nav.workspaceId && nav.workspaceId !== activeWorkspaceIdRef.current) {
           setPinnedNodes([]);
+          setBackStack([]);
           if (!nav.nodeId) {
             setSelectedNodeId(null);
             setNodeDetail(null);
@@ -509,6 +514,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setDagFocusNodeId(null);
       setDagTargetNodeId(null);
       setDagCommunityId(null);
+      setBackStack([]);
       setActiveLanguage(null);
       setActiveFolder(null);
       setPinnedNodes([]);
@@ -522,6 +528,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setSelectedNodeId(null);
       setDagFocusNodeId(null);
       setDagCommunityId(null);
+      setBackStack([]);
       setActiveLanguage(lang);
       void loadWorkspaceGraph(activeWorkspaceId || undefined, null, {
         language: lang,
@@ -536,6 +543,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setSelectedNodeId(null);
       setDagFocusNodeId(null);
       setDagCommunityId(null);
+      setBackStack([]);
       setActiveFolder(fld);
       void loadWorkspaceGraph(activeWorkspaceId || undefined, null, {
         language: activeLanguageRef.current,
@@ -841,8 +849,17 @@ export function App({ bridge: providedBridge }: AppProps) {
               onBlastRadius={(nodeId) => openInDag(nodeId, 'blast')}
               onShowFlow={openFlow}
               onSelectNeighbor={(id) => {
+                setBackStack((prev) => pushSpot(prev, { selected: selectedNodeId, focus: dagFocusNodeId, label: nodeDetail?.label ?? '' }));
                 setSelectedNodeId(id);
                 setDagFocusNodeId(id);
+              }}
+              back={backStack.length ? backStack[backStack.length - 1].label || '이전 코드' : null}
+              onBack={() => {
+                const { spot, rest } = popSpot(backStack);
+                if (!spot) return;
+                setBackStack(rest);
+                setSelectedNodeId(spot.selected);
+                setDagFocusNodeId(spot.focus);
               }}
               onToast={showToast}
               note={nodeDetail ? (notes[nodeDetail.id]?.text ?? '') : ''}

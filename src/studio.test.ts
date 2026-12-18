@@ -236,3 +236,18 @@ test('a note or comment under a card row pushes the rows below it down by its ow
   assert.deepEqual(rowMiddles(['a','b','more'],1,strips,46,26),[59+NOTE_HEIGHT,85+3*NOTE_HEIGHT,111+3*NOTE_HEIGHT])
   assert.equal(notesHeight(['a','b','more'],1,strips),3*NOTE_HEIGHT)
 })
+
+test('moving to linked code remembers where it came from, so it can go back step by step',async()=>{
+  const {pushSpot,popSpot}=await import('../studio-ui/src/utils/backStack.ts')
+  const spot=(id:string)=>({selected:id,focus:id,label:id+'()'})
+  let stack=pushSpot([],spot('a'))
+  stack=pushSpot(stack,spot('a'))
+  assert.equal(stack.length,1,'the same place twice is one step')
+  stack=pushSpot(stack,spot('b'))
+  const {spot:last,rest}=popSpot(stack)
+  assert.deepEqual([last?.selected,rest.length],['b',1])
+  assert.deepEqual(popSpot([]),{spot:null,rest:[]})
+  let long:any[]=[]
+  for(let i=0;i<40;i++)long=pushSpot(long,spot('n'+i))
+  assert.deepEqual([long.length,long[0].selected],[30,'n10'],'only the last 30 are kept')
+})

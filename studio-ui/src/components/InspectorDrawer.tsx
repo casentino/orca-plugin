@@ -1,6 +1,6 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
 import { useState } from 'react';
-import { ExternalLink, Flame, ListTree, Pin, StickyNote, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Flame, ListTree, Pin, StickyNote, X } from 'lucide-react';
 import { NoteEditor, NoteStrip } from './NoteEditor.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
@@ -25,6 +25,9 @@ interface InspectorDrawerProps {
   onSetNote: (id: string, text: string) => void;
   /** The comment above it in the source, if any. */
   comment?: string | null;
+  /** The code shown before moving here from a linked one; null when there is nothing to go back to. */
+  back?: string | null;
+  onBack?: () => void;
 }
 
 function renderGroupList(
@@ -94,7 +97,9 @@ export function InspectorDrawer({
   onToast,
   note,
   onSetNote,
-  comment
+  comment,
+  back,
+  onBack
 }: InspectorDrawerProps) {
   const [writing, setWriting] = useState<string | null>(null);
   if (!detail && !loading) return null;
@@ -121,6 +126,12 @@ export function InspectorDrawer({
             </div>
           )}
         </div>
+        {back && onBack && (
+          <button type="button" className="gs-btn" onClick={onBack} data-tip={`누르기 전에 보던 ${back}(으)로 돌아갑니다. 그림과 흐름도 그때로 돌아갑니다.`} aria-label={`${back}(으)로 돌아가기`}>
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>이전</span>
+          </button>
+        )}
         <button type="button" className="gs-btn" onClick={onClose} data-tip="코드 상세를 닫습니다." aria-label="Close inspector">
           <X size={14} aria-hidden="true" />
         </button>
