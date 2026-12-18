@@ -7,6 +7,7 @@ import type {
 } from './../protocol';
 import {
   Activity,
+  Bookmark,
   Download,
   ExternalLink,
   GitBranch,
@@ -23,7 +24,7 @@ import {
 import { MergeMenu } from './MergeMenu';
 import { workspaceTree } from '../utils/workspace';
 
-export type ActiveLens = 'features' | 'flow' | 'dag' | 'radar';
+export type ActiveLens = 'features' | 'flow' | 'dag' | 'radar' | 'saved';
 
 interface TopBarProps {
   workspaces: WorkspaceInfo[];
@@ -228,6 +229,16 @@ export function TopBar({
         >
           <Activity size={13} aria-hidden="true" />
           <span>{isCompact ? 'Radar' : 'Risk Radar'}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-tip="모든 프로젝트에서 저장한 화면을 모아 보고, 다시 열거나 이름과 메모를 고칩니다." aria-selected={activeLens === 'saved'}
+          className="gs-tab"
+          onClick={() => onChangeLens('saved')}
+        >
+          <Bookmark size={13} aria-hidden="true" />
+          <span>저장</span>
         </button>
       </nav>
 

@@ -6,7 +6,6 @@ import type {
   LensRestore,
   SavedView,
   SavedViewEntry,
-  SavedViewInfo,
   GraphSummary,
   HostBridge,
   NodeDetail,
@@ -24,7 +23,8 @@ import { RadarLens } from './components/RadarLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { ApprovalBar } from './components/ApprovalBar.js';
-import { SaveMenu } from './components/SaveMenu.js';
+import { SaveMenu, type OpenSaved } from './components/SaveMenu.js';
+import { SavedLens } from './components/SavedLens.js';
 import { Tooltips } from './components/Tooltips.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
 import { applyThemeMode, detectInitialTheme } from './utils/theme.js';
@@ -40,6 +40,8 @@ export function App({ bridge: providedBridge }: AppProps) {
   const exportFnRef = useRef<(() => Promise<void>) | null>(null);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
+  const workspacesRef = useRef(workspaces);
+  workspacesRef.current = workspaces;
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
   const activeWorkspaceIdRef = useRef<string>('');
   activeWorkspaceIdRef.current = activeWorkspaceId;
@@ -72,7 +74,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [pinnedNodes, setPinnedNodes] = useState<PinnedNodeItem[]>([]);
   const [canExport, setCanExport] = useState(false);
   // Saved views: the one on screen, and what each lens is handed back when one is opened.
-  const [savedView, setSavedView] = useState<SavedViewInfo | null>(null);
+  const [savedView, setSavedView] = useState<OpenSaved | null>(null);
   const [flowRestore, setFlowRestore] = useState<LensRestore<FlowViewState> | null>(null);
   const [cardsRestore, setCardsRestore] = useState<LensRestore<CardsViewState> | null>(null);
   const flowViewRef = useRef<(() => FlowViewState) | null>(null);
@@ -83,7 +85,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const registerCardsView = useCallback((read: (() => CardsViewState) | null) => {
     cardsViewRef.current = read;
   }, []);
-  const openSavedRef = useRef<(workspaceId: string, id: string) => void>(() => {});
+  const openSavedRef = useRef<(id: string) => void>(() => {});
   const [isCompact, setIsCompact] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 520 : false
   );
@@ -245,7 +247,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       } else if (event.type === 'approvals.changed') {
         setApprovals(event.approvals);
       } else if (event.type === 'graph.navigate' && event.payload.savedId) {
-        openSavedRef.current(event.payload.workspaceId ?? activeWorkspaceIdRef.current, event.payload.savedId);
+        openSavedRef.current(event.payload.savedId);
       } else if (event.type === 'graph.navigate') {
         const nav = event.payload;
         const nextLang = nav.language !== undefined ? nav.language : activeLanguageRef.current;
@@ -377,7 +379,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const collectView = useCallback(
     (): SavedView => ({
-      lens: activeLens,
+      lens: activeLens === 'saved' ? 'features' : activeLens,
       language: activeLanguageRef.current,
       folder: activeFolderRef.current,
       featureId,
@@ -410,7 +412,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       const token = Date.now();
       setFlowRestore(v.flow ? { token, state: v.flow } : null);
       setCardsRestore(v.cards ? { token, state: v.cards } : null);
-      setSavedView({ id: entry.id, name: entry.name, memo: entry.memo, lens: entry.lens, createdAt: entry.createdAt, updatedAt: entry.updatedAt });
+      setSavedView({ id: entry.id, name: entry.name, memo: entry.memo });
       const filtersChanged = v.language !== activeLanguageRef.current || v.folder !== activeFolderRef.current;
       setActiveLanguage(v.language);
       setActiveFolder(v.folder);
@@ -420,10 +422,14 @@ export function App({ bridge: providedBridge }: AppProps) {
     },
     [loadWorkspaceGraph]
   );
-  openSavedRef.current = (workspaceId: string, id: string) => {
+  // Opens in its own project, or its projects merged again; the list of projects learns a new merge.
+  openSavedRef.current = (id: string) => {
     void bridge
-      .request('views.get', { workspaceId, id })
-      .then(({ entry }) => {
+      .request('views.open', { id })
+      .then(async ({ workspaceId, entry }) => {
+        if (!workspacesRef.current.some((w) => w.id === workspaceId)) {
+          setWorkspaces(await bridge.request('workspaces.list', {}));
+        }
         applySaved(workspaceId, entry);
         showToast(`"${entry.name}"을 열었습니다`);
       })
@@ -604,15 +610,15 @@ export function App({ bridge: providedBridge }: AppProps) {
     <div ref={shellRef} className="gs-shell">
       <TopBar
         saveMenu={
-          summary?.loaded && !summary.workspaceId.startsWith('document:') ? (
+          summary?.loaded && !summary.workspaceId.startsWith('document:') && activeLens !== 'saved' ? (
             <SaveMenu
               bridge={bridge}
               workspaceId={summary.workspaceId}
               isCompact={isCompact}
               current={savedView}
-              defaultName={`${{ features: '기능', flow: '흐름', dag: 'Call Flow', radar: 'Radar' }[activeLens]}${nodeDetail?.label ? `: ${nodeDetail.label}` : ''}`}
+              defaultName={`${{ features: '기능', flow: '흐름', dag: 'Call Flow', radar: 'Radar', saved: '' }[activeLens]}${nodeDetail?.label ? `: ${nodeDetail.label}` : ''}`}
               collectView={collectView}
-              onOpen={(id) => openSavedRef.current(summary.workspaceId, id)}
+              onShowAll={() => setActiveLens('saved')}
               onSaved={setSavedView}
               onToast={showToast}
             />
@@ -624,7 +630,12 @@ export function App({ bridge: providedBridge }: AppProps) {
         capabilities={bridge.capabilities}
         summary={summary}
         activeLens={activeLens}
-        onChangeLens={setActiveLens}
+        onChangeLens={(lens) => {
+          // A saved view's opened steps and cards are put back once, not every time its tab comes back.
+          setFlowRestore(null);
+          setCardsRestore(null);
+          setActiveLens(lens);
+        }}
         onRefresh={() => void handleRefresh()}
         onSync={(mode) => void handleSync(mode)}
         onOpenWindow={
@@ -676,6 +687,18 @@ export function App({ bridge: providedBridge }: AppProps) {
       )}
 
       <main className="gs-main">
+        {activeLens === 'saved' ? (
+          <SavedLens
+            bridge={bridge}
+            currentId={savedView?.id ?? null}
+            onOpen={(id) => openSavedRef.current(id)}
+            onChanged={(id, info) => {
+              if (savedView?.id === id) setSavedView(info ? { id, name: info.name, memo: info.memo } : null);
+            }}
+            onToast={showToast}
+          />
+        ) : (
+          <>
         {/* Reads its own small files, so it works even when a merged map would be too large. */}
         {!loading && summary && showsFeatures && (
           <FeatureLens
@@ -827,6 +850,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onClose={() => setToolsOpen(false)}
               />
             )}
+          </>
+        )}
           </>
         )}
       </main>

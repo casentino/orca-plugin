@@ -940,43 +940,10 @@ span.gs-flow-fold {
   gap: 6px;
   justify-content: flex-end;
 }
-.gs-save-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-block-size: 240px;
-  overflow-y: auto;
-}
 .gs-save-empty {
   font-size: 11px;
   color: var(--gs-muted);
   padding: 4px 2px;
-}
-.gs-save-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 6px;
-}
-.gs-save-item[data-current='true'] {
-  background: color-mix(in srgb, var(--gs-accent) 12%, transparent);
-}
-.gs-save-open {
-  flex: 1;
-  min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 4px 6px;
-  border: 0;
-  background: transparent;
-  color: var(--gs-fg);
-  cursor: pointer;
-  text-align: start;
-}
-.gs-save-open:hover {
-  background: color-mix(in srgb, var(--gs-fg) 8%, transparent);
-  border-radius: 6px;
 }
 .gs-save-title {
   font-size: 12px;
@@ -988,4 +955,148 @@ span.gs-flow-fold {
 .gs-save-meta {
   font-size: 10.5px;
   color: var(--gs-muted);
+}
+
+/* The 저장 tab: every saved view, a list beside what the chosen one says. */
+.gs-saved {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.gs-saved--empty {
+  display: block;
+  padding: 24px;
+  color: var(--gs-muted);
+  font-size: 12.5px;
+}
+.gs-saved-side {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  border-inline-end: 1px solid var(--gs-border);
+}
+.gs-saved-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-block-end: 1px solid var(--gs-border);
+}
+.gs-saved-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-bg);
+  color: var(--gs-muted);
+}
+.gs-saved-search input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gs-fg);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.gs-saved-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gs-saved-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gs-fg);
+  text-align: start;
+  cursor: pointer;
+}
+.gs-saved-row:hover {
+  background: color-mix(in srgb, var(--gs-fg) 7%, transparent);
+}
+.gs-saved-row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--gs-accent) 16%, transparent);
+}
+.gs-saved-row[data-current='true'] .gs-save-title::after {
+  content: ' · 열림';
+  color: var(--gs-accent);
+  font-size: 10.5px;
+}
+.gs-saved-memo {
+  font-size: 11px;
+  color: var(--gs-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}
+.gs-saved-detail {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.gs-saved-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--gs-border);
+}
+.gs-saved-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+.gs-saved-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.gs-saved-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--gs-border);
+}
+.gs-saved-text {
+  flex: 1;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--gs-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--gs-fg);
+}
+.gs-save-all {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--gs-accent);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.gs-btn--danger {
+  border-color: #d9534f;
+  color: #ff8a85;
 }

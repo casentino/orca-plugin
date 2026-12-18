@@ -620,20 +620,30 @@ export interface GraphifyRpcMap {
     input: { workspaceIds: string[] };
     output: { id: string };
   };
+  /** Saved views from every project; with project (a folder or merged id), only those showing it. */
   'views.list': {
-    input: { workspaceId: string };
+    input: { project?: string };
     output: SavedViewInfo[];
   };
   'views.get': {
-    input: { workspaceId: string; id: string };
+    input: { id: string };
     output: { entry: SavedViewEntry; markdown: string };
+  };
+  /** Where a saved view opens now: its project, or its projects merged again. Fails naming closed ones. */
+  'views.open': {
+    input: { id: string };
+    output: { workspaceId: string; entry: SavedViewEntry };
   };
   'views.save': {
     input: { workspaceId: string; id?: string; name: string; memo: string; view: SavedView };
     output: { id: string };
   };
+  'views.update': {
+    input: { id: string; name: string; memo: string };
+    output: { ok: boolean };
+  };
   'views.remove': {
-    input: { workspaceId: string; id: string };
+    input: { id: string };
     output: { ok: boolean };
   };
   /** Names what was picked in one view as another view names it; what it lacks is left out. */
@@ -775,9 +785,12 @@ export interface SavedViewInfo {
   lens: string | null;
   createdAt: number;
   updatedAt: number;
+  /** A project's folder, or a merged id. */
+  project: string;
+  projectName: string;
+  roots: string[];
 }
 export interface SavedViewEntry extends SavedViewInfo {
-  project: string;
   view: SavedView;
   commit: string | null;
 }
