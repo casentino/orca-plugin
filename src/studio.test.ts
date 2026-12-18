@@ -111,6 +111,8 @@ test('the helper scripts are copied whole, with the launcher runnable',async()=>
     await installApp('1.2.3',folder)
     const names=await readdir(folder)
     for(const name of ['mcp.mjs','window.mjs','location.mjs','open-graph'])assert.equal(names.includes(name),true)
+    // The MCP server runs the studio's features from this copy, scans included.
+    for(const name of ['core.mjs','backend.py','features.py'])assert.equal(names.includes(name),true,name)
     assert.equal((await stat(join(folder,'open-graph'))).mode&0o111,0o111)
   }finally{await rm(folder,{recursive:true})}
 })

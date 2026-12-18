@@ -8,7 +8,7 @@ import {APP_FOLDER} from './location.mjs';
 export async function installApp(version, to = APP_FOLDER) {
   const from = path.dirname(fileURLToPath(import.meta.url));
   await mkdir(to, {recursive:true, mode:0o700});
-  const names = (await readdir(from)).filter(name => name.endsWith('.mjs') || name === 'open-graph');
+  const names = (await readdir(from)).filter(name => name.endsWith('.mjs') || name.endsWith('.py') || name === 'open-graph');
   for (const name of names) {
     const part = path.join(to, `.${name}.${process.pid}`);
     await copyFile(path.join(from, name), part);
