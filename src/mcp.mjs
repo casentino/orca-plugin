@@ -14,7 +14,7 @@ const fields={
   graphify_show_community:['community'],
   graphify_get_context:['node']
 };
-const VERSION='0.21.0';
+const VERSION='0.21.1';
 // The studio's own features, run in this process: the plugin's worker may be asleep.
 const tools=createTools({
   studio:createStudio({host:createCliHost(),log:line=>process.stderr.write(line+'\n')}),

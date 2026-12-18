@@ -169,6 +169,8 @@ test('a panel that was just opened shows the request that opened it, but not an 
   const {requestToApply}=await import('../studio-ui/src/utils/agentRequest.ts')
   const now=Date.now()
   assert.equal(requestToApply(undefined,{token:'a',at:now-5_000},now),true)
+  // The window was hidden: the first poll comes long after the panel loaded, and still shows it.
+  assert.equal(requestToApply(undefined,{token:'a',at:now+600_000},now),true)
   assert.equal(requestToApply(undefined,{token:'a',at:now-60_000},now),false)
   assert.equal(requestToApply('a',{token:'a',at:now},now),false)
   assert.equal(requestToApply('a',{token:'b',at:now-60_000},now),true)

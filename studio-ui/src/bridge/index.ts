@@ -166,6 +166,7 @@ export function detectHostBridge(): HostBridge {
   const followsAgents = surface === 'panel' && !ownWindow;
   // Undefined until the first poll, so a request made before the panel opened is not replayed.
   let lastRequest: string | null | undefined;
+  const loadedAt = Date.now();
   let lastApprovals = '';
 
   const poll = async (): Promise<void> => {
@@ -182,7 +183,7 @@ export function detectHostBridge(): HostBridge {
         lastApprovals = seen;
         emit({ type: 'approvals.changed', approvals });
       }
-      const fresh = requestToApply(lastRequest, result.request, Date.now());
+      const fresh = requestToApply(lastRequest, result.request, loadedAt);
       lastRequest = result.request?.token ?? null;
       if (fresh && result.request) {
         emit({ type: 'graph.navigate', payload: result.request.payload });
