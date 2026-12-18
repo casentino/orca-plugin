@@ -63,6 +63,9 @@ export default function activate(orca, {stateDirectory} = {}) {
   });
   handle('editor.open', async ({workspaceId, sourceFile, line}) => {
     const found = await studio.handlers['editor.resolve']({workspaceId, sourceFile});
+    // The tab opens in the file's own project: show that project first, or the tab is out of sight (merged views, another window).
+    const shown = await orca.host.call('workspace.readContext', {}).then(c => c?.workspaceId, () => null);
+    if (shown !== found.workspaceId) await orca.host.call('workspace.open', {workspaceId:found.workspaceId}).catch(() => {});
     await orca.host.call('editor.open', found);
     return {opened:true, note:`Opened ${sourceFile}${line ? ` — go to line ${line}` : ''}`};
   });

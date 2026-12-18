@@ -140,13 +140,16 @@ test('the worker merges projects, and opens a merged file in its own project',as
     if(method==='workspace.readContext')return {workspaceId:'web'}
     if(method==='workspace.list')return {workspaces:roots.map(path=>({id:basename(path),name:basename(path),path,branch:null,hostId:'local'}))}
     if(method==='editor.open'){opened.push(params);return {}}
+    if(method==='workspace.open'){opened.push({shown:params.workspaceId});return {}}
   }}})
   const {id}=await handlers['workspaces.merge']({workspaceIds:['web','api']})
   assert.equal((await handlers['workspaces.list']({})).find((w:any)=>w.id===id).hasGraph,true)
   const summary=await handlers['graph.summary']({workspaceId:id})
   assert.equal(summary.stats.nodes,2);assert.equal(summary.workspaceId,id)
   await handlers['editor.open']({workspaceId:id,sourceFile:'api/a.py'})
-  assert.deepEqual(opened,[{workspaceId:'api',path:join(home,'api','a.py')}])
+  assert.deepEqual(opened,[{shown:'api'},{workspaceId:'api',path:join(home,'api','a.py')}],'the project is shown first: a tab opened in a project out of sight looks like nothing happened')
+  opened.length=0;await handlers['editor.open']({workspaceId:id,sourceFile:'web/a.py'})
+  assert.deepEqual(opened,[{workspaceId:'web',path:join(home,'web','a.py')}],'the project in sight is not switched to again')
   await assert.rejects(handlers['editor.open']({workspaceId:id,sourceFile:'api/../../web/a.py'}))
   await assert.rejects(handlers['graph.summary']({workspaceId:'merged:'+encodeURIComponent('/etc')}))
   assert.ok((await handlers['studio.poll']({workspaceId:id})).modified>0)
