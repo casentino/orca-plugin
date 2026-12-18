@@ -1,0 +1,191 @@
+// The studio's features as MCP tools. Reads run at once; what changes a project waits for the
+// person to allow it in the panel. Each call answers within `replyMs`: unfinished work keeps running,
+// and the same call made again picks it up.
+import {realpath} from 'node:fs/promises';
+import path from 'node:path';
+import {approvalState,panelSeen,postNavigation,requestApproval} from './navigation.mjs';
+import {toolCatalogue} from './tools.mjs';
+
+const MAX_TEXT = 40_000;
+// Tools that need a password or key, or send the project to Claude, ask for things only the panel can.
+const PANEL_ONLY = new Set(['label', 'documents']);
+const LENSES = ['features', 'flow', 'dag', 'radar'];
+
+const str = description => ({type:'string', description});
+const project = str('Project: its folder path, its title as studio_projects lists it ("app (feat/x)"), or a repository name. Default: the session\'s own project.');
+const TOOLS = {
+  studio_projects:{description:'Lists the projects Graph Studio can show, with linked worktrees under their repository, and whether each has a graph yet.', properties:{}},
+  graph_summary:{description:'Overview of a project\'s graph: size, communities, most connected code, import cycles, surprising links.', properties:{project, language:str('Only this language'), folder:str('Only this folder')}},
+  graph_search:{description:'Finds symbols and files by name or in plain words.', properties:{project, query:str('What to look for'), limit:{type:'number'}}, required:['query']},
+  graph_node:{description:'One symbol: where it is, what it connects to.', properties:{project, node:str('Symbol id, or a label that is unique')}, required:['node']},
+  graph_flow:{description:'What runs from a symbol, step by step (or what leads to it, with up).', properties:{project, node:str('Symbol id or unique label'), up:{type:'boolean'}}, required:['node']},
+  graph_path:{description:'The shortest chain of links between two symbols.', properties:{project, from:str('Symbol'), to:str('Symbol')}, required:['from', 'to']},
+  graph_community:{description:'The symbols of one community.', properties:{project, community:str('Community id')}, required:['community']},
+  graph_context:{description:'A context packet about symbols, ready to reason with.', properties:{project, nodes:{type:'array', items:{type:'string'}}}, required:['nodes']},
+  features_list:{description:'The project split into domains, screens and pages.', properties:{project}},
+  feature_unit:{description:'One domain, screen or page, with its files.', properties:{project, id:str('Id from features_list')}, required:['id']},
+  feature_calls:{description:'Which other domains one domain calls, and through what.', properties:{project, id:str('Id from features_list')}, required:['id']},
+  tools_list:{description:'The graphify tools tools_run can run, what each needs, and whether it changes something (then the person is asked first).', properties:{}},
+  tools_run:{description:'Runs one graphify tool from tools_list. Values are plain text by name.', properties:{project, tool:str('Tool name'), values:{type:'object', additionalProperties:{type:'string'}}}, required:['tool']},
+  graph_sync:{description:'Reads the project again: update (changed files) or extract (everything). Asks the person first.', properties:{project, mode:{type:'string', enum:['update', 'extract']}}},
+  projects_merge:{description:'Saves several projects as one merged graph. Asks the person first.', properties:{projects:{type:'array', items:{type:'string'}}}, required:['projects']},
+  studio_show:{description:'Shows something in the Graph Studio panel: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the panel when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
+};
+
+const later = ms => new Promise(done => setTimeout(done, ms));
+const fail = message => Object.assign(Error(message), {shown:true});
+const secret = tool => [...Object.values(tool.needs ?? {}), ...Object.values(tool.options ?? {}).map(o => o.kind)].includes('secret');
+const offered = ([name, tool]) => !PANEL_ONLY.has(name) && !secret(tool);
+// A reply that is already text, such as "call again".
+class Reply { constructor(text) { this.text = text; } }
+const short = text => text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… cut at ${MAX_TEXT} characters` : text;
+
+export function createTools({studio, stateDirectory, openPanel, version, replyMs = 50_000, pollMs = 500}) {
+  const h = studio.handlers, jobs = new Map(), asked = new Map();
+
+  async function projects() { return h['workspaces.list']({}); }
+  async function pick(name) {
+    const rows = await projects(), titles = () => rows.map(r => r.name).join(', ');
+    if (!name) {
+      const id = await studio.focusedId();
+      const row = rows.find(r => r.id === id);
+      if (!row) throw fail(`This session's folder is not a project Orca knows. Name one: ${titles()}`);
+      return row;
+    }
+    const real = path.isAbsolute(name) ? await realpath(name).catch(() => name) : null;
+    const byPath = real && (await Promise.all(rows.map(async r => (await realpath(r.path).catch(() => r.path)) === real ? r : null))).find(Boolean);
+    const found = byPath ?? rows.find(r => r.id === name) ?? rows.find(r => r.name === name);
+    if (found) return found;
+    const same = rows.filter(r => r.project === name);
+    if (same.length === 1) return same[0];
+    if (same.length > 1) throw fail(`"${name}" has several worktrees. Name one: ${same.map(r => r.name).join(', ')}`);
+    throw fail(`No project "${name}". Known: ${titles()}`);
+  }
+  const rootOf = async row => row.id.startsWith('merged:') ? row.id : realpath(row.path);
+
+  async function symbol(workspaceId, name) {
+    if (await h['graph.nodeDetail']({workspaceId, id:name})) return name;
+    const hits = ((await h['graph.search']({workspaceId, query:name, limit:20}))?.hits ?? []).filter(hit => hit.label === name);
+    if (hits.length === 1) return hits[0].id;
+    if (hits.length > 1) throw fail(`"${name}" names several symbols. Use an id: ${hits.map(hit => hit.id).join(', ')}`);
+    throw fail(`No symbol "${name}". Find it with graph_search.`);
+  }
+
+  // A call that takes longer than one answer keeps running; the same call made again gets it.
+  async function patiently(key, start, until = Date.now() + replyMs) {
+    if (!jobs.has(key)) jobs.set(key, start().finally(() => setTimeout(() => jobs.delete(key), 60_000)));
+    const job = jobs.get(key);
+    let timer;
+    const result = await Promise.race([job, new Promise(done => { timer = setTimeout(() => done(PENDING), Math.max(0, until - Date.now())); })]);
+    clearTimeout(timer);
+    if (result !== PENDING) jobs.delete(key);
+    return result;
+  }
+  const PENDING = Symbol('pending');
+  const pending = what => new Reply(JSON.stringify({pending:true, message:`${what}. Call this tool again with the same arguments for the result.`}));
+
+  // What changes something runs only after the person allows it in the panel.
+  async function allowed(key, request, start) {
+    let entry = asked.get(key);
+    if (!entry) {
+      entry = {token:await requestApproval(request, stateDirectory)};
+      asked.set(key, entry);
+      if (!await panelSeen(undefined, stateDirectory)) await openPanel().catch(() => {});
+    }
+    const until = Date.now() + replyMs;
+    for (;;) {
+      const state = await approvalState(entry.token, undefined, stateDirectory);
+      if (state === 'allowed') break;
+      if (state !== 'pending') { asked.delete(key); throw fail(state === 'denied' ? 'The person did not allow this.' : 'Nobody answered in time, so it did not run.'); }
+      if (Date.now() >= until) return pending('Waiting for the person to allow it in the Graph Studio panel');
+      await later(pollMs);
+    }
+    const result = await patiently(key, start, until);
+    if (result === PENDING) return pending('Still running');
+    asked.delete(key);
+    return result;
+  }
+
+  async function run(name, args) {
+    const read = async (key, start) => { const result = await patiently(key, start); return result === PENDING ? pending('Still working') : result; };
+    const key = JSON.stringify([name, args]);
+    switch (name) {
+      case 'studio_projects': {
+        const rows = await projects(), mainOf = new Map(rows.filter(r => r.isMain !== false && r.projectId).map(r => [r.projectId, r.name]));
+        return {version, projects:rows.map(r => ({name:r.name, path:r.path, branch:r.branch?.replace(/^refs\/heads\//, '') ?? null, hasGraph:r.hasGraph, ...(r.isMain === false && {under:mainOf.get(r.projectId) ?? r.project})}))};
+      }
+      case 'graph_summary': {
+        const row = await pick(args.project);
+        return read(key, async () => {
+          const s = await h['graph.summary']({workspaceId:row.id, language:args.language, folder:args.folder});
+          return {...s, communities:s.communities?.slice(0, 20), gods:s.gods?.slice(0, 15), cycles:s.cycles?.slice(0, 10), surprises:s.surprises?.slice(0, 10)};
+        });
+      }
+      case 'graph_search': { const row = await pick(args.project); return read(key, () => h['graph.search']({workspaceId:row.id, query:String(args.query ?? ''), limit:Number(args.limit) || 20})); }
+      case 'graph_node': { const row = await pick(args.project); return read(key, async () => h['graph.nodeDetail']({workspaceId:row.id, id:await symbol(row.id, String(args.node))})); }
+      case 'graph_flow': { const row = await pick(args.project); return read(key, async () => h['graph.flow']({workspaceId:row.id, nodeId:await symbol(row.id, String(args.node)), up:args.up === true})); }
+      case 'graph_path': { const row = await pick(args.project); return read(key, async () => h['graph.subgraph']({workspaceId:row.id, mode:'path', nodeId:await symbol(row.id, String(args.from)), targetNodeId:await symbol(row.id, String(args.to))})); }
+      case 'graph_community': { const row = await pick(args.project); return read(key, () => h['graph.subgraph']({workspaceId:row.id, mode:'community', communityId:String(args.community)})); }
+      case 'graph_context': {
+        const row = await pick(args.project);
+        return read(key, async () => { const ids = []; for (const node of [args.nodes ?? []].flat()) ids.push(await symbol(row.id, String(node))); return h['context.build']({workspaceId:row.id, kind:'pinned', nodeIds:ids}); });
+      }
+      case 'features_list': { const row = await pick(args.project); return read(key, () => h['features.list']({workspaceId:row.id})); }
+      case 'feature_unit': { const row = await pick(args.project); return read(key, () => h['features.unit']({workspaceId:row.id, id:String(args.id)})); }
+      case 'feature_calls': { const row = await pick(args.project); return read(key, () => h['features.calls']({workspaceId:row.id, id:String(args.id)})); }
+      case 'tools_list':
+        return toolCatalogue().filter(offered).map(([tool, t]) => ({name:tool, needs:t.needs ?? {}, options:Object.fromEntries(Object.entries(t.options ?? {}).map(([k, o]) => [k, o.kind])), changes:Boolean(t.asks || t.scan)}));
+      case 'tools_run': {
+        const entry = toolCatalogue().find(([tool]) => tool === args.tool);
+        if (!entry || !offered(entry)) throw fail(PANEL_ONLY.has(args.tool) || (entry && secret(entry[1])) ? `${args.tool} needs an account, consent or a secret: run it from the Tools panel.` : `Unknown tool "${args.tool}". See tools_list.`);
+        const [tool, t] = entry, row = await pick(args.project);
+        const values = Object.fromEntries(Object.entries(args.values ?? {}).map(([k, v]) => [k, {text:String(v)}]));
+        const start = async () => { for (;;) { const r = await h['tools.run']({workspaceId:row.id, tool, values, confirmed:true}); if (!r?.pending) return r; } };
+        if (!t.asks && !t.scan) return read(key, start);
+        return allowed(key, {what:`graphify ${tool}`, project:await rootOf(row), detail:Object.entries(args.values ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')}, start);
+      }
+      case 'graph_sync': {
+        const row = await pick(args.project), full = args.mode === 'extract';
+        return allowed(key, {what:full ? 'Scan' : 'Sync', project:await rootOf(row), detail:full ? 'graphify extract --force' : 'graphify extract'}, async () => {
+          const results = await Promise.all((await studio.members(row.id)).map(w => studio.syncer.sync(w.root, full)));
+          const failed = results.find(r => !r.ok);
+          return failed ?? {ok:true, output:results.map(r => r.output ?? '').join('\n').slice(-2000)};
+        });
+      }
+      case 'projects_merge': {
+        const rows = []; for (const name of [args.projects ?? []].flat()) rows.push(await pick(String(name)));
+        const roots = await Promise.all(rows.map(rootOf));
+        return allowed(key, {what:'Merge', project:roots[0] ?? '', detail:rows.map(r => r.name).join(' + ')}, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}));
+      }
+      case 'studio_show': {
+        const row = await pick(args.project), shown = {project:await rootOf(row)};
+        if (args.lens !== undefined && !LENSES.includes(args.lens)) throw fail(`lens is one of ${LENSES.join(', ')}`);
+        if (args.node) shown.nodeId = await symbol(row.id, String(args.node));
+        if (args.to) { shown.targetNodeId = await symbol(row.id, String(args.to)); shown.dagMode = 'path'; }
+        if (args.community !== undefined) { shown.communityId = String(args.community); shown.dagMode = 'community'; }
+        if (args.feature) shown.featureId = String(args.feature);
+        for (const key of ['language', 'folder']) if (args[key] !== undefined) shown[key] = String(args[key]);
+        shown.lens = args.lens ?? (shown.featureId ? 'features' : shown.dagMode ? 'dag' : shown.nodeId ? 'flow' : undefined);
+        if (!shown.lens) delete shown.lens;
+        await postNavigation(shown, stateDirectory);
+        const open = await panelSeen(undefined, stateDirectory);
+        if (!open) await openPanel().catch(() => {});
+        return {shown:{...shown, project:row.name}, panel:open ? 'open' : 'opening'};
+      }
+      default: throw fail(`Unknown tool ${name}`);
+    }
+  }
+
+  return {
+    list:() => Object.entries(TOOLS).map(([name, {description, properties, required}]) => ({name, description, inputSchema:{type:'object', properties, ...(required && {required})}})),
+    async call(name, args = {}) {
+      try {
+        const result = await run(name, args ?? {});
+        return {text:result instanceof Reply ? result.text : short(JSON.stringify(result ?? null))};
+      } catch (error) {
+        return {text:error.shown ? error.message : `Failed: ${error.message}`, isError:true};
+      }
+    },
+    has:name => Object.hasOwn(TOOLS, name)
+  };
+}

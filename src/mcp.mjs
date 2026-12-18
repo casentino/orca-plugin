@@ -1,6 +1,9 @@
 import {publish} from './navigation.mjs';
 import {createInterface} from 'node:readline';
 import {readFile,realpath} from 'node:fs/promises';
+import {createCliHost,runOrca} from './cli-host.mjs';
+import {createStudio} from './core.mjs';
+import {createTools} from './mcp-tools.mjs';
 import {graphLocation,readableGraph} from './location.mjs';
 import {withBackend} from './combine.mjs';
 import {normalize,shortest,packet} from './graph.mjs';
@@ -11,12 +14,23 @@ const fields={
   graphify_show_community:['community'],
   graphify_get_context:['node']
 };
+const VERSION='0.20.0';
+// The studio's own features, run in this process: the plugin's worker may be asleep.
+const tools=createTools({
+  studio:createStudio({host:createCliHost(),log:line=>process.stderr.write(line+'\n')}),
+  openPanel:()=>runOrca(['plugin','open','casentino.graph-studio','--panel','graph-studio']),
+  version:VERSION
+});
 async function dispatch(method,params){
-  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:'0.20.0'}};
+  if(method==='initialize')return {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-graph-studio',version:VERSION}};
   if(method==='ping')return {};
-  if(method==='tools/list')return {tools:Object.entries(fields).map(([name,keys])=>({
+  if(method==='tools/list')return {tools:[...tools.list(),...Object.entries(fields).map(([name,keys])=>({
     name,description:name.replaceAll('_',' '),inputSchema:{type:'object',properties:Object.fromEntries(keys.map(key=>[key,{type:'string'}])),required:keys}
-  }))};
+  }))]};
+  if(method==='tools/call'&&tools.has(params.name)){
+    const {text,isError}=await tools.call(params.name,params.arguments??{});
+    return {content:[{type:'text',text}],...(isError&&{isError:true})};
+  }
   if(method!=='tools/call'||!Object.hasOwn(fields,params.name))throw Error('Unknown method or tool');
   const root=await realpath(process.cwd());
   const file=await readableGraph(root);

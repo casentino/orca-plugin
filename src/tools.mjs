@@ -94,6 +94,8 @@ const TOOLS = {
   'prs-worktrees':{github:true, args:() => ['prs', '--worktrees']}
 };
 export const toolNamed = name => Object.hasOwn(TOOLS, name) ? TOOLS[name] : null;
+/** Every tool by name, for the MCP server's list. */
+export const toolCatalogue = () => Object.entries(TOOLS);
 
 const refuse = message => Object.assign(Error(message), {code:'invalid_params'});
 const SHAPES = {url:/^https?:\/\/[^\s]+$/, github:/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/, variable:/^[A-Z][A-Z0-9_]*$/, folder:/^(?!\/)(?!.*\.\.)[^\s]+$/};

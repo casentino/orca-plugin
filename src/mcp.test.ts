@@ -1,0 +1,136 @@
+import {assert,test} from 'orca/testing'
+import {mkdir,mkdtemp,realpath,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {createTools} from './mcp-tools.mjs'
+import {createCliHost} from './cli-host.mjs'
+import {answerApproval,beat,latestNavigation,pendingApprovals} from './navigation.mjs'
+
+async function setup(){
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'graph-studio-mcp-')))
+  const state=join(dir,'state'),paths={app:join(dir,'app'),feat:join(dir,'app-feat'),notes:join(dir,'notes')}
+  for(const p of Object.values(paths))await mkdir(p)
+  const rows=[
+    {id:'m',name:'app (main)',path:paths.app,branch:'refs/heads/main',hasGraph:true,projectId:'p',project:'app',isMain:true},
+    {id:'f',name:'app (feat/x)',path:paths.feat,branch:'refs/heads/feat/x',hasGraph:true,projectId:'p',project:'app',isMain:false},
+    {id:'n',name:'notes',path:paths.notes,branch:null,hasGraph:false,projectId:'q',project:'notes',isMain:true}]
+  const calls:any[]=[],counts={sync:0,merge:0}
+  const studio={
+    focusedId:async()=>'n',
+    members:async(id:string)=>[{id,name:id,root:rows.find(r=>r.id===id)!.path}],
+    syncer:{sync:async()=>{counts.sync++;return {ok:true,output:'scanned'}}},
+    handlers:{
+      'workspaces.list':async()=>rows,
+      'workspaces.merge':async({workspaceIds}:any)=>{counts.merge++;return {id:'merged:'+workspaceIds.join(',')}},
+      'graph.search':async(input:any)=>{calls.push(input);return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
+      'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
+      'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
+    }
+  }
+  let opened=0
+  const tools=createTools({studio,stateDirectory:state,openPanel:async()=>{opened++},version:'9.9.9',replyMs:150,pollMs:10})
+  const call=async(name:string,args:any={})=>tools.call(name,args)
+  return {dir,state,paths,calls,counts,call,tools,opened:()=>opened}
+}
+const json=(r:any)=>JSON.parse(r.text)
+
+test('the studio\'s features are offered as tools',async()=>{
+  const {dir,tools}=await setup()
+  try{
+    const names=tools.list().map((t:any)=>t.name)
+    for(const name of ['studio_projects','graph_summary','graph_search','graph_node','graph_flow','graph_path','graph_community','graph_context','features_list','feature_unit','feature_calls','tools_list','tools_run','graph_sync','projects_merge','studio_show'])
+      assert.equal(names.includes(name),true,name)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a project is named by path, title or its repository, and defaults to the session\'s',async()=>{
+  const {dir,paths,calls,call}=await setup()
+  try{
+    await call('graph_search',{project:paths.app,query:'q'})
+    await call('graph_search',{project:'app (feat/x)',query:'q'})
+    await call('graph_search',{project:'notes',query:'q'})
+    await call('graph_search',{query:'q'})
+    assert.deepEqual(calls.map(c=>c.workspaceId),['m','f','n','n'])
+    const twice=await call('graph_search',{project:'app',query:'q'})
+    assert.equal(twice.isError,true);assert.match(twice.text,/app \(main\)/);assert.match(twice.text,/app \(feat\/x\)/)
+    const none=await call('graph_search',{project:'zzz',query:'q'})
+    assert.equal(none.isError,true);assert.match(none.text,/notes/)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('worktrees are listed under their repository',async()=>{
+  const {dir,call}=await setup()
+  try{
+    const {version,projects}=json(await call('studio_projects'))
+    assert.equal(version,'9.9.9')
+    assert.deepEqual(projects.map((p:any)=>[p.name,p.under??null]),[['app (main)',null],['app (feat/x)','app (main)'],['notes',null]])
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a symbol is found by id, or by a label only when it is unique',async()=>{
+  const {dir,call}=await setup()
+  try{
+    assert.equal(json(await call('graph_node',{node:'a_fn'})).id,'a_fn')
+    assert.equal(json(await call('graph_node',{node:'only'})).id,'only')
+    const twice=await call('graph_node',{node:'fn'})
+    assert.equal(twice.isError,true);assert.match(twice.text,/a_fn/);assert.match(twice.text,/b_fn/)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('tools that need a secret or send code to Claude are left to the panel',async()=>{
+  const {dir,call}=await setup()
+  try{
+    const listed=json(await call('tools_list')).map((t:any)=>t.name)
+    assert.equal(listed.includes('affected'),true)
+    for(const tool of ['label','documents','neo4j-push']){
+      assert.equal(listed.includes(tool),false,tool)
+      assert.equal((await call('tools_run',{tool})).isError,true,tool)
+    }
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a change waits for the person, and runs once when allowed',async()=>{
+  const {dir,state,counts,call,opened}=await setup()
+  try{
+    const first=await call('graph_sync',{project:'notes'})
+    assert.match(first.text,/again/);assert.equal(counts.sync,0);assert.equal(opened(),1)
+    const [asked]=await pendingApprovals(undefined,state)
+    assert.equal(asked.what,'Sync')
+    assert.equal(await answerApproval(asked.token,true,state),true)
+    const done=await call('graph_sync',{project:'notes'})
+    assert.equal(done.isError,undefined);assert.match(done.text,/scanned/);assert.equal(counts.sync,1)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a change the person refuses does not run',async()=>{
+  const {dir,state,counts,call}=await setup()
+  try{
+    await call('projects_merge',{projects:['app (main)','notes']})
+    const [asked]=await pendingApprovals(undefined,state)
+    await answerApproval(asked.token,false,state)
+    const refused=await call('projects_merge',{projects:['app (main)','notes']})
+    assert.equal(refused.isError,true);assert.equal(counts.merge,0)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('showing something moves the sidebar panel, and opens it only when it is closed',async()=>{
+  const {dir,state,paths,call,opened}=await setup()
+  try{
+    await call('studio_show',{project:'app (feat/x)',node:'only'})
+    const asked=await latestNavigation(state)
+    assert.equal(asked.project,paths.feat);assert.equal(asked.nodeId,'only');assert.equal(asked.lens,'flow')
+    assert.equal(opened(),1)
+    await beat(state)
+    await call('studio_show',{project:'notes',lens:'radar'})
+    assert.equal(opened(),1);assert.equal((await latestNavigation(state)).lens,'radar')
+  }finally{await rm(dir,{recursive:true})}
+})
+test('outside Orca\'s panel, projects come from the orca command',async()=>{
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'graph-studio-cli-')))
+  try{
+    const app=join(dir,'app'),sub=join(app,'src'),folder=join(dir,'notes')
+    for(const p of [app,sub,folder])await mkdir(p,{recursive:true})
+    const answers:any={
+      'worktree list':{worktrees:[{id:'r::'+app,repoId:'r',hostId:'local',path:app,branch:'refs/heads/main',displayName:'main',isArchived:false},{id:'x',repoId:'r',hostId:'ssh:far',path:'/far',branch:null,displayName:'far',isArchived:false}]},
+      'repo list':{repos:[{id:'r',path:app,displayName:'app',kind:'git'},{id:'f',path:folder,displayName:'notes',kind:'folder'}]}}
+    const host=createCliHost({cwd:sub,run:async(args:string[])=>answers[args.slice(0,2).join(' ')]})
+    const rows=await host.listWorkspaces()
+    assert.deepEqual(rows.map((r:any)=>[r.id,r.kind,r.project,r.projectId,r.hostId]),[['r::'+app,'worktree','app','r','local'],['f','folder','notes','f','local']])
+    assert.equal(await host.focusedId(),'r::'+app)
+    const offline=createCliHost({cwd:folder,run:async()=>{throw Error('no orca')}})
+    assert.deepEqual((await offline.listWorkspaces()).map((r:any)=>r.path),[folder])
+  }finally{await rm(dir,{recursive:true})}
+})
