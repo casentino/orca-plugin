@@ -17,6 +17,17 @@
   font-size: 12px;
   cursor: pointer;
 }
+/* A linked worktree sits under its repository. */
+.gs-merge-item[data-depth='1'] {
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--gs-border);
+  margin-inline-start: 8px;
+}
+.gs-merge-group {
+  padding: 6px 2px 2px;
+  font-size: 11px;
+  color: var(--gs-muted);
+}
 .gs-merge-item[data-disabled='true'] {
   opacity: 0.5;
   cursor: default;

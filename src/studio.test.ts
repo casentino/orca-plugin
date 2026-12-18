@@ -1,7 +1,7 @@
 import {assert,test} from 'orca/testing'
 import {createEngine} from './engine.mjs'
 import {execFileSync} from 'node:child_process'
-import {mkdtemp,readdir,realpath,rm,stat} from 'node:fs/promises'
+import {mkdir,mkdtemp,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,join} from 'node:path'
 
@@ -112,5 +112,26 @@ test('the helper scripts are copied whole, with the launcher runnable',async()=>
     const names=await readdir(folder)
     for(const name of ['mcp.mjs','window.mjs','location.mjs','open-graph'])assert.equal(names.includes(name),true)
     assert.equal((await stat(join(folder,'open-graph'))).mode&0o111,0o111)
+  }finally{await rm(folder,{recursive:true})}
+})
+test('linked worktrees are listed under the repository they belong to',async()=>{
+  const folder=await realpath(await mkdtemp(join(tmpdir(),'graph-studio-')))
+  try{
+    const repo=join(folder,'app'),linked=join(folder,'app-feat')
+    await mkdir(join(repo,'.git'),{recursive:true});await mkdir(linked);await writeFile(join(linked,'.git'),'gitdir: '+join(repo,'.git','worktrees','feat')+'\n')
+    const handlers:any={}
+    activate({log(){},commands:{register(){}},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string){
+      if(method==='workspace.readContext')return {workspaceId:null}
+      if(method==='workspace.list')return {workspaces:[
+        {id:'feat',kind:'worktree',name:'feat',project:'app',projectId:'p',path:linked,branch:'refs/heads/feat/x',hostId:'local'},
+        {id:'main',kind:'worktree',name:'main',project:'app',projectId:'p',path:repo,branch:'refs/heads/main',hostId:'local'},
+        {id:'notes',kind:'folder',name:'notes',project:'notes',projectId:'q',path:folder,branch:null,hostId:null}]}
+      return {}
+    }}} as any)
+    const rows=await handlers['workspaces.list']({})
+    assert.deepEqual(rows.map((w:any)=>[w.id,w.projectId,w.isMain]).sort(),[['feat','p',false],['main','p',true],['notes','q',true]])
+    const {workspaceTree}=await import('../studio-ui/src/utils/workspace.ts')
+    assert.deepEqual(workspaceTree(rows).map((r:any)=>[r.ws.id,r.depth,r.label]),[['main',0,'app (main)'],['feat',1,'feat/x'],['notes',0,'notes']])
+    assert.deepEqual(workspaceTree(rows.filter((w:any)=>w.id!=='main')).map((r:any)=>r.kind==='project'?['heading',r.label]:[r.ws.id,r.depth]),[['heading','app'],['feat',1],['notes',0]])
   }finally{await rm(folder,{recursive:true})}
 })

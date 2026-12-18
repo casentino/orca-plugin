@@ -229,7 +229,9 @@ export default function activate(orca) {
     const rows = await Promise.all(list.map(async w => {
       let hasGraph = false;
       try { hasGraph = Boolean(await graphFile(await realpath(w.path))); } catch { /* a folder that is gone has no graph */ }
-      return {id:w.id, name:title(w), path:w.path, branch:w.branch ?? null, hasGraph};
+      // A repository's own checkout keeps .git as a folder; a linked worktree has a .git file instead.
+      const isMain = w.kind !== 'worktree' || Boolean((await stat(path.join(w.path, '.git')).catch(() => null))?.isDirectory());
+      return {id:w.id, name:title(w), path:w.path, branch:w.branch ?? null, hasGraph, projectId:w.projectId ?? null, project:w.project ?? null, isMain};
     }));
     const byRoot = new Map(await Promise.all(list.map(async (w, i) => [await realpath(w.path).catch(() => w.path), rows[i]])));
     for (const roots of await merges()) {

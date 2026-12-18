@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { MergeMenu } from './MergeMenu';
+import { workspaceTree } from '../utils/workspace';
 
 export type ActiveLens = 'features' | 'flow' | 'dag' | 'radar';
 
@@ -164,12 +165,20 @@ export function TopBar({
             value={activeWorkspaceId}
             onChange={(e) => onSelectWorkspace(e.target.value)}
           >
-            {workspaces.map((ws) => (
-              <option key={ws.id} value={ws.id}>
-                {ws.name}
-                {ws.hasGraph ? '' : ' (no graph)'}
-              </option>
-            ))}
+            {workspaceTree(workspaces).map((row) =>
+              row.kind === 'project' ? (
+                <option key={row.key} disabled>
+                  {row.label}
+                </option>
+              ) : (
+                <option key={row.ws.id} value={row.ws.id}>
+                  {row.depth ? '\u00a0\u00a0\u00a0└ ' : ''}
+                  {/* The closed select shows only this text, so the chosen worktree keeps its repository name. */}
+                  {row.ws.id === activeWorkspaceId ? row.ws.name : row.label}
+                  {row.ws.hasGraph ? '' : ' (no graph)'}
+                </option>
+              )
+            )}
           </select>
         )}
       </div>

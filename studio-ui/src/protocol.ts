@@ -64,6 +64,11 @@ export interface WorkspaceInfo {
   path: string;
   branch?: string | null;
   hasGraph: boolean;
+  /** The repository a worktree belongs to; its worktrees are listed under it. */
+  projectId?: string | null;
+  project?: string | null;
+  /** False for a linked worktree, which is shown under its repository. */
+  isMain?: boolean;
 }
 
 export interface FreshnessInfo {

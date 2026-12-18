@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Combine } from 'lucide-react';
 import type { WorkspaceInfo } from './../protocol';
 import { useInView } from '../utils/useInView.js';
+import { workspaceTree } from '../utils/workspace';
 
 interface MergeMenuProps {
   workspaces: WorkspaceInfo[];
@@ -81,22 +82,32 @@ export function MergeMenu({ workspaces, activeWorkspaceId, isCompact, onMerge, o
         <div ref={menuRef} className="gs-chat-popover gs-merge-popover" role="dialog" aria-label="합쳐 볼 프로젝트">
           <div className="gs-chat-label">합쳐 볼 프로젝트</div>
           <div className="gs-merge-list">
-            {projects.map((ws) => (
-              <label key={ws.id} className="gs-merge-item" data-disabled={!ws.hasGraph}>
-                <input
-                  type="checkbox"
-                  checked={picked.includes(ws.id)}
-                  disabled={!ws.hasGraph}
-                  onChange={(e) =>
-                    setPicked((prev) => (e.target.checked ? [...prev, ws.id] : prev.filter((id) => id !== ws.id)))
-                  }
-                />
-                <span>
-                  {ws.name}
-                  {ws.hasGraph ? '' : ' — Scan 필요'}
-                </span>
-              </label>
-            ))}
+            {workspaceTree(projects).map((row) => {
+              if (row.kind === 'project') {
+                return (
+                  <div key={row.key} className="gs-merge-group">
+                    {row.label}
+                  </div>
+                );
+              }
+              const { ws } = row;
+              return (
+                <label key={ws.id} className="gs-merge-item" data-disabled={!ws.hasGraph} data-depth={row.depth}>
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(ws.id)}
+                    disabled={!ws.hasGraph}
+                    onChange={(e) =>
+                      setPicked((prev) => (e.target.checked ? [...prev, ws.id] : prev.filter((id) => id !== ws.id)))
+                    }
+                  />
+                  <span data-tip={row.depth ? ws.name : undefined}>
+                    {row.label}
+                    {ws.hasGraph ? '' : ' — Scan 필요'}
+                  </span>
+                </label>
+              );
+            })}
           </div>
           <button
             type="button"
