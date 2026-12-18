@@ -40,7 +40,7 @@ const offered = ([name, tool]) => !PANEL_ONLY.has(name) && !secret(tool);
 class Reply { constructor(text) { this.text = text; } }
 const short = text => text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… cut at ${MAX_TEXT} characters` : text;
 
-export function createTools({studio, stateDirectory, openPanel, version, replyMs = 50_000, pollMs = 500}) {
+export function createTools({studio, stateDirectory, openPanel, version, replyMs = 50_000, pollMs = 500, keepMs = 60_000}) {
   const h = studio.handlers, jobs = new Map(), asked = new Map();
 
   async function projects() { return h['workspaces.list']({}); }
@@ -71,36 +71,49 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
     throw fail(`No symbol "${name}". Find it with graph_search.`);
   }
 
-  // A call that takes longer than one answer keeps running; the same call made again gets it.
-  async function patiently(key, start, until = Date.now() + replyMs) {
-    if (!jobs.has(key)) jobs.set(key, start().finally(() => setTimeout(() => jobs.delete(key), 60_000)));
-    const job = jobs.get(key);
-    let timer;
-    const result = await Promise.race([job, new Promise(done => { timer = setTimeout(() => done(PENDING), Math.max(0, until - Date.now())); })]);
-    clearTimeout(timer);
-    if (result !== PENDING) jobs.delete(key);
-    return result;
-  }
   const PENDING = Symbol('pending');
   const pending = what => new Reply(JSON.stringify({pending:true, message:`${what}. Call this tool again with the same arguments for the result.`}));
+  // The job's result, or PENDING once `until` has passed.
+  async function settle(job, until) {
+    let timer;
+    try { return await Promise.race([job, new Promise(done => { timer = setTimeout(() => done(PENDING), Math.max(0, until - Date.now())); })]); }
+    finally { clearTimeout(timer); }
+  }
+  // A call that takes longer than one answer keeps running; the same call made again gets it.
+  // A failure is not kept: the next call tries again.
+  async function patiently(key, start, until = Date.now() + replyMs) {
+    let job = jobs.get(key);
+    if (!job) {
+      job = start();
+      jobs.set(key, job);
+      const forget = () => { if (jobs.get(key) === job) jobs.delete(key); };
+      job.then(() => setTimeout(forget, keepMs), forget);
+    }
+    const result = await settle(job, until);
+    if (result !== PENDING && jobs.get(key) === job) jobs.delete(key);
+    return result;
+  }
 
-  // What changes something runs only after the person allows it in the panel.
+  // What changes something runs only after the person allows it in the panel, and once per allowing:
+  // the job is kept with the approval until its result or failure has been handed back.
   async function allowed(key, request, start) {
     let entry = asked.get(key);
     if (!entry) {
-      entry = {token:await requestApproval(request, stateDirectory)};
+      entry = {token:await requestApproval(request, stateDirectory), job:null};
       asked.set(key, entry);
       if (!await panelSeen(undefined, stateDirectory)) await openPanel().catch(() => {});
     }
     const until = Date.now() + replyMs;
-    for (;;) {
+    while (!entry.job) {
       const state = await approvalState(entry.token, undefined, stateDirectory);
-      if (state === 'allowed') break;
+      if (state === 'allowed') { entry.job = start(); entry.job.catch(() => {}); break; }
       if (state !== 'pending') { asked.delete(key); throw fail(state === 'denied' ? 'The person did not allow this.' : 'Nobody answered in time, so it did not run.'); }
       if (Date.now() >= until) return pending('Waiting for the person to allow it in the Graph Studio panel');
       await later(pollMs);
     }
-    const result = await patiently(key, start, until);
+    let result;
+    try { result = await settle(entry.job, until); }
+    catch (error) { asked.delete(key); throw error; }
     if (result === PENDING) return pending('Still running');
     asked.delete(key);
     return result;

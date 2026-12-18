@@ -143,11 +143,15 @@ test('an agent\'s request reaches the sidebar panel, whatever project it shows',
   try{
     const {handlers}=host('done','w',dir)
     await postNavigation({project:'/',lens:'flow',nodeId:'n'},dir)
-    const {request}=await handlers['studio.poll']({workspaceId:'other'})
+    await handlers['studio.poll']({workspaceId:'w'})
+    // A tab of its own is not the sidebar panel.
+    assert.equal(await panelSeen(undefined,dir),false)
+    const {request}=await handlers['studio.poll']({workspaceId:'other',agents:true})
     assert.equal(request.payload.workspaceId,'w');assert.equal(request.payload.lens,'flow');assert.equal(request.payload.nodeId,'n')
+    assert.equal(typeof request.at,'number')
     assert.equal(await panelSeen(undefined,dir),true)
     await postNavigation({project:'/nowhere',lens:'flow'},dir)
-    assert.equal((await handlers['studio.poll']({workspaceId:'w'})).request,null)
+    assert.equal((await handlers['studio.poll']({workspaceId:'w',agents:true})).request,null)
   }finally{await rm(dir,{recursive:true})}
 })
 test('the panel lists what an agent asks to do, and its answer is kept',async()=>{
@@ -155,9 +159,18 @@ test('the panel lists what an agent asks to do, and its answer is kept',async()=
   try{
     const {handlers}=host('done','w',dir)
     const token=await requestApproval({what:'Sync',project:'/',detail:'graphify extract'},dir)
-    const {approvals}=await handlers['studio.poll']({workspaceId:'w'})
+    const {approvals}=await handlers['studio.poll']({workspaceId:'w',agents:true})
     assert.deepEqual(approvals.map((a:any)=>[a.token,a.what]),[[token,'Sync']])
     assert.deepEqual(await handlers['approvals.answer']({token,allow:true}),{ok:true})
     assert.equal(await approvalState(token,undefined,dir),'allowed')
   }finally{await rm(dir,{recursive:true})}
+})
+test('a panel that was just opened shows the request that opened it, but not an old one',async()=>{
+  const {requestToApply}=await import('../studio-ui/src/utils/agentRequest.ts')
+  const now=Date.now()
+  assert.equal(requestToApply(undefined,{token:'a',at:now-5_000},now),true)
+  assert.equal(requestToApply(undefined,{token:'a',at:now-60_000},now),false)
+  assert.equal(requestToApply('a',{token:'a',at:now},now),false)
+  assert.equal(requestToApply('a',{token:'b',at:now-60_000},now),true)
+  assert.equal(requestToApply('a',null,now),false)
 })

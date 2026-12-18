@@ -88,16 +88,17 @@ export default function activate(orca, {stateDirectory} = {}) {
     else for (const w of await localWorkspaces()) if (await realpath(w.path).catch(() => null) === asked.project) { id = w.id; break; }
     if (!id) return null;
     const {token, project, v, at, ...shown} = asked;
-    return {token, payload:{...shown, workspaceId:id, note:shown.note ?? 'Shown by your agent'}};
+    return {token, at, payload:{...shown, workspaceId:id, note:shown.note ?? 'Shown by your agent'}};
   }
   handle('approvals.answer', async ({token, allow}) => ({ok:await answerApproval(String(token), allow === true, stateDirectory)}));
-  handle('studio.poll', async ({workspaceId}) => {
+  // `agents` is set by the sidebar panel only: tabs keep their own project and show no approvals.
+  handle('studio.poll', async ({workspaceId, agents}) => {
     updater.tick().catch(error => orca.log(`update check: ${error.message}`));
-    await beat(stateDirectory).catch(() => {});
-    const focused = await focusedId(), asked = {
+    const focused = await focusedId(), asked = agents === true ? {
       request:await agentRequest().catch(() => null),
       approvals:(await pendingApprovals(undefined, stateDirectory).catch(() => [])).map(({token, what, project, detail}) => ({token, what, project, detail}))
-    };
+    } : {request:null, approvals:[]};
+    if (agents === true) await beat(stateDirectory).catch(() => {});
     // A project closed in Orca must not keep an agent's request from the panel.
     const answer = await poll(workspaceId, focused).catch(error => { if (!asked.request && !asked.approvals.length) throw error; return {focused, modified:null, navigation:null}; });
     return {...answer, ...asked};

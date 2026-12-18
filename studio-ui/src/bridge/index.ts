@@ -9,6 +9,7 @@ import type {
   HostBridge,
   WorkspaceInfo
 } from './../protocol';
+import { requestToApply } from '../utils/agentRequest';
 
 interface Disposable {
   dispose(): void;
@@ -32,7 +33,7 @@ interface PollResult {
   modified: number | null;
   navigation: { token: string; payload: GraphNavigatePayload } | null;
   /** What an agent asked the sidebar panel to show, newest only. */
-  request?: { token: string; payload: GraphNavigatePayload } | null;
+  request?: { token: string; at?: number; payload: GraphNavigatePayload } | null;
   approvals?: AgentApproval[];
 }
 type WithWorkspace = { workspaceId?: string };
@@ -170,7 +171,10 @@ export function detectHostBridge(): HostBridge {
   const poll = async (): Promise<void> => {
     if (document.hidden || surface === 'editor' || (!shown && !followsAgents)) return;
     const workspace = shown;
-    const result = (await orca.plugin.request('studio.poll', { workspaceId: workspace ?? undefined })) as PollResult;
+    const result = (await orca.plugin.request('studio.poll', {
+      workspaceId: workspace ?? undefined,
+      ...(followsAgents && { agents: true })
+    })) as PollResult;
     if (followsAgents) {
       const approvals = result.approvals ?? [];
       const seen = approvals.map((a) => a.token).join(',');
@@ -178,9 +182,8 @@ export function detectHostBridge(): HostBridge {
         lastApprovals = seen;
         emit({ type: 'approvals.changed', approvals });
       }
-      const token = result.request?.token ?? null;
-      const fresh = lastRequest !== undefined && token !== null && token !== lastRequest;
-      lastRequest = token;
+      const fresh = requestToApply(lastRequest, result.request, Date.now());
+      lastRequest = result.request?.token ?? null;
       if (fresh && result.request) {
         emit({ type: 'graph.navigate', payload: result.request.payload });
         return;

@@ -6,7 +6,7 @@ import {createTools} from './mcp-tools.mjs'
 import {createCliHost} from './cli-host.mjs'
 import {answerApproval,beat,latestNavigation,pendingApprovals} from './navigation.mjs'
 
-async function setup(){
+async function setup(options:any={}){
   const dir=await realpath(await mkdtemp(join(tmpdir(),'graph-studio-mcp-')))
   const state=join(dir,'state'),paths={app:join(dir,'app'),feat:join(dir,'app-feat'),notes:join(dir,'notes')}
   for(const p of Object.values(paths))await mkdir(p)
@@ -18,21 +18,22 @@ async function setup(){
   const studio={
     focusedId:async()=>'n',
     members:async(id:string)=>[{id,name:id,root:rows.find(r=>r.id===id)!.path}],
-    syncer:{sync:async()=>{counts.sync++;return {ok:true,output:'scanned'}}},
+    syncer:{sync:async()=>{counts.sync++;if(options.syncMs)await later(options.syncMs);if(options.syncFails)throw Error('graphify broke');return {ok:true,output:'scanned'}}},
     handlers:{
       'workspaces.list':async()=>rows,
       'workspaces.merge':async({workspaceIds}:any)=>{counts.merge++;return {id:'merged:'+workspaceIds.join(',')}},
-      'graph.search':async(input:any)=>{calls.push(input);return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
+      'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
   let opened=0
-  const tools=createTools({studio,stateDirectory:state,openPanel:async()=>{opened++},version:'9.9.9',replyMs:150,pollMs:10})
+  const tools=createTools({studio,stateDirectory:state,openPanel:async()=>{opened++},version:'9.9.9',replyMs:150,pollMs:10,keepMs:0})
   const call=async(name:string,args:any={})=>tools.call(name,args)
   return {dir,state,paths,calls,counts,call,tools,opened:()=>opened}
 }
 const json=(r:any)=>JSON.parse(r.text)
+const later=(ms:number)=>new Promise(done=>setTimeout(done,ms))
 
 test('the studio\'s features are offered as tools',async()=>{
   const {dir,tools}=await setup()
@@ -132,5 +133,38 @@ test('outside Orca\'s panel, projects come from the orca command',async()=>{
     assert.equal(await host.focusedId(),'r::'+app)
     const offline=createCliHost({cwd:folder,run:async()=>{throw Error('no orca')}})
     assert.deepEqual((await offline.listWorkspaces()).map((r:any)=>r.path),[folder])
+  }finally{await rm(dir,{recursive:true})}
+})
+test('an allowed change that outlasts one answer is not run again later',async()=>{
+  const {dir,state,counts,call}=await setup({syncMs:300})
+  try{
+    await call('graph_sync',{project:'notes'})
+    const [asked]=await pendingApprovals(undefined,state)
+    await answerApproval(asked.token,true,state)
+    assert.match((await call('graph_sync',{project:'notes'})).text,/again/)
+    await later(400)
+    assert.match((await call('graph_sync',{project:'notes'})).text,/scanned/)
+    assert.equal(counts.sync,1)
+    // The next one asks the person again.
+    assert.match((await call('graph_sync',{project:'notes'})).text,/allow/)
+    assert.equal(counts.sync,1)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('an allowed change that fails is reported, and asks again next time',async()=>{
+  const {dir,state,counts,call}=await setup({syncFails:true})
+  try{
+    await call('graph_sync',{project:'notes'})
+    await answerApproval((await pendingApprovals(undefined,state))[0].token,true,state)
+    const failed=await call('graph_sync',{project:'notes'})
+    assert.equal(failed.isError,true);assert.match(failed.text,/graphify broke/)
+    assert.match((await call('graph_sync',{project:'notes'})).text,/allow/)
+    assert.equal(counts.sync,1)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a failed read is tried again on the next call',async()=>{
+  const {dir,call}=await setup({searchFailsOnce:true})
+  try{
+    assert.equal((await call('graph_search',{query:'q'})).isError,true)
+    assert.equal((await call('graph_search',{query:'q'})).isError,undefined)
   }finally{await rm(dir,{recursive:true})}
 })
