@@ -912,3 +912,80 @@ span.gs-flow-fold {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Saving what is on screen, and opening it again. */
+.gs-save-popover {
+  inline-size: min(320px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gs-save-name,
+.gs-save-memo {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-bg);
+  color: var(--gs-fg);
+  font: inherit;
+  font-size: 12px;
+}
+.gs-save-memo {
+  resize: vertical;
+}
+.gs-save-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.gs-save-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-block-size: 240px;
+  overflow-y: auto;
+}
+.gs-save-empty {
+  font-size: 11px;
+  color: var(--gs-muted);
+  padding: 4px 2px;
+}
+.gs-save-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+}
+.gs-save-item[data-current='true'] {
+  background: color-mix(in srgb, var(--gs-accent) 12%, transparent);
+}
+.gs-save-open {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--gs-fg);
+  cursor: pointer;
+  text-align: start;
+}
+.gs-save-open:hover {
+  background: color-mix(in srgb, var(--gs-fg) 8%, transparent);
+  border-radius: 6px;
+}
+.gs-save-title {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}
+.gs-save-meta {
+  font-size: 10.5px;
+  color: var(--gs-muted);
+}

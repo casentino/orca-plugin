@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   GraphSummary,
   HostCapabilities,
@@ -52,6 +52,8 @@ interface TopBarProps {
   isRefreshing: boolean;
   isSyncing: boolean;
   isCompact: boolean;
+  /** Shown right before the tools button. */
+  saveMenu?: ReactNode;
 }
 
 export function TopBar({
@@ -80,7 +82,8 @@ export function TopBar({
   onChangeFolder,
   isRefreshing,
   isSyncing,
-  isCompact
+  isCompact,
+  saveMenu
 }: TopBarProps) {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -349,6 +352,8 @@ export function TopBar({
           onMerge={onMerge}
           onToast={onToast}
         />
+
+        {saveMenu}
 
         {onToggleTools && (
           <button

@@ -1,6 +1,6 @@
 // The call drawing. Cards are files; lines run from a method or address in one to what it calls in another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CardsResult, FeatureList, GraphSummary, HostBridge, SubgraphMode } from './../protocol';
+import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, Maximize2 } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
@@ -41,11 +41,14 @@ interface CardLensProps {
   onOpenEditor: (sourceFile: string, line?: number) => void;
   onRegisterExport: (fn: (() => Promise<void>) | null) => void;
   onToast: (message: string) => void;
+  /** Lets the app read what is drawn here, to save it. */
+  onRegisterView?: (read: (() => CardsViewState) | null) => void;
+  restore?: LensRestore<CardsViewState> | null;
 }
 
 export function CardLens({
   bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, externalTargetNodeId, unitIds, onChangeUnitIds,
-  communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast
+  communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast, onRegisterView, restore
 }: CardLensProps) {
   const [depth, setDepth] = useState<number | null>(null);
   const [includeInferred, setIncludeInferred] = useState(true);
@@ -129,9 +132,37 @@ export function CardLens({
   const entryCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
   const listed = mode === 'community' && (entryCount > 1 || groups.some((group) => group.entries.some((e) => e.type === 'endpoint')));
 
+  // A saved view's opened cards, put back when its drawing comes up instead of being cleared.
+  const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
+  const viewRef = useRef<CardsViewState | null>(null);
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened] };
   useEffect(() => {
-    setOpened(new Set());
-    setExpanded([]);
+    onRegisterView?.(() => viewRef.current!);
+    return () => onRegisterView?.(null);
+  }, [onRegisterView]);
+  useEffect(() => {
+    if (!restore) return;
+    const { state } = restore;
+    pendingRef.current = { state, at: Date.now() };
+    setDepth(state.depth);
+    setIncludeInferred(state.includeInferred);
+    setTargetNodeId(state.targetNodeId);
+    setEntryIds(state.entryIds);
+    setExpanded(state.expanded);
+    setOpened(new Set(state.opened));
+  }, [restore]);
+
+  useEffect(() => {
+    // The drawing may change a few times while a saved view's project and picks load.
+    // Only in those first seconds: later drawings start closed as before.
+    const saved = pendingRef.current;
+    if (saved && Date.now() - saved.at < 5000) {
+      setOpened(new Set(saved.state.opened));
+      setExpanded(saved.state.expanded);
+    } else {
+      setOpened(new Set());
+      setExpanded([]);
+    }
     setHovered(null);
   }, [drawing]);
 

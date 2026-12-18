@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentApproval,
+  CardsViewState,
+  FlowViewState,
+  LensRestore,
+  SavedView,
+  SavedViewEntry,
+  SavedViewInfo,
   GraphSummary,
   HostBridge,
   NodeDetail,
@@ -18,6 +24,7 @@ import { RadarLens } from './components/RadarLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { ApprovalBar } from './components/ApprovalBar.js';
+import { SaveMenu } from './components/SaveMenu.js';
 import { Tooltips } from './components/Tooltips.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
 import { applyThemeMode, detectInitialTheme } from './utils/theme.js';
@@ -64,6 +71,19 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [pinnedNodes, setPinnedNodes] = useState<PinnedNodeItem[]>([]);
   const [canExport, setCanExport] = useState(false);
+  // Saved views: the one on screen, and what each lens is handed back when one is opened.
+  const [savedView, setSavedView] = useState<SavedViewInfo | null>(null);
+  const [flowRestore, setFlowRestore] = useState<LensRestore<FlowViewState> | null>(null);
+  const [cardsRestore, setCardsRestore] = useState<LensRestore<CardsViewState> | null>(null);
+  const flowViewRef = useRef<(() => FlowViewState) | null>(null);
+  const cardsViewRef = useRef<(() => CardsViewState) | null>(null);
+  const registerFlowView = useCallback((read: (() => FlowViewState) | null) => {
+    flowViewRef.current = read;
+  }, []);
+  const registerCardsView = useCallback((read: (() => CardsViewState) | null) => {
+    cardsViewRef.current = read;
+  }, []);
+  const openSavedRef = useRef<(workspaceId: string, id: string) => void>(() => {});
   const [isCompact, setIsCompact] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 520 : false
   );
@@ -224,6 +244,8 @@ export function App({ bridge: providedBridge }: AppProps) {
         setDagFocusNodeId(event.matchedNodeId);
       } else if (event.type === 'approvals.changed') {
         setApprovals(event.approvals);
+      } else if (event.type === 'graph.navigate' && event.payload.savedId) {
+        openSavedRef.current(event.payload.workspaceId ?? activeWorkspaceIdRef.current, event.payload.savedId);
       } else if (event.type === 'graph.navigate') {
         const nav = event.payload;
         const nextLang = nav.language !== undefined ? nav.language : activeLanguageRef.current;
@@ -353,6 +375,61 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge, activeWorkspaceId, loadWorkspaceGraph, showToast]
   );
 
+  const collectView = useCallback(
+    (): SavedView => ({
+      lens: activeLens,
+      language: activeLanguageRef.current,
+      folder: activeFolderRef.current,
+      featureId,
+      drawnUnitIds,
+      selectedNodeId,
+      dagMode,
+      dagFocusNodeId,
+      dagTargetNodeId,
+      dagCommunityId,
+      pinned: pinnedNodes,
+      flow: activeLens === 'flow' ? (flowViewRef.current?.() ?? null) : null,
+      cards: activeLens === 'dag' ? (cardsViewRef.current?.() ?? null) : null
+    }),
+    [featureId, drawnUnitIds, selectedNodeId, dagMode, dagFocusNodeId, dagTargetNodeId, dagCommunityId, pinnedNodes, chosenLens, summary]
+  );
+
+  // Opening a saved view puts back the project, the lens and every pick, then each lens's own state.
+  const applySaved = useCallback(
+    (workspaceId: string, entry: SavedViewEntry) => {
+      const v = entry.view;
+      setActiveLens(v.lens);
+      setFeatureId(v.featureId);
+      setDrawnUnitIds(v.drawnUnitIds ?? []);
+      setSelectedNodeId(v.selectedNodeId);
+      setDagMode(v.dagMode);
+      setDagFocusNodeId(v.dagFocusNodeId);
+      setDagTargetNodeId(v.dagTargetNodeId);
+      setDagCommunityId(v.dagCommunityId);
+      setPinnedNodes(v.pinned ?? []);
+      const token = Date.now();
+      setFlowRestore(v.flow ? { token, state: v.flow } : null);
+      setCardsRestore(v.cards ? { token, state: v.cards } : null);
+      setSavedView({ id: entry.id, name: entry.name, memo: entry.memo, lens: entry.lens, createdAt: entry.createdAt, updatedAt: entry.updatedAt });
+      const filtersChanged = v.language !== activeLanguageRef.current || v.folder !== activeFolderRef.current;
+      setActiveLanguage(v.language);
+      setActiveFolder(v.folder);
+      if (workspaceId !== activeWorkspaceIdRef.current || filtersChanged) {
+        void loadWorkspaceGraph(workspaceId, null, { language: v.language, folder: v.folder });
+      }
+    },
+    [loadWorkspaceGraph]
+  );
+  openSavedRef.current = (workspaceId: string, id: string) => {
+    void bridge
+      .request('views.get', { workspaceId, id })
+      .then(({ entry }) => {
+        applySaved(workspaceId, entry);
+        showToast(`"${entry.name}"을 열었습니다`);
+      })
+      .catch((err) => showToast(err instanceof Error ? err.message : '저장한 화면을 열지 못했습니다'));
+  };
+
   // Merging keeps what was picked: the same code, domain and folder, as the merged view names them.
   const handleMerge = useCallback(
     async (workspaceIds: string[]) => {
@@ -368,6 +445,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         folder: activeFolderRef.current
       };
       const { id } = await bridge.request('workspaces.merge', { workspaceIds });
+      setSavedView(null);
       setWorkspaces(await bridge.request('workspaces.list', {}));
       const nodeIds = [picked.selectedNodeId, picked.dagFocusNodeId, picked.dagTargetNodeId, ...picked.pinnedNodes.map((p) => p.id)];
       const unitIds = [picked.featureId, ...picked.drawnUnitIds];
@@ -400,6 +478,7 @@ export function App({ bridge: providedBridge }: AppProps) {
 
   const handleSelectWorkspace = useCallback(
     (wsId: string) => {
+      setSavedView(null);
       setFeatureId(null);
       setDrawnUnitIds([]);
       setSelectedNodeId(null);
@@ -524,6 +603,21 @@ export function App({ bridge: providedBridge }: AppProps) {
   return (
     <div ref={shellRef} className="gs-shell">
       <TopBar
+        saveMenu={
+          summary?.loaded && !summary.workspaceId.startsWith('document:') ? (
+            <SaveMenu
+              bridge={bridge}
+              workspaceId={summary.workspaceId}
+              isCompact={isCompact}
+              current={savedView}
+              defaultName={`${{ features: '기능', flow: '흐름', dag: 'Call Flow', radar: 'Radar' }[activeLens]}${nodeDetail?.label ? `: ${nodeDetail.label}` : ''}`}
+              collectView={collectView}
+              onOpen={(id) => openSavedRef.current(summary.workspaceId, id)}
+              onSaved={setSavedView}
+              onToast={showToast}
+            />
+          ) : null
+        }
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
         onSelectWorkspace={handleSelectWorkspace}
@@ -630,6 +724,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onStart={openFlow}
                 onSelectNode={setSelectedNodeId}
                 onOpenEditor={(file, line) => void handleOpenEditor(file, line)}
+                onRegisterView={registerFlowView}
+                restore={flowRestore}
               />
             )}
 
@@ -651,6 +747,8 @@ export function App({ bridge: providedBridge }: AppProps) {
                 onOpenEditor={openEditor}
                 onRegisterExport={handleRegisterExport}
                 onToast={showToast}
+                onRegisterView={registerCardsView}
+                restore={cardsRestore}
               />
             )}
 

@@ -1,7 +1,7 @@
 // Written for this plugin: one piece of code and only what it runs, or only what leads to it, read top to bottom.
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, FileCode2, LocateFixed } from 'lucide-react';
-import type { FlowResult, FlowStep, HostBridge } from './../protocol';
+import type { FlowResult, FlowStep, FlowViewState, HostBridge, LensRestore } from './../protocol';
 
 interface FlowLensProps {
   bridge: HostBridge;
@@ -13,6 +13,9 @@ interface FlowLensProps {
   onStart: (nodeId: string) => void;
   onSelectNode: (nodeId: string) => void;
   onOpenEditor: (sourceFile: string, line?: number) => void;
+  /** Lets the app read what is open here, to save it. */
+  onRegisterView?: (read: (() => FlowViewState) | null) => void;
+  restore?: LensRestore<FlowViewState> | null;
 }
 
 const REASON: Record<string, string> = {
@@ -33,7 +36,7 @@ const nameOf = (step: FlowStep) => {
 };
 const shortFile = (file: string) => file.split('/').slice(-2).join('/');
 
-export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, onStart, onSelectNode, onOpenEditor }: FlowLensProps) {
+export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, onStart, onSelectNode, onOpenEditor, onRegisterView, restore }: FlowLensProps) {
   const [up, setUp] = useState(false);
   const [flow, setFlow] = useState<FlowResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,22 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
   const [openAll, setOpenAll] = useState(true);
   const [found, setFound] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // A saved view's open steps, put back once its flow has loaded.
+  const pendingRef = useRef<FlowViewState | null>(null);
+  const [restored, setRestored] = useState(0);
+  const viewRef = useRef<FlowViewState>({ up, toggled, openAll });
+  viewRef.current = { up, toggled, openAll };
+
+  useEffect(() => {
+    onRegisterView?.(() => viewRef.current);
+    return () => onRegisterView?.(null);
+  }, [onRegisterView]);
+  useEffect(() => {
+    if (!restore) return;
+    pendingRef.current = restore.state;
+    setUp(restore.state.up);
+    setRestored(restore.token);
+  }, [restore]);
 
   useEffect(() => {
     setToggled({});
@@ -58,7 +77,12 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
       .then((next) => {
         if (stale) return;
         setFlow(next);
-        setOpenAll((next?.total ?? 0) <= ALL_OPEN);
+        const saved = pendingRef.current;
+        pendingRef.current = null;
+        if (saved) {
+          setToggled(saved.toggled);
+          setOpenAll(saved.openAll);
+        } else setOpenAll((next?.total ?? 0) <= ALL_OPEN);
         if (!next) setError('이 그래프에 없는 코드입니다. 검색해서 다시 골라 주세요.');
       })
       .catch((err) => !stale && setError(err instanceof Error ? err.message : '흐름을 읽지 못했습니다'))
@@ -66,7 +90,7 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
     return () => {
       stale = true;
     };
-  }, [bridge, workspaceId, revision, nodeId, up]);
+  }, [bridge, workspaceId, revision, nodeId, up, restored]);
 
   useEffect(() => {
     if (found) listRef.current?.querySelector('[data-found="true"]')?.scrollIntoView({ block: 'center' });

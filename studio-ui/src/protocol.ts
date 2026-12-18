@@ -381,6 +381,8 @@ export interface GraphNavigatePayload {
   highlightIds?: string[];
   /** Opens the features lens on this domain, screen or page. */
   featureId?: string;
+  /** Opens a saved view of this project. */
+  savedId?: string;
   note?: string;
 }
 
@@ -618,6 +620,22 @@ export interface GraphifyRpcMap {
     input: { workspaceIds: string[] };
     output: { id: string };
   };
+  'views.list': {
+    input: { workspaceId: string };
+    output: SavedViewInfo[];
+  };
+  'views.get': {
+    input: { workspaceId: string; id: string };
+    output: { entry: SavedViewEntry; markdown: string };
+  };
+  'views.save': {
+    input: { workspaceId: string; id?: string; name: string; memo: string; view: SavedView };
+    output: { id: string };
+  };
+  'views.remove': {
+    input: { workspaceId: string; id: string };
+    output: { ok: boolean };
+  };
   /** Names what was picked in one view as another view names it; what it lacks is left out. */
   'workspaces.carry': {
     input: { from: string; to: string; nodeIds: string[]; unitIds: string[]; folder: string | null };
@@ -717,4 +735,54 @@ export interface HostBridge {
   getInitialDocument?(): Promise<string | null>;
   /** Only the sidebar panel has this: it opens the studio in a window of its own. */
   openWindow?(workspaceId: string): Promise<void>;
+}
+
+/** What the flow tab shows beyond its start: the direction and which steps are open. */
+export interface FlowViewState {
+  up: boolean;
+  toggled: Record<string, boolean>;
+  openAll: boolean;
+}
+/** What the call drawing shows beyond the app's own picks. */
+export interface CardsViewState {
+  depth: number | null;
+  includeInferred: boolean;
+  targetNodeId: string;
+  entryIds: string[];
+  expanded: string[];
+  opened: string[];
+}
+/** A screen as it was saved: the app's picks, and each lens's own. */
+export interface SavedView {
+  lens: 'features' | 'flow' | 'dag' | 'radar';
+  language: string | null;
+  folder: string | null;
+  featureId: string | null;
+  drawnUnitIds: string[];
+  selectedNodeId: string | null;
+  dagMode: SubgraphMode;
+  dagFocusNodeId: string | null;
+  dagTargetNodeId: string | null;
+  dagCommunityId: string | null;
+  pinned: Array<{ id: string; label: string }>;
+  flow: FlowViewState | null;
+  cards: CardsViewState | null;
+}
+export interface SavedViewInfo {
+  id: string;
+  name: string;
+  memo: string;
+  lens: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface SavedViewEntry extends SavedViewInfo {
+  project: string;
+  view: SavedView;
+  commit: string | null;
+}
+/** Hands a lens its saved state; a new token means apply it again. */
+export interface LensRestore<T> {
+  token: number;
+  state: T;
 }
