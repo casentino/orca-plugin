@@ -100,7 +100,7 @@ export function createStudio({host, log = () => {}}) {
     if (!wanted) throw fail('Open a local workspace first');
     const workspace = (await localWorkspaces()).find(w => w.id === wanted);
     if (!workspace) throw fail('Only workspaces on this computer are supported');
-    return {id:workspace.id, name:title(workspace), root:await realpath(workspace.path)};
+    return {id:workspace.id, name:title(workspace), root:await realpath(workspace.path), path:workspace.path};
   }
   // A merged id lists its projects' folders, each looked up like any other.
   async function members(id) {
@@ -108,7 +108,7 @@ export function createStudio({host, log = () => {}}) {
     const wanted = id.slice(MERGED.length).split(',').map(decodeURIComponent), found = [];
     for (const w of await localWorkspaces()) {
       const root = await realpath(w.path).catch(() => null);
-      if (wanted.includes(root)) found.push({id:w.id, name:title(w), root});
+      if (wanted.includes(root)) found.push({id:w.id, name:title(w), root, path:w.path});
     }
     if (found.length !== wanted.length) throw fail('One of the merged projects is not open in Orca any more. Merge again.');
     return wanted.map(root => found.find(w => w.root === root));
@@ -725,7 +725,8 @@ export function createStudio({host, log = () => {}}) {
     try { target = await realpath(path.resolve(workspace.root, file)); }
     catch { throw fail(`${sourceFile} is not in this workspace any more`); }
     if (!target.startsWith(workspace.root + path.sep)) throw fail('That file is outside the workspace');
-    return {workspaceId:workspace.id, path:target};
+    // Orca knows the project by its own path, which can go through a link: a resolved path is not inside it to Orca.
+    return {workspaceId:workspace.id, path:workspace.path ? path.join(workspace.path, path.relative(workspace.root, target)) : target};
   });
 
   return {handlers, resolve, members, localWorkspaces, focusedId, openedFrom, graphFile, syncer, mergedId, busy:() => working > 0 || syncer.busy()};

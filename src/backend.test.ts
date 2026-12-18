@@ -1,6 +1,6 @@
 import {assert,test} from 'orca/testing'
 import {execFileSync} from 'node:child_process'
-import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -330,3 +330,14 @@ test('notes and comments do not need the whole merged graph, and a pipe in the p
   assert.deepEqual(Object.keys((await h['notes.list']({workspaceId:merged})).notes),[`${name}::r`])
 })
 const later=(ms:number)=>new Promise(done=>setTimeout(done,ms))
+test('a file is opened by the path Orca knows its project by, even through a link',async()=>{
+  const real=join(home,'clones','shop'),linked=join(home,'atlas');await put(real,{'a.py':''});await mkdir(linked,{recursive:true});await symlink(real,join(linked,'shop'))
+  const handlers:any={},opened:any[]=[]
+  activate({log(){},commands:{register(){}},panels:{handle:(k:string,f:any)=>{handlers[k]=f}},host:{async call(method:string,params:any){
+    if(method==='workspace.readContext')return {workspaceId:'shop'}
+    if(method==='workspace.list')return {workspaces:[{id:'shop',name:'shop',path:join(linked,'shop'),branch:null,hostId:'local'}]}
+    if(method==='editor.open'){opened.push(params);return {}}
+  }}})
+  await handlers['editor.open']({workspaceId:'shop',sourceFile:'a.py'})
+  assert.deepEqual(opened,[{workspaceId:'shop',path:join(linked,'shop','a.py')}])
+})
