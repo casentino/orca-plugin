@@ -23,7 +23,7 @@ const TOOLS = {
   graph_community:{description:'The symbols of one community.', properties:{project, community:str('Community id')}, required:['community']},
   graph_context:{description:'A context packet about symbols, ready to reason with.', properties:{project, nodes:{type:'array', items:{type:'string'}}}, required:['nodes']},
   features_list:{description:'The project split into domains, screens and pages.', properties:{project}},
-  feature_unit:{description:'One domain, screen or page, with its files.', properties:{project, id:str('Id from features_list')}, required:['id']},
+  feature_unit:{description:'One domain, screen or page, with its files. parts keeps only those lists (a big page can be cut at 40000 characters otherwise).', properties:{project, id:str('Id from features_list'), parts:{type:'array', items:{type:'string', enum:['entries', 'own', 'common', 'tests', 'uses', 'usedBy']}}}, required:['id']},
   feature_calls:{description:'Which other domains one domain calls, and through what.', properties:{project, id:str('Id from features_list')}, required:['id']},
   tools_list:{description:'The graphify tools tools_run can run, what each needs, and whether it changes something (then the person is asked first).', properties:{}},
   tools_run:{description:'Runs one graphify tool from tools_list. Values are plain text by name.', properties:{project, tool:str('Tool name'), values:{type:'object', additionalProperties:{type:'string'}}}, required:['tool']},
@@ -156,7 +156,12 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         return read(key, async () => { const ids = []; for (const node of [args.nodes ?? []].flat()) ids.push(await symbol(row.id, String(node))); return h['context.build']({workspaceId:row.id, kind:'pinned', nodeIds:ids}); });
       }
       case 'features_list': { const row = await pick(args.project); return read(key, () => h['features.list']({workspaceId:row.id})); }
-      case 'feature_unit': { const row = await pick(args.project); return read(key, () => h['features.unit']({workspaceId:row.id, id:String(args.id)})); }
+      case 'feature_unit': {
+        const row = await pick(args.project), parts = Array.isArray(args.parts) && args.parts.length ? new Set(args.parts.map(String)) : null;
+        // With parts: the unit's own facts and only the lists asked for.
+        const only = unit => !unit || !parts ? unit : Object.fromEntries(Object.entries(unit).filter(([k, v]) => parts.has(k) || v === null || typeof v !== 'object'));
+        return read(key, async () => only(await h['features.unit']({workspaceId:row.id, id:String(args.id)})));
+      }
       case 'feature_calls': { const row = await pick(args.project); return read(key, () => h['features.calls']({workspaceId:row.id, id:String(args.id)})); }
       case 'tools_list':
         return toolCatalogue().filter(offered).map(([tool, t]) => ({name:tool, needs:t.needs ?? {}, options:Object.fromEntries(Object.entries(t.options ?? {}).map(([k, o]) => [k, o.kind])), changes:Boolean(t.asks || t.scan)}));

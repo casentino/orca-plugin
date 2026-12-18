@@ -3,7 +3,7 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 4;
+export const WEB_VERSION = 5;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
 const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
@@ -149,7 +149,7 @@ export function callsIn(original) {
     // `/reviews${query}`: what is glued to the last word is the query.
     value = value.replace(/([\w-])\{\}$/, '$1');
     if (!/\/[\w-]/.test(value.replace(/^\/v\d+/, ''))) continue;
-    calls.push({method:prop ? tagMethod(text, item) : method(text, item) ?? (entry ? flowMethod(text, item.names[0]) : null), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names});
+    calls.push({method:prop ? tagMethod(text, item) : method(text, item) ?? (entry ? flowMethod(text, item.names[0]) : null), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names, ...(entry && {entry:true})});
   }
   return calls;
 }
@@ -189,9 +189,9 @@ export async function webCalls(root, raw) {
         const line = n => Number(/\d+/.exec(n.source_location)?.[0]) || 0;
         const named = name => String(name).replace(/^\./, '').replace(/\(\)$/, '');
         const maker = call.names.toReversed().map(name => nodes.filter(n => named(n.label) === name && line(n) <= call.line).sort((a, b) => line(b) - line(a))[0]).find(Boolean);
-        // `const entry = makeEntry…` has no symbol in the graph: the call is made by what is exported from it, such as a hook.
-        const built = maker || !call.names.length ? [] : builtFrom(text, call.names[0]).flatMap(name => nodes.filter(n => named(n.label) === name)).slice(0, 5);
-        for (const by of maker ? [maker] : built.length ? built : whole ? [whole] : []) calls.push({source:String(by.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`, home});
+        // `const entry = makeEntry…` is passed as a value to what makes the request, such as a hook: that makes the call too.
+        const built = (maker && !call.entry) || !call.names.length ? [] : builtFrom(text, call.names[0]).flatMap(name => nodes.filter(n => named(n.label) === name && n !== maker)).slice(0, 5);
+        for (const by of maker ? [maker, ...built] : built.length ? built : whole ? [whole] : []) calls.push({source:String(by.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`, home});
       }
     }
   }));

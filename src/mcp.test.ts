@@ -28,7 +28,7 @@ async function setup(options:any={}){
       'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project'}}),
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
-      'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[]}:null,
+      'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[],own:[{path:'a.py'}],uses:{units:[],shared:[]},usedBy:{units:[],shared:[]}}:null,
       'notes.list':async({workspaceId}:any)=>({notes:{only:{text:'kept for '+workspaceId,updatedAt:1}},orphans:[{key:'k',label:'gone()',file:'a.py',text:'old'}]}),
       'notes.set':async(input:any)=>{calls.push({note:input});return {ok:true}},
       'notes.remove':async(input:any)=>{calls.push({removed:input});return {ok:true}},
@@ -229,5 +229,12 @@ test('notes on code are read and written by symbol, and a lost one can be remove
     assert.equal((await call('notes_set',{node:'fn',text:'x'})).isError,true,'a name of several symbols is refused')
     await call('notes_remove',{key:'k'})
     assert.deepEqual(calls.find((c:any)=>c.removed).removed,{key:'k'})
+  }finally{await rm(dir,{recursive:true})}
+})
+test('feature_unit can give only some of its parts, so a big page fits',async()=>{
+  const {dir,call}=await setup()
+  try{
+    assert.deepEqual(json(await call('feature_unit',{id:'orders',parts:['uses','usedBy']})),{id:'orders',name:'orders',uses:{units:[],shared:[]},usedBy:{units:[],shared:[]}})
+    assert.deepEqual(Object.keys(json(await call('feature_unit',{id:'orders'}))).sort(),['entries','id','name','own','usedBy','uses'])
   }finally{await rm(dir,{recursive:true})}
 })

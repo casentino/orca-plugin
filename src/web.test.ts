@@ -76,3 +76,10 @@ test('a call made by a value with no symbol of its own belongs to the exported s
   const calls=await webCalls(root,{nodes:[n('file','csv.ts','src/csv.ts'),n('hook','useCsv()','src/csv.ts',4),n('other','useOther()','src/csv.ts',5)],links:[]})
   assert.deepEqual(calls.map((c:any)=>[c.source,c.method,c.path]),[['hook','GET','/csv']])
 })
+test('an entry that is a symbol of its own still gives its call to the hook built from it',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'web-'));await mkdir(path.join(root,'src'))
+  await writeFile(path.join(root,'src/csv.ts'),"const entry = makeEntry.ENDPOINT_ONLY('/csv');\nconst query = flow(liftPromiseReturn(entry), GET, fetchADAdminAPI);\nexport const useCsv = pipe({ entry, query }, makeQuery);\nexport function load() { return api.get('/other'); }\nexport const useLoad = () => load();\n")
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line})
+  const calls=await webCalls(root,{nodes:[n('entry','entry','src/csv.ts'),n('hook','useCsv()','src/csv.ts',3),n('load','load()','src/csv.ts',4),n('useLoad','useLoad()','src/csv.ts',5)],links:[]})
+  assert.deepEqual(calls.map((c:any)=>[c.source,c.path]),[['entry','/csv'],['hook','/csv'],['load','/other']],'a plain function keeps its call to itself')
+})
