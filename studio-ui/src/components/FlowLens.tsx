@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, FileCode2, LocateFixed } from 'lucide-react';
 import type { FlowResult, FlowStep, FlowViewState, HostBridge, LensRestore } from './../protocol';
+import { repoChange } from '../utils/repos.js';
 
 interface FlowLensProps {
   bridge: HostBridge;
@@ -129,6 +130,8 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
   const row = (step: FlowStep, key: string, depth: number, parent: FlowStep | null, folds: boolean) => {
     const open = isOpen(key, depth);
     const at = up ? step.at : step.file ? { file: step.file, line: step.line } : null;
+    // In a merged graph: which repository, at the start and wherever the flow crosses into another.
+    const repo = repoChange(step, parent, workspaceId.startsWith('merged:'));
     return (
       <div className="gs-flow-row" data-found={found === key} aria-current={step.id === selectedId}>
         {folds ? (
@@ -137,6 +140,11 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
           </button>
         ) : (
           <span className="gs-flow-fold" />
+        )}
+        {repo && (
+          <span className="gs-flow-repo" data-tip={parent ? `여기서 ${repo} 레포로 넘어갑니다.` : `${repo} 레포의 코드입니다.`}>
+            {repo}
+          </span>
         )}
         {step.layer && <span className="gs-flow-layer">{step.layer}</span>}
         <button type="button" className="gs-flow-name" data-tip={`눌러서 상세 정보를 봅니다.\n${step.file ?? nameOf(step)}`} onClick={() => onSelectNode(step.id)}>

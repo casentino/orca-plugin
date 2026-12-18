@@ -33,7 +33,8 @@ function connect(calls, endpoints, tasks) {
       // Without a method in the code, a plain request is the likeliest.
       if (!call.method && targets.some(t => t.method === 'GET')) targets = targets.filter(t => t.method === 'GET');
       // `{BASE_URL}/orders/`: the base can hold the start of the address.
-      if (!targets.length && call.partial) targets = known.filter(e => e.parts.length > parts.length && sameSegments(parts, e.parts.slice(-parts.length)));
+      const short = call.partial ? parts : call.bare ? segments(call.bare) : null;
+      if (!targets.length && short) targets = known.filter(e => e.parts.length >= short.length && sameSegments(short, e.parts.slice(-short.length)));
     }
     targets = nearest(targets, call.source_file);
     // Several services answering to one address: no way to tell which, so claim nothing.

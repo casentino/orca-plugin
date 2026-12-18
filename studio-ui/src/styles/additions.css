@@ -1100,3 +1100,35 @@ span.gs-flow-fold {
   border-color: #d9534f;
   color: #ff8a85;
 }
+
+/* Merged graphs: each repository's cards sit in a box of their own; a flow names the repository where it crosses into one. */
+.gs-repo-box {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 1.5px dashed color-mix(in srgb, #6366f1 55%, var(--gs-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, #6366f1 7%, transparent);
+  pointer-events: none;
+}
+.gs-repo-box-name {
+  display: inline-block;
+  margin: 8px 0 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: color-mix(in srgb, #6366f1 80%, var(--gs-fg));
+}
+.gs-cards-legend i.gs-repo-swatch {
+  border: 1.5px dashed #6366f1;
+  background: color-mix(in srgb, #6366f1 10%, transparent);
+}
+.gs-flow-repo {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  background: color-mix(in srgb, #6366f1 16%, transparent);
+  color: color-mix(in srgb, #6366f1 80%, var(--gs-fg));
+}

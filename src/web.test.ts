@@ -34,3 +34,20 @@ test('the calls of a front end lead to the server merged with it',async()=>{
   const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
   assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`),['web::me > api::endpoint:GET /v14/users/me','web::one > api::endpoint:GET /v14/users/{id}'],'a word goes to the word, a value to the value')
 })
+test('a base belongs to the app that names it, and a base that misses falls back to the short address',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'web-'))
+  for(const dir of ['apps/global-web/src','apps/event-admin/src','apps/shop/src'])await mkdir(path.join(root,dir),{recursive:true})
+  for(const dir of ['','apps/global-web','apps/event-admin','apps/shop'])await writeFile(path.join(root,dir,'package.json'),'{}\n')
+  await writeFile(path.join(root,'apps/global-web/src/tiktok.ts'),"const base = 'https://open-api.tiktok.com/v2';\n")
+  await writeFile(path.join(root,'apps/event-admin/src/winners.ts'),"export const fetchWinners = (id) => axios.get(`${API}/advertisements/events/${id}/winners/delivery`);\n")
+  await writeFile(path.join(root,'apps/shop/src/config.ts'),"const outside = 'https://maps.example.com/v3';\n")
+  await writeFile(path.join(root,'apps/shop/src/orders.ts'),"export const fetchOrders = () => axios.get(`${API}/orders/mine`);\n")
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line})
+  const raw={nodes:[n('tiktok','tiktok.ts','apps/global-web/src/tiktok.ts'),n('w','fetchWinners()','apps/event-admin/src/winners.ts'),n('c','config.ts','apps/shop/src/config.ts'),n('o','fetchOrders()','apps/shop/src/orders.ts')],links:[]}
+  const calls=await webCalls(root,raw)
+  assert.deepEqual(calls.map((c:any)=>[c.source,c.path,c.partial]),[['w','/advertisements/events/{}/winners/delivery',true],['o','/v3/orders/mine',false]],'another app\'s base is not this app\'s')
+  const end=(label:string)=>({id:'endpoint:'+label,label,source_file:'views.py',_origin:'backend'}),nodes=[end('GET /advertisements/events/{pk}/winners/delivery/'),end('GET /api/orders/mine')]
+  const api={name:'api',root:'/a',labels:{},raw:{nodes:[n('v','V','views.py')],links:[]},backend:{nodes,links:nodes.map(e=>({source:e.id,target:'v',relation:'routes_to'})),calls:[],tasks:{}}}
+  const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
+  assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`),['web::w > api::endpoint:GET /advertisements/events/{pk}/winners/delivery/','web::o > api::endpoint:GET /api/orders/mine'])
+})

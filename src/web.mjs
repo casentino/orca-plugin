@@ -1,9 +1,9 @@
 // Finds where TypeScript and JavaScript code calls an HTTP address. The code is read as text, never run.
-import {readFile,realpath} from 'node:fs/promises';
+import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 1;
+export const WEB_VERSION = 2;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
 const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
@@ -99,7 +99,13 @@ export async function webCalls(root, raw) {
     if (!file || !CODE.test(file) || SKIPPED.test(file) || TEST.test(file)) continue;
     (files.get(file) ?? files.set(file, []).get(file)).push(n);
   }
-  const calls = [], bases = new Map(), queue = [...files.keys()], real = await realpath(root);
+  const calls = [], bases = new Map(), queue = [...files.keys()], real = await realpath(root), packages = new Map();
+  // The folder of the nearest package.json: in a monorepo each app has its own server and its own base.
+  const packageOf = file => {
+    const folder = path.dirname(file);
+    if (!packages.has(folder)) packages.set(folder, access(path.join(real, folder, 'package.json')).then(() => folder, () => folder === '.' || folder === '' ? '.' : packageOf(folder)));
+    return packages.get(folder);
+  };
   await Promise.all(Array.from({length:AT_ONCE}, async () => {
     for (let file; (file = queue.pop()) !== undefined;) {
       let text;
@@ -109,18 +115,25 @@ export async function webCalls(root, raw) {
         text = await readFile(at, 'utf8');
       } catch { continue; }
       if (text.length > MAX_CHARS) continue;
-      // `https://api.example.com/v2`: where this project's shorter addresses start.
-      for (const [, base] of text.matchAll(/["'`]https?:\/\/[^/"'`\s]+(\/v\d+)\/?["'`]/g)) bases.set(base, (bases.get(base) ?? 0) + 1);
-      if (!WORTH.test(text)) continue;
+      // `https://api.example.com/v2`: where this package's shorter addresses start.
+      const found = [...text.matchAll(/["'`]https?:\/\/[^/"'`\s]+(\/v\d+)\/?["'`]/g)], worth = WORTH.test(text);
+      if (!found.length && !worth) continue;
+      const home = await packageOf(file), counted = bases.get(home) ?? bases.set(home, new Map()).get(home);
+      for (const [, base] of found) counted.set(base, (counted.get(base) ?? 0) + 1);
+      if (!worth) continue;
       const nodes = files.get(file), whole = nodes.find(n => n.label === path.basename(file));
       for (const call of callsIn(text)) {
         const line = n => Number(/\d+/.exec(n.source_location)?.[0]) || 0;
         const maker = call.names.toReversed().map(name => nodes.filter(n => String(n.label).replace(/^\./, '').replace(/\(\)$/, '') === name && line(n) <= call.line).sort((a, b) => line(b) - line(a))[0]).find(Boolean) ?? whole;
-        if (maker) calls.push({source:String(maker.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`});
+        if (maker) calls.push({source:String(maker.id), kind:'http', method:call.method, path:call.path, partial:call.partial, source_file:file, source_location:`L${call.line}`, home});
       }
     }
   }));
-  const [base] = [...bases].sort((a, b) => b[1] - a[1])[0] ?? [];
-  for (const call of calls) if (call.partial && base) { call.path = base + call.path; call.partial = false; }
+  for (const call of calls) {
+    const [base] = [...bases.get(call.home) ?? []].sort((a, b) => b[1] - a[1])[0] ?? [];
+    // The base can belong to an outside service: `bare` keeps the address as written to try when the long one fits nothing.
+    if (call.partial && base) { call.bare = call.path; call.path = base + call.path; call.partial = false; }
+    delete call.home;
+  }
   return calls.sort((a, b) => a.source_file.localeCompare(b.source_file) || Number(a.source_location.slice(1)) - Number(b.source_location.slice(1)));
 }

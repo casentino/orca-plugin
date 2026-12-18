@@ -2,6 +2,7 @@
 import type { CardRow, CardsResult, FileCard } from './../protocol';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
+import { nestByRepo, unnest, type Place, type RepoBox } from './repos.js';
 
 export const CARD_WIDTH = 296;
 export const HEAD_HEIGHT = 46;
@@ -125,7 +126,8 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
   return [...edges.values()];
 }
 
-export async function layoutCards(result: CardsResult, opened: Set<string>): Promise<Map<string, { x: number; y: number; height: number }>> {
+/** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
+export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   const port = (side: string, file: string, id: string) => `${side}|${file}|${id}`;
   const graph: ElkNode = {
@@ -161,6 +163,6 @@ export async function layoutCards(result: CardsResult, opened: Set<string>): Pro
       targets: [port('in', link.toFile, handle.get(link.to) ?? MORE)]
     }))
   };
-  const placed = await elk.layout(graph);
-  return new Map((placed.children ?? []).map((child) => [child.id, { x: Math.round(child.x ?? 0), y: Math.round(child.y ?? 0), height: child.height ?? 0 }]));
+  const placed = await elk.layout(byRepo ? nestByRepo(graph) : graph);
+  return unnest(placed as Parameters<typeof unnest>[0]);
 }

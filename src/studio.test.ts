@@ -198,3 +198,31 @@ test('the saved list filters by words and project, and never shows a view the fi
   assert.equal(pickSaved(shown,'3')?.id,'3')
   assert.equal(pickSaved([],'3'),null)
 })
+
+test('a merged drawing puts each repository in a box of its own, around only its cards',async()=>{
+  const {repoOf,nestByRepo,unnest}=await import('../studio-ui/src/utils/repos.ts')
+  assert.equal(repoOf('fe/apps/a.ts'),'fe')
+  const child=(id:string)=>({id,width:296,height:80})
+  const graph={id:'root',layoutOptions:{'elk.direction':'RIGHT'},children:['fe/a.ts','cms/v.py','fe/b.ts'].map(child),edges:[]}
+  const nested=nestByRepo(graph)
+  assert.equal(nested.layoutOptions['elk.hierarchyHandling'],'INCLUDE_CHILDREN')
+  assert.deepEqual(nested.children.map((c:any)=>[c.id,c.children.map((k:any)=>k.id)]),[['repo:fe',['fe/a.ts','fe/b.ts']],['repo:cms',['cms/v.py']]])
+  assert.equal(nestByRepo({...graph,children:[child('fe/a.ts'),child('fe/b.ts')]}).children.length,2,'one repository is drawn without a box')
+  const placed={id:'root',children:[{id:'repo:fe',x:10,y:20,width:400,height:300,children:[{id:'fe/a.ts',x:5,y:40,height:80},{id:'fe/b.ts',x:5,y:140,height:80}]},{id:'repo:cms',x:500,y:0,width:320,height:150,children:[{id:'cms/v.py',x:12,y:40,height:90}]}]}
+  const {places,boxes}=unnest(placed)
+  assert.deepEqual(places.get('fe/b.ts'),{x:15,y:160,height:80})
+  assert.deepEqual(places.get('cms/v.py'),{x:512,y:40,height:90})
+  assert.deepEqual(boxes,[{repo:'fe',x:10,y:20,width:400,height:300},{repo:'cms',x:500,y:0,width:320,height:150}])
+  const flat=unnest({id:'root',children:[{id:'fe/a.ts',x:1.4,y:2.6,height:80}]})
+  assert.deepEqual([flat.places.get('fe/a.ts'),flat.boxes],[{x:1,y:3,height:80},[]])
+})
+
+test('a flow step names its repository where the flow crosses into another one',async()=>{
+  const {repoChange}=await import('../studio-ui/src/utils/repos.ts')
+  const step=(file:string|null,at:string|null=null)=>({file,at:at?{file:at,line:1}:null}) as any
+  assert.equal(repoChange(step('fe/a.ts'),null,true),'fe')
+  assert.equal(repoChange(step('fe/b.ts'),step('fe/a.ts'),true),null)
+  assert.equal(repoChange(step('cms/views.py'),step('fe/a.ts'),true),'cms')
+  assert.equal(repoChange(step(null,'cms/urls.py'),step('fe/a.ts'),true),'cms')
+  assert.equal(repoChange(step('cms/views.py'),step('fe/a.ts'),false),null,'one project names none')
+})

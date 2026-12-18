@@ -86,3 +86,13 @@ export function BesideEdge({ id, sourceX, sourceY, targetX, targetY, style }: Ed
   const bend = 14 + Math.min(20, Math.abs(targetY - sourceY) / 5);
   return <path id={id} className="react-flow__edge-path" style={style} fill="none" d={`M ${sourceX} ${sourceY} C ${sourceX + bend} ${sourceY}, ${targetX + bend} ${targetY}, ${targetX} ${targetY}`} />;
 }
+
+/** The box around one repository's cards in a merged drawing. It sits behind the cards and lines. */
+export function RepoBoxNode({ data }: NodeProps) {
+  const { repo } = data as { repo: string };
+  return (
+    <div className="gs-repo-box">
+      <span className="gs-repo-box-name">{repo}</span>
+    </div>
+  );
+}

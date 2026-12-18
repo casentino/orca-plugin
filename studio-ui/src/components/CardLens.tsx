@@ -1,16 +1,17 @@
 // The call drawing. Cards are files; lines run from a method or address in one to what it calls in another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
-import { Background, Controls, MiniMap, ReactFlow, type ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, Maximize2 } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
-import { BesideEdge, FileCardNode } from './FileCardNode.js';
+import { BesideEdge, FileCardNode, RepoBoxNode } from './FileCardNode.js';
+import type { RepoBox } from '../utils/repos.js';
 import { UnitPicker } from './UnitPicker.js';
 
-const nodeTypes = { file: FileCardNode };
+const nodeTypes = { file: FileCardNode, repo: RepoBoxNode };
 const edgeTypes = { beside: BesideEdge };
 // Below this, rows can no longer be read, so the drawing is moved around instead of shrunk.
 const READABLE = 0.8;
@@ -59,12 +60,14 @@ export function CardLens({
   const [entryIds, setEntryIds] = useState<string[]>([]);
   const [found, setFound] = useState<{ drawing: string; result: CardsResult | null } | null>(null);
   const [nodes, setNodes] = useState<CardNode[]>([]);
+  const [boxes, setBoxes] = useState<RepoBox[]>([]);
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<string[]>([]);
   const [hovered, setHovered] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [trail, setTrail] = useState<string[]>([]);
-  const flowRef = useRef<ReactFlowInstance<CardNode> | null>(null);
+  const flowRef = useRef<ReactFlowInstance<Node> | null>(null);
+  const merged = workspaceId.startsWith('merged:');
   const stageRef = useRef<HTMLDivElement>(null);
   // Opening more of the same drawing must not throw the view back to the start.
   const framedRef = useRef('');
@@ -178,7 +181,10 @@ export function CardLens({
       .then((next) => {
         if (stale) return;
         setFound({ drawing, result: next });
-        if (!next?.cards.length) setNodes([]);
+        if (!next?.cards.length) {
+          setNodes([]);
+          setBoxes([]);
+        }
       })
       .catch((err) => !stale && onToast(err instanceof Error ? err.message : '그림을 만들지 못했습니다'))
       .finally(() => !stale && setLoading(false));
@@ -246,8 +252,9 @@ export function CardLens({
     if (!result?.cards.length || !current) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened).then((places) => {
+    void layoutCards(result, opened, merged).then(({ places, boxes }) => {
       if (stale) return;
+      setBoxes(boxes);
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
@@ -266,17 +273,28 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, opened, drawing, listed, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame]);
+  }, [result, current, opened, drawing, listed, merged, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
   const edges = useMemo(() => (result && nodes.length ? edgesOf(result, opened, lit) : []), [result, nodes.length, opened, lit]);
+  // Behind the cards: one box per repository, when the drawing reaches into more than one.
+  const drawn = useMemo<Node[]>(
+    () => [
+      ...boxes.map((box) => ({
+        id: `repo:${box.repo}`, type: 'repo', position: { x: box.x, y: box.y }, width: box.width, height: box.height, zIndex: -1,
+        draggable: false, selectable: false, focusable: false, data: { repo: box.repo }
+      })),
+      ...shownNodes
+    ],
+    [boxes, shownNodes]
+  );
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null)), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, nodes, result, opened, onToast]);
+  }, [bridge, mode, nodes, boxes, result, opened, onToast]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);
@@ -404,7 +422,7 @@ export function CardLens({
           </p>
         )}
         <ReactFlow
-          nodes={empty || !result ? [] : shownNodes}
+          nodes={empty || !result ? [] : drawn}
           edges={empty ? [] : edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
@@ -422,7 +440,7 @@ export function CardLens({
         >
           <Background gap={20} size={1} color="var(--gs-border)" />
           <Controls showInteractive={false} />
-          {nodes.length > 8 && <MiniMap pannable zoomable style={{ width: 130, height: 90, background: 'var(--gs-surface)', border: '1px solid var(--gs-border)' }} nodeColor={(n) => layerColor((n as CardNode).data.card.layer)} />}
+          {nodes.length > 8 && <MiniMap pannable zoomable style={{ width: 130, height: 90, background: 'var(--gs-surface)', border: '1px solid var(--gs-border)' }} nodeColor={(n) => (n.type === 'repo' ? 'transparent' : layerColor((n as CardNode).data.card.layer))} />}
         </ReactFlow>
         {result && result.cards.length > 0 && (
           <div className="gs-cards-legend">
@@ -432,6 +450,12 @@ export function CardLens({
                 {layer}
               </span>
             ))}
+            {boxes.length > 0 && (
+              <span>
+                <i className="gs-repo-swatch" />
+                레포 {boxes.length}개
+              </span>
+            )}
             {result.links.some((link) => link.relation === 'calls_api') && (
               <span>
                 <i style={{ background: API_COLOR, inlineSize: 14, blockSize: 3, verticalAlign: 'middle' }} />
