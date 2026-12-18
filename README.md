@@ -79,7 +79,14 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 따로 버튼이 없는 명령: `update`와 `watch`는 Sync와 자동 Sync가, `merge-graphs`는 **합치기**가 대신합니다. `merge-driver`는 훅을 설치하면 git이 부릅니다.
 - **Ask / Send**는 에이전트 터미널에만 보냅니다. 일반 셸에는 보내지 않고, 에이전트가 답변이나 승인을 기다리는 중이면 거부합니다. 전송한 내용은 그 에이전트의 모델 제공자로 갑니다.
 - `graph.json`을 열 때 Local Graph Studio 에디터를 고르면 그 파일을 바로 봅니다.
-- MCP(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`)로 조회하면 열린 패널이 몇 초 안에 그 위치로 이동합니다. MCP 실행 경로는 이 컴퓨터의 절대 경로입니다.
+- **MCP**: 에이전트 세션에서 거의 모든 기능을 쓸 수 있습니다. MCP 서버가 같은 코드를 직접 실행하므로 패널이 닫혀 있어도 조회와 분석이 됩니다. 실행 경로는 이 컴퓨터의 절대 경로입니다.
+  - 조회: `studio_projects`(워크트리는 레포 아래 `under`로), `graph_summary`, `graph_search`, `graph_node`, `graph_flow`, `graph_path`, `graph_community`, `graph_context`, `features_list`, `feature_unit`, `feature_calls`, `tools_list`, `tools_run`(읽기만 하는 도구).
+  - 프로젝트는 `project`에 경로, `이름 (브랜치)`, 레포 이름 중 하나로 고릅니다. 빼면 세션이 있는 프로젝트입니다. Orca에 열린 워크스페이스와 저장된 합치기 묶음만 고를 수 있습니다.
+  - 화면: `studio_show`로 사이드바 패널을 그 프로젝트·탭·심볼·경로·커뮤니티·기능으로 옮깁니다. 패널이 닫혀 있으면 엽니다. 창으로 연 탭은 따라가지 않습니다.
+  - 바꾸는 일(`graph_sync`, `projects_merge`, 무언가를 바꾸는 `tools_run`)은 패널 위에 허용·거절 바를 띄우고, 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
+  - 오래 걸리면 50초 안에 "같은 호출을 다시 하라"고 답하고, 일은 계속됩니다.
+  - 비밀번호·API 키가 필요한 도구와 코드를 Claude로 보내는 도구(`label`, `documents`)는 패널에서만 씁니다.
+  - 예전 도구(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`, `graphify_get_context`)도 그대로 있습니다.
 
 ## 한계
 
@@ -87,4 +94,5 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 - Orca의 파일 열기 API에 줄 번호가 없어, 파일을 연 뒤 이동할 줄을 알려 줍니다.
 - 그래프 파일은 300 MB까지 읽습니다. 합쳐 볼 때 흐름·연결·검색은 합계 700 MB, 심볼 50만 개까지이고 기능 탭에는 이 제한이 없습니다.
 - 백엔드 연결은 코드에 적힌 것만 찾습니다. 실행 중에 만들어지는 주소나 설정값으로 정해지는 태스크 이름은 빠지거나 `{이름}`으로 보입니다.
-- MCP는 합친 그래프가 아니라 에이전트가 있는 프로젝트의 그래프만 조회합니다.
+- 패널과 MCP가 같은 프로젝트를 동시에 분석하면 하나가 끝날 때까지 다른 하나가 기다립니다.
+- 업데이트 뒤 MCP는 패널을 한 번 연 다음(워커가 새 코드를 복사한 다음)에 시작한 세션부터 새 버전으로 돕니다. `studio_projects`의 `version`으로 확인합니다.
