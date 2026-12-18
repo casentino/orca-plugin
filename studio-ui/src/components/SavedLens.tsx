@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FolderOpen, Pencil, Search, Trash2 } from 'lucide-react';
 import type { HostBridge, SavedViewInfo } from './../protocol';
+import { filterSaved, pickSaved } from '../utils/saved.js';
 
 const LENS_NAMES: Record<string, string> = { features: '기능', flow: '흐름', dag: 'Call Flow', radar: 'Radar' };
 const MARK = '<!-- graph-studio:view -->';
@@ -27,25 +28,39 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: Sav
   const [memo, setMemo] = useState('');
   const [confirming, setConfirming] = useState(false);
 
-  const load = (): void => {
+  // Read again quietly: a failure then keeps what is listed.
+  const load = (quiet = false): void => {
     void bridge
       .request('views.list', {})
       .then(setList)
       .catch((err) => {
-        setList([]);
+        if (quiet) return;
+        setList((prev) => prev ?? []);
         onToast(err instanceof Error ? err.message : '저장한 화면을 읽지 못했습니다');
       });
   };
-  useEffect(load, [bridge]);
+  // Agents save too, so the list is read again now and then and whenever the panel comes back.
+  useEffect(() => {
+    load();
+    const again = (): void => {
+      if (!document.hidden) load(true);
+    };
+    const timer = window.setInterval(again, 10_000);
+    window.addEventListener('focus', again);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', again);
+    };
+  }, [bridge]);
 
-  const projects = useMemo(() => [...new Set((list ?? []).map((e) => e.projectName))].sort((a, b) => a.localeCompare(b)), [list]);
-  const shown = useMemo(() => {
-    const words = query.trim().toLowerCase();
-    return (list ?? []).filter(
-      (e) => (!project || e.projectName === project) && (!words || `${e.name}\n${e.memo}`.toLowerCase().includes(words))
-    );
-  }, [list, query, project]);
-  const item = (list ?? []).find((e) => e.id === chosen) ?? shown[0] ?? null;
+  // One entry per project or merged set, named as it was when saved.
+  const projects = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const e of list ?? []) if (!names.has(e.project)) names.set(e.project, e.projectName);
+    return [...names].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [list]);
+  const shown = useMemo(() => filterSaved(list ?? [], query, project), [list, query, project]);
+  const item = pickSaved(shown, chosen);
 
   useEffect(() => {
     setEditing(false);
@@ -87,6 +102,7 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: Sav
     try {
       await bridge.request('views.remove', { id: item.id });
       onChanged(item.id, null);
+      setList((prev) => (prev ?? []).filter((e) => e.id !== item.id));
       setChosen(null);
       load();
     } catch (err) {
@@ -119,9 +135,9 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast }: Sav
             onChange={(e) => setProject(e.target.value)}
           >
             <option value="">모든 프로젝트</option>
-            {projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
+            {projects.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
               </option>
             ))}
           </select>

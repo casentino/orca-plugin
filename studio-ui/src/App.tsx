@@ -213,6 +213,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       } else if (event.type === 'graph.updated') {
         const switchedWorkspace = event.workspaceId !== activeWorkspaceIdRef.current;
         if (switchedWorkspace) {
+          setSavedView(null);
           setFeatureId(null);
       setDrawnUnitIds([]);
           setSelectedNodeId(null);

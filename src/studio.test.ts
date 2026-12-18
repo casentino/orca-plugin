@@ -176,3 +176,16 @@ test('a panel that was just opened shows the request that opened it, but not an 
   assert.equal(requestToApply('a',{token:'b',at:now-60_000},now),true)
   assert.equal(requestToApply('a',null,now),false)
 })
+
+test('the saved list filters by words and project, and never shows a view the filter hides',async()=>{
+  const {filterSaved,pickSaved}=await import('../studio-ui/src/utils/saved.ts')
+  const e=(id:string,name:string,project:string,roots:string[],memo='')=>({id,name,memo,project,projectName:'x',roots,lens:'flow',createdAt:1,updatedAt:1})
+  const list=[e('1','checkout','/a',['/a'],'pay step'),e('2','both','merged:%2Fa,%2Fb',['/a','/b']),e('3','other','/b',['/b'])]
+  assert.deepEqual(filterSaved(list,'PAY','').map((v:any)=>v.id),['1'])
+  assert.deepEqual(filterSaved(list,'','/a').map((v:any)=>v.id),['1','2'])
+  assert.deepEqual(filterSaved(list,'','merged:%2Fa,%2Fb').map((v:any)=>v.id),['2'])
+  const shown=filterSaved(list,'','/b')
+  assert.equal(pickSaved(shown,'1')?.id,'2')
+  assert.equal(pickSaved(shown,'3')?.id,'3')
+  assert.equal(pickSaved([],'3'),null)
+})

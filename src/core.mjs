@@ -513,14 +513,23 @@ export function createStudio({host, log = () => {}}) {
           if (!file.endsWith('.json')) continue;
           const found = await readSaved(folder, file.slice(0, -5));
           if (!found) continue;
-          const roots = found.entry.roots ?? rootsOf(found.entry.project), {v, ...entry} = found.entry;
-          await writeSaved(SAVED_FOLDER, {...entry, roots, projectName:entry.projectName ?? roots.map(root => path.basename(root)).join(' + ')}, found.markdown);
+          const roots = found.entry.roots ?? rootsOf(found.entry.project), {v, ...rest} = found.entry;
+          const entry = {...rest, roots, projectName:rest.projectName ?? roots.map(root => path.basename(root)).join(' + ')};
+          // Another process may have moved it already, and changed it since.
+          if (!await readSaved(SAVED_FOLDER, entry.id)) await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + oldBody(found.markdown, rest));
           await removeSaved(folder, entry.id);
         }
         await rmdir(folder).catch(() => {});
       }
     }
   })().catch(error => { moved = null; log(`moving saved views: ${error.message}`); });
+  // 0.23.0 wrote the head without a mark: the name, the - lines, then the memo, then what the view shows.
+  function oldBody(markdown, entry) {
+    let at = markdown.indexOf('\n') + 1;
+    for (const line of markdown.slice(at).split('\n')) { if (line === '' || line.startsWith('- ')) at += line.length + 1; else break; }
+    if (entry.memo && markdown.startsWith(entry.memo, at)) at += entry.memo.length;
+    return markdown.slice(at).replace(/^\n+/, '');
+  }
   const savedEntry = async id => {
     await settled();
     const found = await readSaved(SAVED_FOLDER, String(id));
@@ -582,6 +591,7 @@ export function createStudio({host, log = () => {}}) {
     await settled();
     const before = id ? await readSaved(SAVED_FOLDER, String(id)) : null;
     if (id && !before) throw fail('That saved view is gone', 'invalid_params');
+    if (before && before.entry.project !== place.project) throw fail('다른 프로젝트에서 저장한 화면이라 덮어쓸 수 없습니다. 새로 저장해 주세요.', 'invalid_params');
     const entry = {id:before ? before.entry.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
       project:place.project, projectName:place.name, roots:place.roots, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
     await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + await viewText(workspaceId, place, entry));
