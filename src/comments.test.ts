@@ -22,3 +22,13 @@ test('only comment lines count, a docstring belongs to its own def, and a top co
   assert.equal(commentAt(['// Finds the calls.','import {x} from "y";'],null,'a.mjs'),'Finds the calls.','a top comment above the imports is the file\'s')
   assert.equal(commentAt(['# Storage.','from x import y'],null,'a.py'),'Storage.')
 })
+test('when the graph is older than the file, the code is found again by its name, nearest first',()=>{
+  const py=['import x','','','class ClaimExportService:','    """Exports claims."""','','    def export(','        self,','    ) -> int:','        """Fills the audit data."""','        return 1','','def export():','    """Another one."""']
+  assert.equal(commentAt(py,2,'a.py','ClaimExportService'),'Exports claims.','its line moved since the graph was made')
+  assert.equal(commentAt(py,5,'a.py','.export()'),'Fills the audit data.','the nearest of two by the same name')
+  assert.equal(commentAt(py,4,'a.py','ClaimExportService'),'Exports claims.')
+  assert.equal(commentAt(py,2,'a.py','gone()'),null)
+})
+test('an address keeps the line the graph gives it',()=>{
+  assert.equal(commentAt(['urls = [','    # The orders, by page.',"    path('orders/', v),",']'],3,'urls.py','GET /orders/'),'The orders, by page.')
+})

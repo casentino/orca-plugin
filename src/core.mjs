@@ -704,7 +704,7 @@ export function createStudio({host, log = () => {}}) {
       const node = place && (await graphs.get(place.root))?.engine.node(id.slice(place.prefix.length));
       if (!node?.file) continue;
       const text = await lines(place.root, node.file);
-      const comment = text && commentAt(text, node.isFile ? null : node.line, node.file);
+      const comment = text && commentAt(text, node.isFile ? null : node.line, node.file, node.label);
       if (comment) found[id] = comment;
     }
     return found;

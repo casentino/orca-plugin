@@ -45,8 +45,23 @@ function above(lines, at, hash) {
   return found.length ? clean(found) : null;
 }
 
-/** The comment on the code at `line` (1-based) of a file split into lines; with no line, the one at the top of the file. */
-export function commentAt(lines, line, file) {
+const DECLARES = name => new RegExp(`^\\s*(export\\s+)?(default\\s+)?(async\\s+)?(def|class|function\\*?|const|let|var|interface|type|fun|func)\\s+${name.replace(/[$]/g, '\\$')}\\b|^\\s*(async\\s+)?${name.replace(/[$]/g, '\\$')}\\s*\\(`);
+
+/** The line (1-based) that declares `label` nearest to `line`, for a graph made before the file last changed. */
+function declared(lines, line, label) {
+  const name = /[\w$]+/.exec(String(label ?? '').replace(/^\./, ''))?.[0];
+  if (!name) return line;
+  const says = DECLARES(name);
+  if (says.test(lines[line - 1] ?? '')) return line;
+  let best = null;
+  for (let i = 0; i < lines.length; i++) if (says.test(lines[i]) && (best === null || Math.abs(i + 1 - line) < Math.abs(best - line))) best = i + 1;
+  // Not declared by that name (an address, a route): the graph's line stands.
+  return best ?? line;
+}
+
+/** The comment on the code at `line` (1-based) of a file split into lines; with no line, the one at the top of the file. With `label`, a line that moved is found again. */
+export function commentAt(lines, line, file, label) {
+  if (line && label) line = declared(lines, line, label);
   const hash = HASH.test(file ?? ''), python = /\.pyi?$/i.test(file ?? ''), parts = [];
   if (!line) {
     let i = 0;
