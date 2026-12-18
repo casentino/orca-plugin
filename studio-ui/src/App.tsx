@@ -353,6 +353,51 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge, activeWorkspaceId, loadWorkspaceGraph, showToast]
   );
 
+  // Merging keeps what was picked: the same code, domain and folder, as the merged view names them.
+  const handleMerge = useCallback(
+    async (workspaceIds: string[]) => {
+      const from = activeWorkspaceIdRef.current;
+      const picked = {
+        featureId,
+        drawnUnitIds,
+        selectedNodeId,
+        dagFocusNodeId,
+        dagTargetNodeId,
+        pinnedNodes,
+        language: activeLanguageRef.current,
+        folder: activeFolderRef.current
+      };
+      const { id } = await bridge.request('workspaces.merge', { workspaceIds });
+      setWorkspaces(await bridge.request('workspaces.list', {}));
+      const nodeIds = [picked.selectedNodeId, picked.dagFocusNodeId, picked.dagTargetNodeId, ...picked.pinnedNodes.map((p) => p.id)];
+      const unitIds = [picked.featureId, ...picked.drawnUnitIds];
+      const carried = await bridge
+        .request('workspaces.carry', {
+          from,
+          to: id,
+          nodeIds: [...new Set(nodeIds.filter((v): v is string => Boolean(v)))],
+          unitIds: [...new Set(unitIds.filter((v): v is string => Boolean(v)))],
+          folder: picked.folder
+        })
+        .catch(() => null);
+      const node = (old: string | null): string | null => (old && carried?.nodes[old]) || null;
+      const unit = (old: string | null): string | null => (old && carried?.units[old]) || null;
+      setFeatureId(unit(picked.featureId));
+      setDrawnUnitIds(picked.drawnUnitIds.map(unit).filter((v): v is string => Boolean(v)));
+      setSelectedNodeId(node(picked.selectedNodeId));
+      setDagFocusNodeId(node(picked.dagFocusNodeId));
+      setDagTargetNodeId(node(picked.dagTargetNodeId));
+      // Communities are numbered anew in a merged view.
+      setDagCommunityId(null);
+      setPinnedNodes(picked.pinnedNodes.flatMap((p) => (node(p.id) ? [{ ...p, id: node(p.id)! }] : [])));
+      const folder = carried?.folder ?? null;
+      setActiveLanguage(picked.language);
+      setActiveFolder(folder);
+      void loadWorkspaceGraph(id, null, { language: picked.language, folder });
+    },
+    [bridge, featureId, drawnUnitIds, selectedNodeId, dagFocusNodeId, dagTargetNodeId, pinnedNodes, loadWorkspaceGraph]
+  );
+
   const handleSelectWorkspace = useCallback(
     (wsId: string) => {
       setFeatureId(null);
@@ -496,11 +541,7 @@ export function App({ bridge: providedBridge }: AppProps) {
             );
           })
         }
-        onMerge={async (workspaceIds) => {
-          const { id } = await bridge.request('workspaces.merge', { workspaceIds });
-          setWorkspaces(await bridge.request('workspaces.list', {}));
-          handleSelectWorkspace(id);
-        }}
+        onMerge={handleMerge}
         onToast={showToast}
         onToggleTools={
           summary?.loaded && !summary.workspaceId.startsWith('document:') ? () => setToolsOpen((prev) => !prev) : undefined

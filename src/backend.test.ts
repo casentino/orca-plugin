@@ -151,3 +151,24 @@ test('the worker merges projects, and opens a merged file in its own project',as
   await assert.rejects(handlers['graph.summary']({workspaceId:'merged:'+encodeURIComponent('/etc')}))
   assert.ok((await handlers['studio.poll']({workspaceId:id})).modified>0)
 })
+test('what was picked in one project is still picked after merging it with others, and back',async()=>{
+  const roots:string[]=[]
+  for(const name of ['shop','pay']){
+    const root=join(home,name),location=graphLocation(root);roots.push(root)
+    await put(root,{'src/a.py':''});await mkdir(dirname(location.file),{recursive:true})
+    await writeFile(location.file,JSON.stringify({nodes:[n('f','src/a.py')],links:[]}))
+    await writeFile(location.features,JSON.stringify({version:1,areas:[{id:'a0',name:name,kind:'app',folder:''}],
+      units:[{id:'checkout',name:'checkout',kind:'domain',group:'',area:'a0',files:[0],entries:[],tests:[],also:[]}],links:[],files:[['src/a.py',1]]}))
+  }
+  const handlers:any={}
+  activate({log(){},commands:{register(){}},panels:{handle:(k:string,f:any)=>{handlers[k]=f}},host:{async call(method:string){
+    if(method==='workspace.readContext')return {workspaceId:'shop'}
+    if(method==='workspace.list')return {workspaces:roots.map(path=>({id:basename(path),name:basename(path),path,branch:null,hostId:'local'}))}
+  }}})
+  const {id}=await handlers['workspaces.merge']({workspaceIds:['shop','pay']})
+  const shopUnit=(await handlers['features.list']({workspaceId:id})).units.find((u:any)=>u.area.endsWith('/a0')&&u.id.startsWith(String(['pay','shop'].sort().indexOf('shop')))).id
+  const into=await handlers['workspaces.carry']({from:'shop',to:id,nodeIds:['f','gone'],unitIds:['0/checkout'],folder:'src'})
+  assert.deepEqual(into,{nodes:{f:'shop::f'},units:{'0/checkout':shopUnit},folder:'shop/src'})
+  const back=await handlers['workspaces.carry']({from:id,to:'shop',nodeIds:['shop::f','pay::f'],unitIds:[shopUnit],folder:'pay/src'})
+  assert.deepEqual(back,{nodes:{'shop::f':'f'},units:{[shopUnit]:'0/checkout'},folder:null})
+})

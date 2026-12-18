@@ -318,14 +318,14 @@ export function createStudio({host, log = () => {}}) {
   const featureSets = new Map();
   async function featuresOf(id) {
     if (id?.startsWith('document:')) throw fail('Open the project itself to see its features');
-    const list = await members(id), names = [], projects = [], missing = [];
+    const list = await members(id), names = [], projects = [], missing = [], folders = [];
     for (const w of list) {
       const features = await featuresFor(w.root);
-      if (features) { projects.push({features}); names.push(path.basename(w.root)); } else missing.push(w.name);
+      if (features) { projects.push({features}); names.push(path.basename(w.root)); folders.push(w.root); } else missing.push(w.name);
     }
     if (!projects.length) throw fail('No graph for this workspace yet. Run Scan first.');
     const merged = Boolean(id?.startsWith(MERGED)), unique = projectNames(names);
-    return {missing, ...createFeatures(projects.map((p, i) => ({...p, name:unique[i]})), merged)};
+    return {missing, roots:new Map(unique.map((name, i) => [name, folders[i]])), ...createFeatures(projects.map((p, i) => ({...p, name:unique[i]})), merged)};
   }
   async function cachedFeatures(id, fresh) {
     const key = id ?? (await resolve(id)).id;
@@ -455,6 +455,42 @@ export function createStudio({host, log = () => {}}) {
     await run('/usr/bin/open', reveal ? ['-R', target] : [target]);
     return {opened:true};
   });
+  // A view's graph, and for a merged view the folder of each project name its ids start with.
+  async function placesOf(id) {
+    if (id?.startsWith(MERGED)) { const merged = await mergedEngine(id); return merged && {engine:merged.engine, roots:merged.roots}; }
+    const {root} = await resolve(id), loaded = await engineFor(root);
+    return loaded && {engine:loaded.engine, roots:null, root};
+  }
+  // What was picked in one view, named as another view names it: `X` in a project is `<name>::X` in a
+  // merged view, a folder `src` is `<name>/src`. What the other view does not have is left out.
+  handle('workspaces.carry', async ({from, to, nodeIds, unitIds, folder}) => {
+    const none = {nodes:{}, units:{}, folder:null};
+    if (!from || !to || from.startsWith('document:') || to.startsWith('document:')) return none;
+    const [a, b] = await Promise.all([placesOf(from), placesOf(to)]);
+    if (!a || !b) return none;
+    const nameIn = (roots, root) => [...roots].find(([, r]) => r === root)?.[0] ?? null;
+    const move = (value, sep) => {
+      let root = a.root, local = String(value);
+      if (a.roots) { const i = local.indexOf(sep); if (i < 0) return null; root = a.roots.get(local.slice(0, i)); local = local.slice(i + sep.length); }
+      if (!b.roots) return root === b.root ? local : null;
+      const name = nameIn(b.roots, root);
+      return name ? `${name}${sep}${local}` : null;
+    };
+    const nodes = {}, units = {};
+    for (const id of Array.isArray(nodeIds) ? nodeIds.map(String) : []) {
+      const moved = move(id, '::');
+      if (moved && b.engine.nodeDetail(moved)) nodes[id] = moved;
+    }
+    if (Array.isArray(unitIds) && unitIds.length) {
+      const [fa, fb] = await Promise.all([cachedFeatures(from).catch(() => null), cachedFeatures(to).catch(() => null)]);
+      for (const key of fa && fb ? unitIds.map(String) : []) {
+        const unit = fa.local(key), name = unit && nameIn(fb.roots, fa.roots.get(unit.projectName)), moved = name && fb.keyOf(name, unit.id);
+        if (moved) units[key] = moved;
+      }
+    }
+    return {nodes, units, folder:folder ? move(folder, '/') : null};
+  });
+
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.
   handle('editor.resolve', async ({workspaceId, sourceFile}) => {
     let workspace, file = String(sourceFile);

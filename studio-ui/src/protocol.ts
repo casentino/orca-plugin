@@ -618,6 +618,11 @@ export interface GraphifyRpcMap {
     input: { workspaceIds: string[] };
     output: { id: string };
   };
+  /** Names what was picked in one view as another view names it; what it lacks is left out. */
+  'workspaces.carry': {
+    input: { from: string; to: string; nodeIds: string[]; unitIds: string[]; folder: string | null };
+    output: { nodes: Record<string, string>; units: Record<string, string>; folder: string | null };
+  };
   'graph.summary': {
     input: {
       workspaceId?: string;

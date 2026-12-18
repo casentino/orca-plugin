@@ -57,6 +57,16 @@ export function createFeatures(projects, merged) {
       const areas = projects.flatMap(({name, features}, p) => features.areas.map(a => ({id:`${p}/${a.id}`, name:a.name, kind:a.kind, project:name, folder:a.folder})));
       return {areas, units:[...units.values()].map(brief)};
     },
+    /** Which project a unit key belongs to, and the unit's own id there. */
+    local(key) {
+      const unit = units.get(key);
+      return unit ? {projectName:unit.projectName, id:unit.id} : null;
+    },
+    /** The key of a project's unit in this view, or null. */
+    keyOf(projectName, id) {
+      for (const unit of units.values()) if (unit.projectName === projectName && unit.id === id) return unit.key;
+      return null;
+    },
     unit(id) {
       const unit = units.get(id);
       if (!unit) return null;
