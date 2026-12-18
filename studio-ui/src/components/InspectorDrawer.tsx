@@ -1,7 +1,8 @@
 import type { HostBridge, HostCapabilities, LinkedNodeRef, NodeDetail } from './../protocol';
 import { useState } from 'react';
-import { ArrowLeft, ExternalLink, Flame, ListTree, Pin, StickyNote, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileCode2, Flame, ListTree, Pin, StickyNote, X } from 'lucide-react';
 import { NoteEditor, NoteStrip } from './NoteEditor.js';
+import { lineOf } from '../utils/backStack.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 interface InspectorDrawerProps {
@@ -33,7 +34,8 @@ interface InspectorDrawerProps {
 function renderGroupList(
   heading: string,
   groups: Record<string, LinkedNodeRef[]>,
-  onSelectNeighbor: (id: string) => void
+  onSelectNeighbor: (id: string) => void,
+  onOpenEditor: (sourceFile: string, line?: number) => void
 ) {
   const entries = Object.entries(groups);
   if (entries.length === 0) return null;
@@ -47,8 +49,8 @@ function renderGroupList(
             {relation} ({refs.length})
           </div>
           {refs.slice(0, 15).map((ref, idx) => (
+            <div key={`${ref.id}-${idx}`} className="gs-row-item">
             <button
-              key={`${ref.id}-${idx}`}
               type="button"
               className="gs-row-btn"
               data-tip={`이 코드로 옮겨 가서 봅니다.${ref.confidence === 'INFERRED' ? '\nINFERRED는 이름으로 짐작한 연결입니다.' : ''}`}
@@ -72,6 +74,18 @@ function renderGroupList(
                 </span>
               )}
             </button>
+            {ref.sourceFile && (
+              <button
+                type="button"
+                className="gs-row-open"
+                data-tip={`편집기에서 이 코드가 있는 곳을 엽니다.\n${ref.sourceFile}${ref.sourceLocation ? `:${ref.sourceLocation}` : ''}`}
+                aria-label={`${ref.label} 파일 열기`}
+                onClick={() => onOpenEditor(ref.sourceFile!, lineOf(ref.sourceLocation))}
+              >
+                <FileCode2 size={13} aria-hidden="true" />
+              </button>
+            )}
+            </div>
           ))}
         </div>
       ))}
@@ -217,8 +231,8 @@ export function InspectorDrawer({
             />
           </div>
 
-          {renderGroupList('Incoming', detail.incoming, onSelectNeighbor)}
-          {renderGroupList('Outgoing', detail.outgoing, onSelectNeighbor)}
+          {renderGroupList('Incoming', detail.incoming, onSelectNeighbor, onOpenEditor)}
+          {renderGroupList('Outgoing', detail.outgoing, onSelectNeighbor, onOpenEditor)}
         </div>
       )}
     </aside>

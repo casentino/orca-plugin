@@ -251,3 +251,11 @@ test('moving to linked code remembers where it came from, so it can go back step
   for(let i=0;i<40;i++)long=pushSpot(long,spot('n'+i))
   assert.deepEqual([long.length,long[0].selected],[30,'n10'],'only the last 30 are kept')
 })
+
+test('a linked code\'s place opens at its line',async()=>{
+  const {lineOf}=await import('../studio-ui/src/utils/backStack.ts')
+  assert.equal(lineOf('L47'),47)
+  assert.equal(lineOf('L12-L30'),12)
+  assert.equal(lineOf(undefined),undefined)
+  assert.equal(lineOf('top'),undefined)
+})

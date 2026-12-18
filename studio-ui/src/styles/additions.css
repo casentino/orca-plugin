@@ -1327,3 +1327,33 @@ span.gs-flow-fold {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* A linked code in the inspector: pressing it moves there; the file button at its end opens its source. */
+.gs-row-item {
+  position: relative;
+}
+.gs-row-item > .gs-row-btn {
+  padding-inline-end: 36px;
+}
+.gs-row-open {
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-end: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-row-open:hover,
+.gs-row-open:focus-visible {
+  border-color: var(--gs-border);
+  background: var(--gs-surface);
+  color: var(--gs-accent);
+}

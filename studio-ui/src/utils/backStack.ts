@@ -17,3 +17,6 @@ export function pushSpot(stack: Spot[], spot: Spot): Spot[] {
 export function popSpot(stack: Spot[]): { spot: Spot | null; rest: Spot[] } {
   return { spot: stack[stack.length - 1] ?? null, rest: stack.slice(0, -1) };
 }
+
+/** The line a graph location such as `L47` or `L12-L30` starts at. */
+export const lineOf = (location: string | undefined): number | undefined => Number(/\d+/.exec(location ?? '')?.[0]) || undefined;
