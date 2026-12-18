@@ -1,9 +1,10 @@
 import {readFileSync} from 'node:fs';
+import {realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {MERGED,createStudio} from './core.mjs';
 import {home} from './location.mjs';
 import {installApp} from './install.mjs';
-import {latest} from './navigation.mjs';
+import {answerApproval,beat,latest,latestNavigation,pendingApprovals} from './navigation.mjs';
 import {createUpdater} from './update.mjs';
 import {openWindow} from './window.mjs';
 
@@ -12,7 +13,8 @@ const AGENTS = new Set(['claude','cursor','antigravity','codex']);
 
 function fail(message, code = 'action_failed') { return Object.assign(Error(message), {code}); }
 
-export default function activate(orca) {
+/** `stateDirectory` is for tests: where agents' requests are read from. */
+export default function activate(orca, {stateDirectory} = {}) {
   installApp(VERSION).catch(error => orca.log(`copying the helper scripts failed: ${error.message}`));
   const studio = createStudio({
     host:{
@@ -21,7 +23,7 @@ export default function activate(orca) {
     },
     log:line => orca.log(line)
   });
-  const {resolve, members, focusedId, graphFile, syncer} = studio;
+  const {resolve, members, localWorkspaces, focusedId, graphFile, syncer} = studio;
   const handle = (name, handler) => orca.panels.handle(name, async input => JSON.parse(JSON.stringify(await handler(input ?? {}) ?? null)));
   for (const [name, handler] of Object.entries(studio.handlers)) handle(name, handler);
 
@@ -77,9 +79,30 @@ export default function activate(orca) {
   });
 
   // What the open panel checks for: another focused workspace, a rebuilt graph, or an MCP request.
+  // The newest thing an agent asked to show, named by the panel's own workspace id.
+  async function agentRequest() {
+    const asked = await latestNavigation(stateDirectory);
+    if (!asked?.project) return null;
+    let id = null;
+    if (asked.project.startsWith(MERGED)) id = asked.project;
+    else for (const w of await localWorkspaces()) if (await realpath(w.path).catch(() => null) === asked.project) { id = w.id; break; }
+    if (!id) return null;
+    const {token, project, v, at, ...shown} = asked;
+    return {token, payload:{...shown, workspaceId:id, note:shown.note ?? 'Shown by your agent'}};
+  }
+  handle('approvals.answer', async ({token, allow}) => ({ok:await answerApproval(String(token), allow === true, stateDirectory)}));
   handle('studio.poll', async ({workspaceId}) => {
     updater.tick().catch(error => orca.log(`update check: ${error.message}`));
-    const focused = await focusedId();
+    await beat(stateDirectory).catch(() => {});
+    const focused = await focusedId(), asked = {
+      request:await agentRequest().catch(() => null),
+      approvals:(await pendingApprovals(undefined, stateDirectory).catch(() => [])).map(({token, what, project, detail}) => ({token, what, project, detail}))
+    };
+    // A project closed in Orca must not keep an agent's request from the panel.
+    const answer = await poll(workspaceId, focused).catch(error => { if (!asked.request && !asked.approvals.length) throw error; return {focused, modified:null, navigation:null}; });
+    return {...answer, ...asked};
+  });
+  async function poll(workspaceId, focused) {
     if (!workspaceId || workspaceId.startsWith('document:')) return {focused, modified:null, navigation:null};
     const list = await members(workspaceId);
     // Only what someone is looking at is kept up to date, and never while this request waits.
@@ -98,5 +121,5 @@ export default function activate(orca) {
         {workspaceId, lens:'flow', nodeId:ids[0], note}};
     }
     return {focused, modified:(await graphFile(root))?.modified ?? null, navigation};
-  });
+  }
 }

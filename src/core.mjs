@@ -473,5 +473,5 @@ export function createStudio({host, log = () => {}}) {
     return {workspaceId:workspace.id, path:target};
   });
 
-  return {handlers, resolve, members, focusedId, openedFrom, graphFile, syncer, mergedId, busy:() => working > 0 || syncer.busy()};
+  return {handlers, resolve, members, localWorkspaces, focusedId, openedFrom, graphFile, syncer, mergedId, busy:() => working > 0 || syncer.busy()};
 }

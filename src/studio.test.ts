@@ -1,5 +1,6 @@
 import {assert,test} from 'orca/testing'
 import {createEngine} from './engine.mjs'
+import {approvalState,panelSeen,postNavigation,requestApproval} from './navigation.mjs'
 import {execFileSync} from 'node:child_process'
 import {mkdir,mkdtemp,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -59,14 +60,14 @@ test('a question finds code by its name or comment, and plain searches stay exac
   assert.equal(e.search({query:'결제'}).hits[0].note,'주문을 결제합니다')
   assert.deepEqual(ids('icon_search'),['icon_search']);assert.deepEqual(ids('nothing'),[])
 })
-function host(state:string,focused='w'){
+function host(state:string,focused='w',stateDirectory?:string){
   const handlers:any={},sent:any[]=[]
   activate({log(){},commands:{register(){}},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string,params:any){
     if(method==='workspace.readContext')return {workspaceId:focused}
     if(method==='workspace.list')return {workspaces:[{id:'w',name:'w',path:'/',branch:null,hostId:'local'},{id:'tab',name:'Graph Studio',path:TAB_FOLDER,branch:null,hostId:'local'},{id:'far',name:'far',path:'/',branch:null,hostId:'ssh:box'}]}
     if(method==='agents.list')return {agents:[{terminalId:'t1',agent:'claude',title:'x',state},{terminalId:'sh',agent:null,title:'zsh',state:'done'}]}
     sent.push([method,params]);return {accepted:true}
-  }}} as any)
+  }}} as any,{stateDirectory})
   return {handlers,sent}
 }
 test('chat reaches idle agents as one clean line, never shells',async()=>{
@@ -136,4 +137,27 @@ test('linked worktrees are listed under the repository they belong to',async()=>
     assert.deepEqual(workspaceTree(rows).map((r:any)=>[r.ws.id,r.depth,r.label]),[['main',0,'app (main)'],['feat',1,'feat/x'],['notes',0,'notes']])
     assert.deepEqual(workspaceTree(rows.filter((w:any)=>w.id!=='main')).map((r:any)=>r.kind==='project'?['heading',r.label]:[r.ws.id,r.depth]),[['heading','app'],['feat',1],['notes',0]])
   }finally{await rm(folder,{recursive:true})}
+})
+test('an agent\'s request reaches the sidebar panel, whatever project it shows',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'graph-studio-state-'))
+  try{
+    const {handlers}=host('done','w',dir)
+    await postNavigation({project:'/',lens:'flow',nodeId:'n'},dir)
+    const {request}=await handlers['studio.poll']({workspaceId:'other'})
+    assert.equal(request.payload.workspaceId,'w');assert.equal(request.payload.lens,'flow');assert.equal(request.payload.nodeId,'n')
+    assert.equal(await panelSeen(undefined,dir),true)
+    await postNavigation({project:'/nowhere',lens:'flow'},dir)
+    assert.equal((await handlers['studio.poll']({workspaceId:'w'})).request,null)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('the panel lists what an agent asks to do, and its answer is kept',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'graph-studio-state-'))
+  try{
+    const {handlers}=host('done','w',dir)
+    const token=await requestApproval({what:'Sync',project:'/',detail:'graphify extract'},dir)
+    const {approvals}=await handlers['studio.poll']({workspaceId:'w'})
+    assert.deepEqual(approvals.map((a:any)=>[a.token,a.what]),[[token,'Sync']])
+    assert.deepEqual(await handlers['approvals.answer']({token,allow:true}),{ok:true})
+    assert.equal(await approvalState(token,undefined,dir),'allowed')
+  }finally{await rm(dir,{recursive:true})}
 })
