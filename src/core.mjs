@@ -7,6 +7,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createSyncer} from './autosync.mjs';
 import {withLock} from './lock.mjs';
+import {listSaved,newSavedId,readSaved,removeSaved,writeSaved} from './saved.mjs';
 import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
@@ -490,6 +491,71 @@ export function createStudio({host, log = () => {}}) {
     }
     return {nodes, units, folder:folder ? move(folder, '/') : null};
   });
+
+  // Saved views live beside the graph of what they show: a project, or a set of merged projects.
+  async function savedOf(id) {
+    if (id?.startsWith('document:')) throw fail('Open the project itself to save what you see');
+    if (id?.startsWith(MERGED)) { await members(id); return {folder:path.join(path.dirname(mergedView(id)), 'saved'), project:id, name:(await members(id)).map(w => w.name).join(' + ')}; }
+    const workspace = await resolve(id);
+    return {folder:path.join(graphLocation(workspace.root).directory, 'saved'), project:workspace.root, name:workspace.name, root:workspace.root};
+  }
+  const LENS_NAMES = {features:'기능', flow:'흐름', dag:'Call Flow & Blast', radar:'Risk Radar'};
+  const MAX_FLOW_LINES = 400;
+  // The same view as text, for reading outside the studio or handing to an agent.
+  async function viewText(id, place, entry) {
+    const v = entry.view ?? {}, lines = [`# ${entry.name}`, '', `- 프로젝트: ${place.name}`, `- 화면: ${LENS_NAMES[v.lens] ?? v.lens ?? ''}`, `- 저장: ${new Date(entry.updatedAt).toISOString()}`];
+    if (entry.commit) lines.push(`- 커밋: ${entry.commit}`);
+    if (entry.memo) lines.push('', entry.memo);
+    const {engine} = await engineOf(id).catch(() => ({engine:null}));
+    if (!engine) return lines.join('\n') + '\n';
+    const where = step => step.file ? ` — \`${step.file}${step.line ? `:${step.line}` : ''}\`` : '';
+    if (v.lens === 'flow' && v.dagFocusNodeId) {
+      const flow = engine.flow({nodeId:String(v.dagFocusNodeId), up:v.flow?.up === true});
+      if (flow) {
+        lines.push('', `## ${v.flow?.up ? '여기로 오는 흐름' : '여기서 시작하는 흐름'}`, '');
+        const walk = (step, depth) => {
+          if (lines.length > MAX_FLOW_LINES) return;
+          lines.push(`${'  '.repeat(depth)}- ${step.owner && !step.label.includes('.') ? `${step.owner}.` : ''}${step.label}${where(step)}${step.relation && depth ? ` (${step.relation})` : ''}${step.again ? ' ↺' : ''}`);
+          for (const child of step.again ? [] : step.children) walk(child, depth + 1);
+        };
+        walk(flow.root, 0);
+        if (lines.length > MAX_FLOW_LINES) lines.push('- …');
+      }
+    } else if ((v.lens === 'dag' && (v.dagMode ?? 'community') === 'community') || v.lens === 'features') {
+      const ids = v.lens === 'features' ? [v.featureId].filter(Boolean) : (v.drawnUnitIds ?? []);
+      const features = ids.length ? await cachedFeatures(id).catch(() => null) : null;
+      for (const unitId of ids) {
+        const unit = features?.unit(String(unitId));
+        if (!unit) continue;
+        lines.push('', `## ${unit.name}`, '');
+        for (const e of unit.entries.slice(0, 60)) lines.push(`- ${e.label}${e.file ? ` — \`${e.file}${e.line ? `:${e.line}` : ''}\`` : ''}`);
+      }
+    } else if (v.lens === 'dag' && v.dagFocusNodeId) {
+      try { lines.push('', engine.context({kind:'subgraph', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown); }
+      catch { /* the code is gone from the graph */ }
+    }
+    const pinned = (v.pinned ?? []).map(p => String(p.id));
+    if (pinned.length) try { lines.push('', '## 핀으로 모은 코드', '', engine.context({kind:'pinned', nodeIds:pinned}, place.name).markdown); } catch { /* gone */ }
+    return lines.join('\n') + '\n';
+  }
+  handle('views.list', async ({workspaceId}) => listSaved((await savedOf(workspaceId)).folder));
+  handle('views.get', async ({workspaceId, id}) => {
+    const found = await readSaved((await savedOf(workspaceId)).folder, String(id));
+    if (!found) throw fail('That saved view is gone');
+    return found;
+  });
+  handle('views.save', async ({workspaceId, id, name, memo, view}) => {
+    const place = await savedOf(workspaceId), now = Date.now(), title = String(name ?? '').trim().slice(0, 200);
+    if (!title) throw fail('Give it a name', 'invalid_params');
+    if (!view || typeof view !== 'object') throw fail('Nothing to save', 'invalid_params');
+    const before = id ? await readSaved(place.folder, String(id)) : null;
+    if (id && !before) throw fail('That saved view is gone', 'invalid_params');
+    const entry = {id:before ? before.entry.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
+      project:place.project, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
+    await writeSaved(place.folder, entry, await viewText(workspaceId, place, entry));
+    return {id:entry.id};
+  });
+  handle('views.remove', async ({workspaceId, id}) => ({ok:await removeSaved((await savedOf(workspaceId)).folder, String(id))}));
 
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.
   handle('editor.resolve', async ({workspaceId, sourceFile}) => {

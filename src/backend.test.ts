@@ -172,3 +172,26 @@ test('what was picked in one project is still picked after merging it with other
   const back=await handlers['workspaces.carry']({from:id,to:'shop',nodeIds:['shop::f','pay::f'],unitIds:[shopUnit],folder:'pay/src'})
   assert.deepEqual(back,{nodes:{'shop::f':'f'},units:{[shopUnit]:'0/checkout'},folder:null})
 })
+test('a view is saved with its text, listed, replaced and removed',async()=>{
+  const root=join(home,'saving'),location=graphLocation(root)
+  await put(root,{'src/a.py':'','src/b.py':''});await mkdir(dirname(location.file),{recursive:true})
+  await writeFile(location.file,JSON.stringify({nodes:[{...n('start','src/a.py'),label:'start()'},{...n('next','src/b.py'),label:'next()'}],links:[{source:'start',target:'next',relation:'calls'}]}))
+  const handlers:any={}
+  activate({log(){},commands:{register(){}},panels:{handle:(k:string,f:any)=>{handlers[k]=f}},host:{async call(method:string){
+    if(method==='workspace.readContext')return {workspaceId:'saving'}
+    if(method==='workspace.list')return {workspaces:[{id:'saving',name:'saving',path:root,branch:null,hostId:'local'}]}
+  }}})
+  const view={lens:'flow',selectedNodeId:'start',dagFocusNodeId:'start',flow:{up:false,toggled:{},openAll:true}}
+  const {id}=await handlers['views.save']({workspaceId:'saving',name:'how start works',memo:'next does the work',view})
+  const [listed]=await handlers['views.list']({workspaceId:'saving'})
+  assert.equal(listed.id,id);assert.equal(listed.name,'how start works');assert.equal(listed.lens,'flow')
+  const {entry,markdown}=await handlers['views.get']({workspaceId:'saving',id})
+  assert.deepEqual(entry.view,view)
+  assert.match(markdown,/# how start works/);assert.match(markdown,/next does the work/);assert.match(markdown,/next\(\)/);assert.match(markdown,/src\/b\.py/)
+  await handlers['views.save']({workspaceId:'saving',id,name:'renamed',memo:'',view})
+  assert.deepEqual((await handlers['views.list']({workspaceId:'saving'})).map((e:any)=>e.name),['renamed'])
+  assert.equal((await handlers['views.get']({workspaceId:'saving',id})).entry.createdAt,entry.createdAt)
+  await assert.rejects(handlers['views.save']({workspaceId:'saving',id:'../x',name:'bad',view}))
+  assert.deepEqual(await handlers['views.remove']({workspaceId:'saving',id}),{ok:true})
+  assert.deepEqual(await handlers['views.list']({workspaceId:'saving'}),[])
+})
