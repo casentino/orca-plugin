@@ -29,9 +29,9 @@ const TOOLS = {
   tools_run:{description:'Runs one graphify tool from tools_list. Values are plain text by name.', properties:{project, tool:str('Tool name'), values:{type:'object', additionalProperties:{type:'string'}}}, required:['tool']},
   graph_sync:{description:'Reads the project again: update (changed files) or extract (everything). Asks the person first.', properties:{project, mode:{type:'string', enum:['update', 'extract']}}},
   projects_merge:{description:'Saves several projects as one merged graph. Asks the person first.', properties:{projects:{type:'array', items:{type:'string'}}}, required:['projects']},
-  views_list:{description:'Views the person (or an agent) saved in Graph Studio for a project: name, memo, lens, when.', properties:{project}},
-  views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{project, id:str('Id from views_list')}, required:['id']},
-  views_open:{description:'Opens a saved view in the Graph Studio panel exactly as it was saved.', properties:{project, id:str('Id from views_list')}, required:['id']},
+  views_list:{description:'Views the person (or an agent) saved in Graph Studio, from every project and merged set, newest first: name, memo, lens, projects. With project, only those showing it.', properties:{project}},
+  views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{id:str('Id from views_list')}, required:['id']},
+  views_open:{description:'Opens a saved view in the Graph Studio panel exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
   views_save:{description:'Saves the flow from (or, with up, to) a symbol as a view with a name and memo, to read or open later.', properties:{project, node:str('Symbol the flow starts at'), up:{type:'boolean'}, name:str('Name'), memo:str('What was found')}, required:['node', 'name']},
   studio_show:{description:'Shows something in the Graph Studio panel: a project, a lens, a symbol, a path (node + to), a community or a feature. Opens the panel when it is closed.', properties:{project, lens:{type:'string', enum:LENSES}, node:str('Symbol'), to:str('Second symbol, for a path'), community:str('Community id'), feature:str('Feature id'), language:str('Only this language'), folder:str('Only this folder')}}
 };
@@ -174,15 +174,14 @@ export function createTools({studio, stateDirectory, openPanel, version, replyMs
         const roots = await Promise.all(rows.map(rootOf));
         return allowed(key, {what:'Merge', project:roots[0] ?? '', detail:rows.map(r => r.name).join(' + ')}, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}));
       }
-      case 'views_list': { const row = await pick(args.project); return h['views.list']({workspaceId:row.id}); }
-      case 'views_read': { const row = await pick(args.project); return new Reply((await h['views.get']({workspaceId:row.id, id:String(args.id)})).markdown); }
+      case 'views_list': return h['views.list'](args.project ? {project:await rootOf(await pick(args.project))} : {});
+      case 'views_read': return new Reply((await h['views.get']({id:String(args.id)})).markdown);
       case 'views_open': {
-        const row = await pick(args.project);
-        await h['views.get']({workspaceId:row.id, id:String(args.id)});
-        await postNavigation({project:await rootOf(row), savedId:String(args.id)}, stateDirectory);
+        const {entry} = await h['views.open']({id:String(args.id)});
+        await postNavigation({project:entry.project, savedId:String(args.id)}, stateDirectory);
         const open = await panelSeen(undefined, stateDirectory);
         if (!open) await openPanel().catch(() => {});
-        return {opened:String(args.id), project:row.name, panel:open ? 'open' : 'opening'};
+        return {opened:String(args.id), name:entry.name, panel:open ? 'open' : 'opening'};
       }
       case 'views_save': {
         const row = await pick(args.project), nodeId = await symbol(row.id, String(args.node));
