@@ -882,3 +882,33 @@ span.gs-flow-fold {
 .gs-topbar {
   z-index: 55;
 }
+
+/* An agent's request waiting for the person. */
+.gs-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--gs-accent) 12%, var(--gs-surface));
+  border-block-end: 1px solid color-mix(in srgb, var(--gs-accent) 40%, var(--gs-border));
+}
+.gs-approval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.gs-approval-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
+.gs-approval-detail {
+  color: var(--gs-muted);
+  font-family: var(--gs-mono, monospace);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

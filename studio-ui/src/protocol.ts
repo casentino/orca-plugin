@@ -379,7 +379,17 @@ export interface GraphNavigatePayload {
   language?: string | null;
   folder?: string | null;
   highlightIds?: string[];
+  /** Opens the features lens on this domain, screen or page. */
+  featureId?: string;
   note?: string;
+}
+
+/** Something an agent asks to do that changes a project; it waits for the person's answer. */
+export interface AgentApproval {
+  token: string;
+  what: string;
+  project: string;
+  detail: string;
 }
 
 /** `id` is set when the symbol was picked from the graph rather than typed. */
@@ -574,6 +584,10 @@ export interface GraphifyRpcMap {
     input: { workspaceId: string; ids: string[] };
     output: LinkedUnit[];
   };
+  'approvals.answer': {
+    input: { token: string; allow: boolean };
+    output: { ok: boolean };
+  };
   'studio.update': {
     input: { check?: boolean; auto?: boolean };
     output: UpdateState;
@@ -666,7 +680,8 @@ export type GraphifyHostEvent =
   | { type: 'graph.updated'; workspaceId: string; summary?: GraphSummary }
   | { type: 'cursor.focus'; workspaceId: string; sourceFile: string; line?: number; matchedNodeId?: string }
   | { type: 'graph.navigate'; payload: GraphNavigatePayload }
-  | { type: 'theme.changed'; mode: 'dark' | 'light' };
+  | { type: 'theme.changed'; mode: 'dark' | 'light' }
+  | { type: 'approvals.changed'; approvals: AgentApproval[] };
 
 export interface ExportPayload {
   filename: string;

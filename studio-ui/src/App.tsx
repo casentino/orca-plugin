@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AgentApproval,
   GraphSummary,
   HostBridge,
   NodeDetail,
@@ -16,6 +17,7 @@ import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js'
 import { RadarLens } from './components/RadarLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
+import { ApprovalBar } from './components/ApprovalBar.js';
 import { Tooltips } from './components/Tooltips.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
 import { applyThemeMode, detectInitialTheme } from './utils/theme.js';
@@ -47,6 +49,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   activeFolderRef.current = activeFolder;
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<AgentApproval[]>([]);
 
   const [chosenLens, setActiveLens] = useState<ActiveLens>('features');
   const [featureId, setFeatureId] = useState<string | null>(null);
@@ -219,6 +222,8 @@ export function App({ bridge: providedBridge }: AppProps) {
       } else if (event.type === 'cursor.focus' && event.matchedNodeId) {
         setSelectedNodeId(event.matchedNodeId);
         setDagFocusNodeId(event.matchedNodeId);
+      } else if (event.type === 'approvals.changed') {
+        setApprovals(event.approvals);
       } else if (event.type === 'graph.navigate') {
         const nav = event.payload;
         const nextLang = nav.language !== undefined ? nav.language : activeLanguageRef.current;
@@ -231,6 +236,11 @@ export function App({ bridge: providedBridge }: AppProps) {
         if (nav.folder !== undefined) setActiveFolder(nav.folder);
 
         if (nav.lens) setActiveLens(nav.lens);
+        if (nav.featureId) {
+          setActiveLens('features');
+          setFeatureId(nav.featureId);
+          setDrawnUnitIds([nav.featureId]);
+        }
         if (nav.dagMode) setDagMode(nav.dagMode);
         if (nav.communityId !== undefined) {
           setDagCommunityId(nav.communityId || null);
@@ -508,6 +518,18 @@ export function App({ bridge: providedBridge }: AppProps) {
         isRefreshing={isRefreshing}
         isSyncing={isSyncing}
         isCompact={isCompact}
+      />
+
+      <ApprovalBar
+        approvals={approvals}
+        onAnswer={async (token, allow) => {
+          try {
+            await bridge.request('approvals.answer', { token, allow });
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : '답하지 못했습니다');
+          }
+          setApprovals((prev) => prev.filter((item) => item.token !== token));
+        }}
       />
 
       {errorBanner && !(showsFeatures && !summary?.loaded) && (

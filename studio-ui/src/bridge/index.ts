@@ -1,5 +1,6 @@
 // Written for this plugin: connects the studio UI to our own worker through Orca's frame API.
 import type {
+  AgentApproval,
   ExportPayload,
   GraphifyHostEvent,
   GraphifyRpcMap,
@@ -30,6 +31,9 @@ interface PollResult {
   focused: string | null;
   modified: number | null;
   navigation: { token: string; payload: GraphNavigatePayload } | null;
+  /** What an agent asked the sidebar panel to show, newest only. */
+  request?: { token: string; payload: GraphNavigatePayload } | null;
+  approvals?: AgentApproval[];
 }
 type WithWorkspace = { workspaceId?: string };
 
@@ -157,11 +161,32 @@ export function detectHostBridge(): HostBridge {
     }
   };
 
+  // Agents talk to the sidebar panel only; tabs and the editor keep their own project.
+  const followsAgents = surface === 'panel' && !ownWindow;
+  // Undefined until the first poll, so a request made before the panel opened is not replayed.
+  let lastRequest: string | null | undefined;
+  let lastApprovals = '';
+
   const poll = async (): Promise<void> => {
-    if (document.hidden || !shown || surface === 'editor') return;
+    if (document.hidden || surface === 'editor' || (!shown && !followsAgents)) return;
     const workspace = shown;
-    const result = (await orca.plugin.request('studio.poll', { workspaceId: workspace })) as PollResult;
-    if (workspace !== shown) return;
+    const result = (await orca.plugin.request('studio.poll', { workspaceId: workspace ?? undefined })) as PollResult;
+    if (followsAgents) {
+      const approvals = result.approvals ?? [];
+      const seen = approvals.map((a) => a.token).join(',');
+      if (seen !== lastApprovals) {
+        lastApprovals = seen;
+        emit({ type: 'approvals.changed', approvals });
+      }
+      const token = result.request?.token ?? null;
+      const fresh = lastRequest !== undefined && token !== null && token !== lastRequest;
+      lastRequest = token;
+      if (fresh && result.request) {
+        emit({ type: 'graph.navigate', payload: result.request.payload });
+        return;
+      }
+    }
+    if (!workspace || workspace !== shown) return;
     // The sidebar follows the focused project; each tab keeps its own.
     const movedTo = !ownWindow && focused && result.focused !== focused ? result.focused : null;
     focused = result.focused ?? focused;
