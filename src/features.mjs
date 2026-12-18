@@ -67,9 +67,16 @@ export function createFeatures(projects, merged) {
       for (const unit of units.values()) if (unit.projectName === projectName && unit.id === id) return unit.key;
       return null;
     },
-    unit(id) {
+    /** With `linkedTo` (a merged view's engine), uses and usedBy also count the units of other projects reached through an address. */
+    unit(id, linkedTo = null) {
       const unit = units.get(id);
       if (!unit) return null;
+      const keyOf = path => { const at = unitAt(path); return at && at.kind !== 'shared' ? at.key : null; };
+      const across = (own, up) => {
+        if (!linkedTo) return own;
+        const known = new Set(own.map(([u]) => u.key));
+        return [...own, ...linkedTo([id], keyOf, [up]).filter(({unit: key}) => !known.has(key) && units.has(key)).map(({unit: key, count}) => [units.get(key), count])];
+      };
       const {files} = projects[unit.project].features;
       const file = index => ({path:merged ? `${unit.projectName}/${files[index][0]}` : files[index][0], symbols:files[index][1]});
       const at = entry => entry.file ? (merged ? `${unit.projectName}/${entry.file}` : entry.file) : null;
@@ -79,7 +86,7 @@ export function createFeatures(projects, merged) {
         own:unit.files.map(file).sort((a, b) => b.symbols - a.symbols).slice(0, SHOWN), ownCount:unit.files.length,
         common:(unit.also ?? []).map(([index, users]) => ({...file(index), users})).sort((a, b) => a.users - b.users || b.symbols - a.symbols).slice(0, SHOWN), commonCount:unit.also?.length ?? 0,
         tests:unit.tests.map(file).slice(0, SHOWN), testCount:unit.tests.length,
-        uses:linked(unit.uses), usedBy:linked(unit.usedBy)
+        uses:linked(across(unit.uses, false)), usedBy:linked(across(unit.usedBy, true))
       };
     }
   };

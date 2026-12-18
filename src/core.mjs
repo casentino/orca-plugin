@@ -355,7 +355,12 @@ export function createStudio({host, log = () => {}}) {
     return engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], nodeIds:Array.isArray(nodeIds) ? nodeIds.map(String) : undefined, groups:groups.length ? groups : undefined});
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
-  handle('features.unit', async ({workspaceId, id}) => (await cachedFeatures(workspaceId)).unit(String(id)));
+  // In a merged view a unit also uses what it reaches in the other projects through an address; without the merged graph (too big), only its own project's.
+  handle('features.unit', async ({workspaceId, id}) => {
+    const features = await cachedFeatures(workspaceId);
+    const engine = workspaceId?.startsWith(MERGED) ? (await engineOf(workspaceId).catch(() => null))?.engine : null;
+    return features.unit(String(id), engine?.linkedTo ?? null);
+  });
   handle('features.calls', async ({workspaceId, id}) => {
     const [{engine}, features] = await Promise.all([engineOf(workspaceId), cachedFeatures(workspaceId)]);
     return features.calls(String(id), engine.callsOf);

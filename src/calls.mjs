@@ -9,9 +9,10 @@ const MAX_STEPS = 6;
 
 /** Which units of other projects call the addresses of these ones, or answer what these call. `unitOf` gives null for shared code, which is looked through. */
 export function createLinked({nodes, incoming, outgoing}) {
-  return function linkedTo(ids, unitOf) {
+  /** Units of other projects tied to `ids` by an address. `ways`: true looks at what leads to them, false at what they lead to. */
+  return function linkedTo(ids, unitOf, ways = [true, false]) {
     const picked = new Set(ids), found = new Map(), own = nodes.filter(n => n.file && picked.has(unitOf(n.file)));
-    for (const up of [true, false]) {
+    for (const up of ways) {
       // Twice over: before and after an address was passed.
       const seen = [new Set(own), new Set()], queue = own.map(n => [n, false, 0]);
       for (const [n, crossed, steps] of queue) for (const link of (up ? incoming : outgoing)[n.index]) {

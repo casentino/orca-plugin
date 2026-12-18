@@ -30,3 +30,15 @@ test('in a merged view a call can cross projects',()=>{
   const set:any=createFeatures([{name:'app',features:one('Home.tsx')},{name:'api',features:one('views.py')}],true)
   assert.deepEqual(set.calls('0/u',(createEngine(app) as any).callsOf).uses.units.map((u:any)=>[u.id,u.count]),[['1/u',1]])
 })
+test('in a merged view a page uses the domain of another project whose address it calls, through shared code too',()=>{
+  const g={nodes:[n('app::page','ListPage()','app/pages/list.tsx'),n('app::csv','getAddressCsv()','app/domain/csv.ts'),{...n('api::endpoint:GET /csv','GET /csv','api/views.py'),_callable:false},n('api::view','csv_view()','api/views.py',4)],
+    links:[link('app::page','app::csv',3),link('app::csv','api::endpoint:GET /csv',5,'calls_api'),link('api::endpoint:GET /csv','api::view',1,'routes_to')]}
+  const front={areas:[{id:'a',name:'web',kind:'web',folder:''}],links:[],files:[['pages/list.tsx',1],['domain/csv.ts',1]],units:[unit('page',[0]),unit('common',[1],'shared')]}
+  const back={areas:[{id:'a',name:'api',kind:'django',folder:''}],links:[],files:[['views.py',2]],units:[unit('list',[0])]}
+  const set:any=createFeatures([{name:'app',features:front},{name:'api',features:back}],true),engine:any=createEngine(g)
+  assert.deepEqual(set.unit('0/page').uses.units,[],'without the graph only the project\'s own links')
+  assert.deepEqual(set.unit('0/page',engine.linkedTo).uses.units.map((u:any)=>[u.id,u.count]),[['1/list',1]])
+  assert.deepEqual(set.unit('0/page',engine.linkedTo).usedBy.units,[])
+  assert.deepEqual(set.unit('1/list',engine.linkedTo).usedBy.units.map((u:any)=>u.id),['0/page'])
+  assert.deepEqual(set.unit('1/list',engine.linkedTo).uses.units,[])
+})
