@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {realpath} from 'node:fs/promises';
+import {mkdir,realpath,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {MERGED,createStudio} from './core.mjs';
 import {home} from './location.mjs';
@@ -45,6 +45,16 @@ export default function activate(orca, {stateDirectory, openFile = openByCommand
   const agentLabel = a => `${a.agent} — ${a.title || a.terminalId.slice(0, 13)} (${a.state === 'done' ? 'idle' : a.state})`;
   // Agents only: a context packet sent to a plain shell would run as commands.
   handle('chat.targets', async ({workspaceId}) => (await agents(workspaceId)).map(a => ({id:a.terminalId, label:agentLabel(a), kind:'agent', agent:a.agent, state:a.state})));
+  // Orca takes at most 4096 characters typed into a terminal or given as a first prompt.
+  const MAX_TYPED = 3800;
+  async function fitted(text) {
+    const whole = String(text);
+    if (whole.length <= MAX_TYPED) return whole;
+    const folder = path.join(home, 'asks'), file = path.join(folder, `${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+    await mkdir(folder, {recursive:true, mode:0o700});
+    await writeFile(file, whole, {mode:0o600});
+    return `Graph Studio가 정리한 코드 문맥이 길어 파일로 남겼습니다. 이 파일을 읽고 그 안의 요청대로 답해 주세요: ${file}`;
+  }
   handle('chat.send', async ({workspaceId, targetId, text, enter}) => {
     const list = await agents(workspaceId), target = targetId ? list.find(a => a.terminalId === targetId) : list[0];
     const refuse = error => ({ok:false, delivery:'terminal', error});
@@ -52,13 +62,13 @@ export default function activate(orca, {stateDirectory, openFile = openByCommand
     // Enter would answer whatever the agent is asking the person.
     if (target.state === 'blocked' || target.state === 'waiting') return refuse(`${target.agent} is waiting for your answer. Reply to it first.`);
     // One line, because a newline in a terminal submits the draft early.
-    const line = String(text).replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').slice(0, 14000);
+    const line = (await fitted(text)).replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
     const {accepted} = await orca.host.call('terminal.sendText', {terminalId:target.terminalId, text:line, enter:enter === true});
     return accepted ? {ok:true, delivery:'terminal', targetLabel:agentLabel(target)} : refuse('The terminal did not accept the text');
   });
   handle('agent.launch', async ({workspaceId, agent, prompt}) => {
     if (!AGENTS.has(agent)) throw fail('Unknown agent', 'invalid_params');
-    const {terminalId} = await orca.host.call('agent.launch', {workspaceId:(await members(workspaceId))[0].id, agent, prompt:String(prompt).slice(0, 14000)});
+    const {terminalId} = await orca.host.call('agent.launch', {workspaceId:(await members(workspaceId))[0].id, agent, prompt:await fitted(prompt)});
     return {ok:true, terminalId};
   });
   handle('editor.open', async ({workspaceId, sourceFile, line}) => {

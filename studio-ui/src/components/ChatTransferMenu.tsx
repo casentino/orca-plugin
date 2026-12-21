@@ -20,12 +20,12 @@ export interface ChatTransferMenuProps {
 }
 
 const TEMPLATE_OPTIONS: Array<{ id: PromptTemplateId; label: string }> = [
-  { id: 'none', label: 'None' },
-  { id: 'explain', label: 'Explain' },
-  { id: 'refactor', label: 'Refactor' },
-  { id: 'break-cycle', label: 'Break Cycle' },
-  { id: 'tests', label: 'Write Tests' },
-  { id: 'trace', label: 'Trace Flow' }
+  { id: 'none', label: '요청 없이' },
+  { id: 'explain', label: '설명해 줘' },
+  { id: 'refactor', label: '리팩터링' },
+  { id: 'break-cycle', label: '순환 끊기' },
+  { id: 'tests', label: '테스트 작성' },
+  { id: 'trace', label: '흐름 추적' }
 ];
 
 const AGENT_OPTIONS: Array<{ id: string; label: string }> = [
@@ -237,7 +237,7 @@ export function ChatTransferMenu({
         >
           <div className="gs-chat-field">
             <label className="gs-chat-label" htmlFor={tplId}>
-              Prompt template
+              요청
             </label>
             <select
               data-tip="코드 정보 앞에 붙일 요청을 고릅니다. 설명, 리팩터링, 테스트 작성 등이 있습니다." id={tplId}
@@ -257,7 +257,7 @@ export function ChatTransferMenu({
           {targets.length > 0 && (
             <div className="gs-chat-field">
               <label className="gs-chat-label" htmlFor={targetId}>
-                Chat target
+                받을 에이전트
               </label>
               <select
                 data-tip="내용을 받을 에이전트를 고릅니다." id={targetId}
@@ -283,7 +283,7 @@ export function ChatTransferMenu({
               data-tip="정리한 내용을 클립보드에 복사합니다." onClick={() => void handleCopy()}
             >
               <Copy size={12} aria-hidden="true" />
-              <span>Copy Context</span>
+              <span>내용 복사</span>
             </button>
 
             {bridge.capabilities.chatSend && (
@@ -295,7 +295,7 @@ export function ChatTransferMenu({
                   data-tip="에이전트 입력창에 적어만 둡니다. 보내기는 직접 합니다." onClick={() => void handleSend(false)}
                 >
                   <Sparkles size={12} aria-hidden="true" />
-                  <span>Draft in Chat</span>
+                  <span>입력창에 적기</span>
                 </button>
                 <button
                   type="button"
@@ -304,7 +304,7 @@ export function ChatTransferMenu({
                   data-tip="에이전트에게 바로 보냅니다." onClick={() => void handleSend(true)}
                 >
                   <Send size={12} aria-hidden="true" />
-                  <span>Send Now</span>
+                  <span>바로 보내기</span>
                 </button>
               </>
             )}
@@ -332,7 +332,7 @@ export function ChatTransferMenu({
                 data-tip="새 에이전트를 띄우고 정리한 내용을 첫 질문으로 보냅니다." onClick={() => void handleLaunchAgent()}
               >
                 <Play size={12} aria-hidden="true" />
-                <span>Ask New Agent</span>
+                <span>새 에이전트에게 묻기</span>
               </button>
             </div>
           )}

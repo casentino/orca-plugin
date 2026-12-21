@@ -77,6 +77,15 @@ test('chat reaches idle agents as one clean line, never shells',async()=>{
   await handlers['chat.send']({targetId:'t1',text:'one\r\ntwo\u001b[2J',enter:true})
   assert.deepEqual(sent,[['terminal.sendText',{terminalId:'t1',text:'one two [2J',enter:true}]])
 })
+test('context too long for a terminal is left in a file, and the agent is sent where to read it',async()=>{
+  const {handlers,sent}=host('done'),{readFile}=await import('node:fs/promises')
+  const long='Trace the flow.\n'+'x'.repeat(9000)
+  assert.equal((await handlers['chat.send']({targetId:'t1',text:long,enter:true})).ok,true)
+  const [[,{text}]]=sent as any
+  assert.ok(text.length<=4096,String(text.length))
+  const file=/(\/\S+\.md)/.exec(text)![1]
+  assert.equal(await readFile(file,'utf8'),long,'the whole context, newlines kept')
+})
 test('nothing is typed over a question an agent is asking',async()=>{
   const {handlers,sent}=host('blocked')
   assert.equal((await handlers['chat.send']({targetId:'t1',text:'yes',enter:true})).ok,false)
