@@ -18,7 +18,7 @@ type Side = 'usedBy' | 'uses';
 const FIRST = 10;
 const FIRST_TARGETS = 8;
 const FIRST_CALLERS = 4;
-const REASON: Record<string, string> = { queries: 'DB 조회·저장', enqueues: '나중에 실행', schedules: '예약 실행', triggers: '저장 뒤 실행', sends_signal: '신호', calls_api: 'HTTP 호출' };
+const REASON: Record<string, string> = { queries: 'DB 조회·저장', stored_in: '저장 테이블', enqueues: '나중에 실행', schedules: '예약 실행', triggers: '저장 뒤 실행', sends_signal: '신호', calls_api: 'HTTP 호출' };
 
 const nameOf = (symbol: CallSymbol) => {
   const label = symbol.label.replace(/^\./, '');

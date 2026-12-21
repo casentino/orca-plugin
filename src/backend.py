@@ -1,7 +1,7 @@
 """Adds the Django and FastAPI links that graphify leaves out.
 
 Reads the Python files listed in a graphify graph.json and writes extra nodes and links beside it:
-API endpoints, dependencies, Celery tasks, signals, model relations and model queries.
+API endpoints, dependencies, Celery tasks, signals, model relations and model queries, and the tables models are stored in.
 The code is parsed, never imported or run. Usage: backend.py <root> <graph.json> <output.json>
 """
 import ast
@@ -36,6 +36,12 @@ VIEWSET_BASES = {
 MODEL_SIGNALS = {"pre_save", "post_save", "pre_delete", "post_delete", "m2m_changed", "pre_init", "post_init"}
 DJANGO_RELATIONS = {"ForeignKey", "OneToOneField", "ManyToManyField"}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# Outside bases that make a class a Django model with a table of its own.
+MODEL_BASES = {"Model", "TimeStampedModel", "SoftDeletableModel", "StatusModel", "TimeFramedModel", "PolymorphicModel", "MPTTModel", "OrderedModel"}
+# Calls that are handed SQL as text.
+SQL_CALLS = {"execute", "executemany", "raw", "RawSQL", "text", "read_sql", "read_sql_query"}
+SQL_START = re.compile(r"\s*(\(\s*)?(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH)\b", re.IGNORECASE)
+SQL_TABLES = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+[`\"]?(\w+)[`\"]?(?:\.[`\"]?(\w+)[`\"]?)?", re.IGNORECASE)
 
 
 def last(expr):
@@ -593,6 +599,46 @@ class Project:
         node = self.node(found)
         return isinstance(node, ast.ClassDef) and (found in self.tables.values() or any(k.arg == "table" for k in node.keywords))
 
+    # --- tables -------------------------------------------------------------------------------
+
+    def table(self, name, module, line, owner=None):
+        """A database table, kept beside the first code that names it."""
+        key = f"table:{name}"
+        if key not in self.nodes and len(self.nodes) < MAX_ENDPOINTS:
+            self.nodes[key] = {"id": key, "label": name, "file_type": "table", "source_file": module.path, "source_location": f"L{line}",
+                               "community": self.communities.get(owner), "_origin": "table"}
+        return key if key in self.nodes else None
+
+    @staticmethod
+    def app_of(path):
+        """Django names a table after the app that holds the models module: `shop/models/order.py` is `shop`."""
+        folders = path.split("/")[:-1]
+        if "models" in folders:
+            folders = folders[:len(folders) - 1 - folders[::-1].index("models")]
+        return folders[-1] if folders else None
+
+    def stored(self):
+        for module in self.modules.values():
+            for name, node in module.symbols.items():
+                owner = self.id((module, name)) if isinstance(node, ast.ClassDef) else None
+                if not owner:
+                    continue
+                named = next((i for i in node.body if isinstance(i, ast.Assign) and last(i.targets[0]) == "__tablename__" and text(i.value)), None)
+                if named:
+                    table, line = text(named.value), named.lineno
+                else:
+                    if not MODEL_BASES & set(self.bases((module, name))[1]):
+                        continue
+                    meta = next((i for i in node.body if isinstance(i, ast.ClassDef) and i.name == "Meta"), None)
+                    options = {i.targets[0].id: i.value for i in (meta.body if meta else ()) if isinstance(i, ast.Assign) and isinstance(i.targets[0], ast.Name)}
+                    if any(isinstance(options.get(k), ast.Constant) and options[k].value is True for k in ("abstract", "proxy")):
+                        continue
+                    app = text(options.get("app_label")) or self.app_of(module.path)
+                    table = text(options.get("db_table")) or (f"{app}_{node.name.lower()}" if app else None)
+                    line = options["db_table"].lineno if text(options.get("db_table")) else node.lineno
+                if table:
+                    self.link(owner, self.table(table, module, line, owner), "stored_in", module, line)
+
     def code(self):
         signals, sent = defaultdict(list), []
         named = {}
@@ -649,6 +695,10 @@ class Project:
             return
         name, line = last(node.func), node.lineno
         base = node.func.value if isinstance(node.func, ast.Attribute) else None
+        sql = self.string(module, node.args[0]) if scope and name in SQL_CALLS and node.args else ""
+        if SQL_START.match(sql):  # `text("Moved from the old page")` is no query
+            for found in SQL_TABLES.finditer(sql):
+                self.link(scope, self.table(found[2] or found[1], module, line, scope), "queries", module, line)
         if scope and base is not None and name in (*HTTP, "request") and (node.args or node.keywords):
             self.request(module, node, name, scope)
         if base is not None and name in ("delay", "apply_async", "s", "si", "signature"):
@@ -710,7 +760,7 @@ class Project:
                                "source_file": module.path, "source_location": f"L{node.lineno}"})
 
     def run(self):
-        for step in (self.fastapi, self.dependencies, self.tables_of_routes, self.django, self.code):
+        for step in (self.fastapi, self.dependencies, self.tables_of_routes, self.django, self.stored, self.code):
             step()
         return {"nodes": list(self.nodes.values()), "links": list(self.links.values()), "calls": self.calls, "tasks": self.tasks}
 

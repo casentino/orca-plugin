@@ -41,6 +41,8 @@ class Project:
     def __init__(self, root, graph, backend):
         self.root = root
         self.backend = backend or {}
+        # backend.json also holds the tables models are stored in; only addresses make entries.
+        self.addresses = [n for n in self.backend.get("nodes", []) if n.get("_origin", "backend") == "backend"]
         self.file_of, self.symbols, self.nodes = {}, Counter(), {}
         self.classes = defaultdict(list)
         for node in graph["nodes"]:
@@ -206,7 +208,7 @@ class Project:
         for link in self.backend.get("links", []):
             if link.get("relation") == "routes_to":
                 handlers.setdefault(link["source"], link["target"])
-        for node in self.backend.get("nodes", []):
+        for node in self.addresses:
             file = self.file_of.get(handlers.get(node["id"]), "") or node.get("source_file")
             unit = self.units.get(self.owner.get(file))
             if unit and unit["id"] in mine:
@@ -245,7 +247,7 @@ class Project:
         for link in self.backend.get("links", []):
             if link.get("relation") == "routes_to":
                 handlers.setdefault(link["source"], link["target"])
-        for node in self.backend.get("nodes", []):
+        for node in self.addresses:
             file = self.file_of.get(handlers.get(node["id"]), "") or str(node.get("source_file") or "")
             if not file.startswith(prefix) or file not in self.symbols or file in self.owner:
                 continue
@@ -491,8 +493,8 @@ class Project:
         for file in [f for f in self.files if os.path.basename(f) == "manage.py"]:
             if "django" in self.read(file).lower():
                 self.django(os.path.dirname(file))
-        if any(n.get("_origin") == "backend" for n in self.backend.get("nodes", [])):
-            handled = {str(n.get("source_file") or "") for n in self.backend["nodes"]}
+        if self.addresses:
+            handled = {str(n.get("source_file") or "") for n in self.addresses}
             rest = [f for f in handled if f in self.symbols and f not in self.owner and not is_test(f)]
             if rest:
                 top = os.path.commonpath([os.path.dirname(f) for f in rest]) if rest else ""

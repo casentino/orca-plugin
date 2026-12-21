@@ -49,14 +49,20 @@ function connect(calls, endpoints, tasks) {
 export function withBackend(raw, backend, joined = true) {
   if (!backend) return raw;
   const ids = new Set(raw.nodes.map(n => String(n.id)));
-  const reached = new Set((backend.links ?? []).filter(l => ids.has(l.target)).map(l => l.source));
+  // An address is kept for the code it routes to, a table for the code that uses it.
+  const reached = new Set((backend.links ?? []).flatMap(l => ids.has(l.target) ? [l.source] : ids.has(l.source) ? [l.target] : []));
   const added = (backend.nodes ?? []).filter(n => !ids.has(n.id) && reached.has(n.id));
   for (const n of added) ids.add(n.id);
   const calls = (backend.calls ?? []).filter(c => ids.has(c.source));
   const tasks = Object.entries(backend.tasks ?? {}).filter(([, id]) => ids.has(id)).map(([name, id]) => ({name, id}));
-  const links = [...(backend.links ?? []), ...(joined ? connect(calls, added, tasks) : [])].filter(l => ids.has(l.source) && ids.has(l.target));
+  const links = [...(backend.links ?? []), ...(joined ? connect(calls, added.filter(n => n._origin !== 'table'), tasks) : [])].filter(l => ids.has(l.source) && ids.has(l.target));
   return {...raw, nodes:[...raw.nodes, ...added], links:[...(raw.links ?? raw.edges), ...links]};
 }
+
+// Every Django project has these; sharing the name says nothing about sharing the data.
+const FRAMEWORK_TABLE = /^(auth|django|celery|djcelery|silk|authtoken|oauth2_provider|social_auth|token_blacklist|admin|easy_thumbnails|reversion|guardian|taggit)_/;
+/** A table that projects can share, so merged graphs keep one node for it. */
+export const sharedTable = n => n._origin === 'table' && !FRAMEWORK_TABLE.test(String(n.label));
 
 /** Two projects can have the same folder name; the second one gets a number. */
 export function projectNames(names) {
@@ -71,15 +77,17 @@ export function projectNames(names) {
 
 /** Parts are `{name, root, raw, labels, backend, calls}`, where `calls` is what web.mjs found. Files become `<project>/<path>`; `roots` maps the project back. */
 export function mergeGraphs(parts) {
-  const nodes = [], links = [], calls = [], endpoints = [], tasks = [], labels = {}, roots = new Map();
+  const nodes = [], links = [], calls = [], endpoints = [], tasks = [], labels = {}, roots = new Map(), seen = new Set();
   const names = projectNames(parts.map(part => part.name));
   let communities = 0;
   for (const [i, part] of parts.entries()) {
     const name = names[i];
     roots.set(name, part.root);
     const graph = withBackend(part.raw, part.backend, false), numbers = new Map();
-    const id = value => `${name}::${typeof value === 'object' && value ? value.id : value}`, file = value => value ? `${name}/${value}` : '';
+    const tables = new Set(graph.nodes.filter(sharedTable).map(n => String(n.id)));
+    const id = value => { const own = String(typeof value === 'object' && value ? value.id : value); return tables.has(own) ? own : `${name}::${own}`; }, file = value => value ? `${name}/${value}` : '';
     for (const n of graph.nodes) {
+      if (tables.has(String(n.id)) && seen.has(String(n.id))) continue;
       const own = String(n.community ?? n.community_id ?? 'unassigned');
       if (!numbers.has(own)) {
         numbers.set(own, communities++);
@@ -88,6 +96,7 @@ export function mergeGraphs(parts) {
       }
       const node = {...n, id:id(n.id), source_file:file(n.source_file ?? n.file), community:numbers.get(own)};
       nodes.push(node);
+      seen.add(node.id);
       if (n._origin === 'backend') endpoints.push(node);
     }
     const ids = new Set(graph.nodes.map(n => String(n.id)));

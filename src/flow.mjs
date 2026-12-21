@@ -1,5 +1,5 @@
 // One piece of code and what it runs, in the order it is written, as a tree. Pure, like the engine.
-export const RUNS = new Set(['routes_to','calls','indirect_call','calls_api','depends_on','enqueues','schedules','triggers','sends_signal','queries','dispatches_to']);
+export const RUNS = new Set(['routes_to','calls','indirect_call','calls_api','depends_on','enqueues','schedules','triggers','sends_signal','queries','stored_in','dispatches_to']);
 export const INSIDE = new Set(['contains','method','defines']);
 // What these point to is run as a whole, so a class shows its methods.
 const WHOLE = new Set(['routes_to','depends_on','enqueues','schedules','triggers']);
@@ -24,7 +24,8 @@ const LAYERS = [
   [/(^|\/)components?\//, '화면 조각']
 ];
 export const isAddress = n => n.id.startsWith('endpoint:') || n.id.includes('::endpoint:');
-export const layerOf = n => isAddress(n) ? 'API 주소' : LAYERS.find(([pattern]) => pattern.test(n.file))?.[1] ?? null;
+export const isTable = n => n.fileType === 'table';
+export const layerOf = n => isAddress(n) ? 'API 주소' : isTable(n) ? 'DB 테이블' : LAYERS.find(([pattern]) => pattern.test(n.file))?.[1] ?? null;
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
 export function createFlow({byId, outgoing, incoming}) {
@@ -40,7 +41,7 @@ export function createFlow({byId, outgoing, incoming}) {
   };
   const folder = file => file.slice(0, file.lastIndexOf('/'));
   function isHelper(n, from, relation) {
-    if (relation === 'queries' || relation === 'routes_to' || relation === 'calls_api') return false;
+    if (relation === 'queries' || relation === 'stored_in' || relation === 'routes_to' || relation === 'calls_api') return false;
     if (!n.file || n.external) return true;
     if (n.file === from.file) return false;
     if (HELPER_FILE.test(n.file)) return true;

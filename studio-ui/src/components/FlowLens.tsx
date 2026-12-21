@@ -5,6 +5,7 @@ import type { CommentMap, NoteMap } from '../utils/notes.js';
 import { CommentStrip, NoteEditor, NoteStrip } from './NoteEditor.js';
 import type { FlowResult, FlowStep, FlowViewState, HostBridge, LensRestore } from './../protocol';
 import { repoChange } from '../utils/repos.js';
+import { reachesTable, shownSteps } from '../utils/flowSteps.js';
 
 interface FlowLensProps {
   bridge: HostBridge;
@@ -31,6 +32,7 @@ const REASON: Record<string, string> = {
   triggers: '저장 뒤 실행',
   sends_signal: '신호',
   queries: 'DB 조회·저장',
+  stored_in: '저장 테이블',
   indirect_call: '넘겨서 실행'
 };
 const ALL_OPEN = 45;
@@ -45,6 +47,7 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
   // The step whose note is being written, by its place in the tree.
   const [writing, setWriting] = useState<string | null>(null);
   const [showComments, setShowComments] = useState(true);
+  const [showTables, setShowTables] = useState(true);
   const [comments, setComments] = useState<CommentMap>({});
   const [up, setUp] = useState(false);
   const [flow, setFlow] = useState<FlowResult | null>(null);
@@ -237,7 +240,7 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
         {row(step, key, depth, parent, folds)}
         {folds && isOpen(key, depth) && (
           <ul>
-            {step.children.map((child, i) => branch(child, `${key}/${i}`, depth + 1, step))}
+            {shownSteps(step, showTables).map(([child, i]) => branch(child, `${key}/${i}`, depth + 1, step))}
             {step.helpers.length > 0 && (
               <li>
                 <button type="button" data-tip="여러 곳에서 두루 쓰는 코드라 따로 묶었습니다. 눌러서 펼치거나 접습니다." className="gs-flow-helpers" aria-expanded={helpersOpen} onClick={() => setToggled((prev) => ({ ...prev, [helpers]: !helpersOpen }))}>
@@ -276,6 +279,11 @@ export function FlowLens({ bridge, workspaceId, revision, nodeId, selectedId, on
         <button type="button" className="gs-chip" data-tip={showComments ? '소스 코드의 주석을 단계 아래에 보여 주고 있습니다. 누르면 숨깁니다.' : '소스 코드의 주석을 숨겼습니다. 누르면 단계 아래에 보여 줍니다.'} aria-pressed={showComments} onClick={() => setShowComments((v) => !v)}>
           주석
         </button>
+        {flow && reachesTable(flow.root) && (
+          <button type="button" className="gs-chip" data-tip={showTables ? '모델이 저장되는 DB 테이블을 단계로 보여 주고 있습니다. 누르면 숨깁니다.' : 'DB 테이블 단계를 숨겼습니다. 누르면 다시 보여 줍니다.'} aria-pressed={showTables} onClick={() => setShowTables((v) => !v)}>
+            DB 테이블
+          </button>
+        )}
         {flow && <span className="gs-feature-count">{flow.total}단계</span>}
       </div>
       <div className="gs-flow-tree" ref={listRef}>

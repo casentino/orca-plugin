@@ -62,6 +62,23 @@ test('tasks, signals and model relations are linked',async()=>{
   assert.ok(r.has('shop/models.py:Order','triggers','shop/signals.py:saved'))
   assert.ok(r.has('shop/signals.py:saved','enqueues','shop/tasks.py:receipt'))
 })
+test('a model is stored in its table, named by Meta, its app or __tablename__, and raw SQL reaches tables too',async()=>{
+  const r=await analyse({
+    'shop/models.py':'from django.db import models\nclass Base(models.Model):\n    class Meta:\n        abstract = True\nclass Order(Base):\n    pass\nclass Item(models.Model):\n    class Meta:\n        db_table = "shop_item_v2"\nclass Note:\n    pass\n',
+    'shop/models/refund.py':'from django.db import models\nclass Refund(models.Model):\n    class Meta:\n        app_label = "pay"\n',
+    'ledger/tables.py':'class Entry(Base):\n    __tablename__ = "ledger_entry"\n',
+    'shop/reports.py':'from django.db import connection\ndef totals():\n    with connection.cursor() as c:\n        c.execute("SELECT * FROM shop_order o JOIN `shop_item_v2` i ON i.order_id = o.id")\ndef close():\n    Order.objects.raw("UPDATE shop_order SET closed = 1")\n'})
+  assert.ok(r.has('shop/models.py:Order','stored_in','table:shop_order'),'the app folder and the class name')
+  assert.ok(r.has('shop/models.py:Item','stored_in','table:shop_item_v2'),'Meta.db_table')
+  assert.ok(r.has('shop/models/refund.py:Refund','stored_in','table:pay_refund'),'Meta.app_label')
+  assert.ok(r.has('ledger/tables.py:Entry','stored_in','table:ledger_entry'),'__tablename__')
+  assert.ok(r.has('shop/reports.py:totals','queries','table:shop_order')&&r.has('shop/reports.py:totals','queries','table:shop_item_v2'),'FROM and JOIN')
+  assert.ok(r.has('shop/reports.py:close','queries','table:shop_order'),'UPDATE')
+  const tables=r.nodes.filter((x:any)=>x._origin==='table')
+  assert.deepEqual(tables.map((x:any)=>x.label).sort(),['ledger_entry','pay_refund','shop_item_v2','shop_order'],'an abstract model and a plain class have no table')
+  assert.deepEqual(tables.map((x:any)=>x.file_type),['table','table','table','table'])
+  assert.equal(tables.find((x:any)=>x.label==='shop_order').source_file,'shop/models.py','a table sits with the model that declares it')
+})
 test('a route table is read, and only when it names real functions',async()=>{
   const r=await analyse({'app.py':'def _status(req):\n    pass\ndef _item(req):\n    pass\nROUTES = {("GET", "/v1/status"): _status, ("GET", "/v1/item/"): _item, "POST /v1/status": _status}\nREPLIES = {("GET", "/v1/fake"): 200}\n'})
   assert.deepEqual(r.labels,['GET /v1/item/','GET /v1/status','POST /v1/status'])
@@ -75,6 +92,14 @@ test('a Django test that names its address is linked to it',async()=>{
     'shop/views.py':'def cart(request, pk):\n    pass\ndef home(request):\n    pass\n',
     'shop/tests/test_cart.py':'class CartTest:\n    def setUp(self):\n        self.url = reverse("shop:cart", args=[1])\n    def test_cart(self):\n        self.client.get(self.url)\n    def test_unknown(self):\n        self.client.get(reverse("other:cart"))\n'})
   assert.deepEqual(r.calls.map((c:any)=>[c.source,c.path]),[['shop/tests/test_cart.py:test_cart','/api/cart/{pk}/']])
+})
+test('projects that store a model in the same table meet at it when merged, but each keeps its own framework tables',()=>{
+  const part=(name:string)=>({name,root:'/'+name,raw:{nodes:[n('m','m.py')],links:[]},backend:{nodes:['shop_order','auth_user'].map(t=>({id:'table:'+t,label:t,file_type:'table',source_file:'m.py',community:0,_origin:'table'})),
+    links:['shop_order','auth_user'].map(t=>({source:'m',target:'table:'+t,relation:'stored_in'})),calls:[],tasks:{}}})
+  const one=mergeGraphs([part('a'),part('b')])
+  assert.deepEqual(one.raw.nodes.map((x:any)=>x.id),['a::m','table:shop_order','a::table:auth_user','b::m','b::table:auth_user'])
+  assert.deepEqual(one.raw.links.filter((l:any)=>l.target==='table:shop_order').map((l:any)=>l.source),['a::m','b::m'])
+  assert.deepEqual(withBackend(part('a').raw,part('a').backend).nodes.map((x:any)=>x.id),['m','table:shop_order','table:auth_user'],'a table is kept for the code that uses it')
 })
 test('of two copies of a service, a call means the one beside it',()=>{
   const e=(dir:string)=>({id:dir,label:'GET /x/y',source_file:dir+'/api.py',_origin:'backend'}),backend={nodes:[e('one'),e('two')],links:['one','two'].map(source=>({source,target:'h',relation:'routes_to'})),calls:['two/tests/test_a.py','three/b.py'].map(file=>({source:file,kind:'http',method:'GET',path:'/x/y',source_file:file}))}

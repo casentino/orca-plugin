@@ -29,11 +29,11 @@ async function split(files:Record<string,string>,uses:string[]=[],backend:any={}
   return {...r,unit,names:(kind:string)=>r.units.filter((u:any)=>u.kind===kind).map((u:any)=>u.name).sort()}
 }
 
-test('Django is split into domains, with internal addresses kept apart and a second mount folded in',async()=>{
+test('Django is split into domains, with internal addresses kept apart, a second mount folded in, and tables no entry',async()=>{
   const endpoint=(label:string)=>({id:label,label,source_file:'shop/urls.py',_origin:'backend'}),to=(source:string,target:string)=>({source,target,relation:'routes_to'})
   const r=await split({'manage.py':'import django','shop/urls.py':'','shop/settings.py':'','shop/wsgi.py':'','core/db.py':'','apps/__init__.py':'',
     'apps/orders/models.py':'class Order','apps/orders/views.py':'class OrderView','apps/orders/internal/views.py':'class Admin','apps/orders/tests/test_a.py':'def test_a','apps/web/internal/views.py':'class Web'},
-    ['apps/orders/views.py > core/db.py'],{nodes:['GET /v14/orders','GET /orders','GET /v14/internal/orders'].map(endpoint),
+    ['apps/orders/views.py > core/db.py'],{nodes:[...['GET /v14/orders','GET /orders','GET /v14/internal/orders'].map(endpoint),{id:'table:orders_order',label:'orders_order',source_file:'apps/orders/models.py',file_type:'table',_origin:'table'}],
     links:[to('GET /v14/orders','apps/orders/views.py:OrderView'),to('GET /orders','apps/orders/views.py:OrderView'),to('GET /v14/internal/orders','apps/orders/internal/views.py:Admin')]})
   assert.deepEqual(r.names('domain'),['orders','web'])
   const orders=r.unit('orders')
@@ -41,9 +41,9 @@ test('Django is split into domains, with internal addresses kept apart and a sec
   assert.deepEqual(orders.tests,['apps/orders/tests/test_a.py']);assert.ok(!orders.files.includes('apps/orders/tests/test_a.py'))
   assert.deepEqual(r.links.map((l:any)=>l[1].split(':')[1]),['core'])
 })
-test('FastAPI domains follow the route files and take the code named after them',async()=>{
+test('FastAPI domains follow the route files and take the code named after them, not the files that name tables',async()=>{
   const r=await split({'app/main.py':'','app/routes/items.py':'def read','app/services/item.py':'def find','app/db.py':''},['app/routes/items.py > app/db.py'],
-    {nodes:[{id:'GET /items',label:'GET /items',source_file:'app/routes/items.py',_origin:'backend'}],links:[{source:'GET /items',target:'app/routes/items.py:read',relation:'routes_to'}]})
+    {nodes:[{id:'GET /items',label:'GET /items',source_file:'app/routes/items.py',_origin:'backend'},{id:'table:item',label:'item',source_file:'app/db.py',file_type:'table',_origin:'table'}],links:[{source:'GET /items',target:'app/routes/items.py:read',relation:'routes_to'}]})
   assert.deepEqual(r.names('domain'),['items']);assert.ok(r.unit('items').files.includes('app/services/item.py'))
 })
 test('a monorepo is split by workspace and page; only code one page uses belongs to it',async()=>{

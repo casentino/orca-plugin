@@ -267,6 +267,16 @@ test('a linked code\'s place opens at its line',async()=>{
   assert.equal(lineOf(undefined),undefined)
   assert.equal(lineOf('top'),undefined)
 })
+test('a flow knows when it reaches a table, and hiding tables keeps every other step in its place',async()=>{
+  const {TABLE_LAYER,reachesTable,shownSteps}=await import('../studio-ui/src/utils/flowSteps.ts')
+  const step=(label:string,layer:string|null,children:any[]=[],helpers:any[]=[])=>({label,layer,children,helpers})
+  const flow=step('get',null,[step('Order','모델',[step('shop_order',TABLE_LAYER)]),step('price',null)])
+  assert.equal(reachesTable(flow),true);assert.equal(reachesTable(step('a',null,[],[step('t',TABLE_LAYER)])),true,'in shared code too')
+  assert.equal(reachesTable(step('a',null,[step('b','모델')])),false)
+  const order=flow.children[0]
+  assert.deepEqual(shownSteps(order,false),[]);assert.deepEqual(shownSteps(order,true).map(([c,i]:any)=>[c.label,i]),[['shop_order',0]])
+  assert.deepEqual(shownSteps(flow,false).map(([c,i]:any)=>[c.label,i]),[['Order',0],['price',1]],'places are kept, so open steps stay open')
+})
 test('in the whole summary every address of the list counts as drawn, and unticking one draws the rest',async()=>{
   const {entryOn,entryToggle}=await import('../studio-ui/src/utils/entries.ts')
   const all=['a','b','c']

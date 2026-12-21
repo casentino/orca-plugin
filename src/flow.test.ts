@@ -35,3 +35,11 @@ test('upwards it reaches the addresses, without tests or a second mount',()=>{
   assert.equal(all.includes('GET /v1/orders'),true);assert.equal(all.includes('GET /orders'),false);assert.equal(all.includes('test_orders()'),false)
 })
 test('an unknown start has no flow',()=>assert.equal(shop().flow({nodeId:'gone'}),null))
+test('a model leads to the table it is stored in, shown as a table even in shared code, and a table back to every model in it',()=>{
+  const e=createEngine({nodes:[n('get','get()','orders/views.py'),n('order','Order','core/models.py'),n('copy','OrderCopy','ops/models.py'),
+    {...n('table:shop_order','shop_order','core/models.py',4),file_type:'table',_origin:'table'}],
+  links:[calls('get','order',3,'queries'),calls('order','table:shop_order',4,'stored_in'),calls('copy','table:shop_order',2,'stored_in')]}) as any
+  const [order]=e.flow({nodeId:'get'}).root.children,[table]=order.children
+  assert.equal(order.label,'Order');assert.equal(table.label,'shop_order');assert.equal(table.layer,'DB 테이블');assert.equal(table.relation,'stored_in')
+  assert.deepEqual(e.flow({nodeId:'table:shop_order',up:true}).root.children.map((c:any)=>c.label).sort(),['Order','OrderCopy'])
+})
