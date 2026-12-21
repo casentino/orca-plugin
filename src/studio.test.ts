@@ -199,14 +199,15 @@ test('the saved list filters by words and project, and never shows a view the fi
   assert.equal(pickSaved([],'3'),null)
 })
 
-test('a merged drawing lays out each repository alone, then puts the callers of an API left of what answers it',async()=>{
+test('a merged drawing lays out each repository alone, even just one, then puts the callers of an API left of what answers it',async()=>{
   const {repoOf,repoParts,repoRoot,joinRepos}=await import('../studio-ui/src/utils/repos.ts')
   assert.equal(repoOf('fe/apps/a.ts'),'fe')
   const child=(id:string)=>({id,width:296,height:80})
   const edge=(id:string,from:string,to:string)=>({id,sources:[`out|${from}|r`],targets:[`in|${to}|r`],fromFile:from,toFile:to})
   const children=['cms/v.py','fe/a.ts','fe/b.ts','api/u.py'].map(child)
   const edges=[edge('l0','fe/b.ts','fe/a.ts'),edge('l1','fe/a.ts','cms/v.py'),edge('l2','cms/v.py','fe/b.ts')]
-  assert.equal(repoParts(children.slice(1,3),edges,{}),null,'one repository needs no boxes')
+  assert.deepEqual(repoParts(children.slice(1,3),edges,{})!.map((p:any)=>[p.repo,p.graph.edges.map((e:any)=>e.id)]),[['fe',['l0']]],'merged, one repository still shows which one it is')
+  assert.equal(repoParts([],edges,{}),null)
   const parts=repoParts(children,edges,{'elk.direction':'RIGHT'})!
   assert.deepEqual(parts.map((p:any)=>[p.repo,p.graph.children.map((c:any)=>c.id),p.graph.edges.map((e:any)=>e.id)]),[['cms',['cms/v.py'],[]],['fe',['fe/a.ts','fe/b.ts'],['l0']],['api',['api/u.py'],[]]])
   assert.match(parts[0].graph.layoutOptions['elk.padding'],/top=/)

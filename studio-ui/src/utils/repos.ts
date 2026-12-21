@@ -40,14 +40,15 @@ export interface RepoLink {
 }
 type Laid = { repo: string; laid: LaidNode };
 
-/** Each repository's cards with the lines among them, to lay out alone in its box. Null when there is only one repository. */
+/** Each repository's cards with the lines among them, to lay out alone in its box. Only asked for in a merged view. */
 export function repoParts(children: LaidNode[], edges: CardEdge[], options: Record<string, string>): Array<{ repo: string; graph: LaidNode & { edges: CardEdge[] } }> | null {
   const byRepo = new Map<string, LaidNode[]>();
   for (const child of children) {
     const repo = repoOf(child.id);
     (byRepo.get(repo) ?? byRepo.set(repo, []).get(repo)!).push(child);
   }
-  if (byRepo.size < 2) return null;
+  // In a merged view even one repository gets its box, so a drawing always says whose code it is.
+  if (!byRepo.size) return null;
   return [...byRepo].map(([repo, cards]) => ({
     repo,
     graph: {
