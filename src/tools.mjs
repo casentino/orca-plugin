@@ -65,6 +65,8 @@ const TOOLS = {
     }},
   postgres:{asks:true, needs:{host:'text', database:'text', user:'text'}, options:{port:{kind:'number', min:1, max:65_535}, password:{kind:'secret'}},
     scan:v => ({args:['--postgres', ''], env:given({PGHOST:v.host, PGDATABASE:v.database, PGUSER:v.user, PGPORT:v.port, PGPASSWORD:v.password})})},
+  // Run by core.mjs itself: it reads the structure of local MySQL databases into databases.json.
+  mysql:{asks:true, needs:{user:'text'}, options:{host:{kind:'text'}, port:{kind:'number', min:1, max:65_535}, password:{kind:'secret'}, container:{kind:'text'}, databases:{kind:'list'}}},
   add:{asks:true, at:'project', needs:{url:'url'}, options:{author:{kind:'text', flag:'--author'}, contributor:{kind:'text', flag:'--contributor'}, folder:{kind:'folder', flag:'--dir'}}, args:v => ['add', v.url]},
   recluster:{at:'own', fresh:true, args:(_, {own}) => ['cluster-only', own, '--no-viz', '--no-label']},
   'check-update':{at:'project', silent:'다시 읽어야 할 문서가 표시되어 있지 않습니다.', args:(_, {root}) => ['check-update', root]},

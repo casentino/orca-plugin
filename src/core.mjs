@@ -1,5 +1,5 @@
 // The studio's features, shared by the Orca worker and the MCP server. Nothing here needs Orca's panel API.
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {mkdir,open,readFile,readdir,realpath,rm,rmdir,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,8 @@ import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
-import {MERGED_FILE,NOTES_FOLDER,SAVED_FOLDER,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
+import {MERGED_FILE,NOTES_FOLDER,SAVED_FOLDER,SCHEMA_FILE,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
+import {joinSchema,readMysql,schemaSummary,tableComment,withSchema} from './database.mjs';
 import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 
 
@@ -40,6 +41,27 @@ function scanEnvironment() {
   const {HOME, USER, LANG, LC_ALL, TMPDIR, PATH = ''} = process.env;
   const env = {HOME, USER, LANG, LC_ALL, TMPDIR, PATH:[...PATHS, PATH].filter(Boolean).join(path.delimiter), PYTHONUTF8:'1'};
   return Object.fromEntries(Object.entries(env).filter(([, value]) => value));
+}
+// Homebrew keeps mysql-client out of the PATH.
+const MYSQL_PATHS = ['/opt/homebrew/opt/mysql-client/bin', '/usr/local/opt/mysql-client/bin', '/usr/local/mysql/bin'];
+/** Runs a database client and gives its output; what it printed on failure becomes the error, without its warnings. */
+function runClient(command, args, {env = {}, input = ''} = {}) {
+  const base = scanEnvironment();
+  return new Promise((done, failed) => {
+    const child = spawn(command, args, {env:{...base, PATH:[base.PATH, ...MYSQL_PATHS].join(path.delimiter), ...env}, stdio:['pipe', 'pipe', 'pipe'], timeout:60_000});
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { if (stdout.length < 50_000_000) stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', error => failed(error.code === 'ENOENT'
+      ? fail(command === 'docker' ? 'docker 명령을 찾지 못했습니다.' : 'mysql 명령을 찾지 못했습니다. brew install mysql-client로 설치하거나, MySQL이 Docker에서 돈다면 컨테이너 이름을 넣으세요.')
+      : error));
+    child.on('close', code => {
+      if (code === 0) return done(stdout);
+      const said = stderr.split('\n').map(line => line.trim()).filter(line => line && !/\[Warning\]/.test(line));
+      failed(fail(`MySQL: ${said.at(-1) ?? `exited with ${code}`}`));
+    });
+    child.stdin.end(input);
+  });
 }
 // graphify brings its own Python; the one macOS has may be too old to parse the project.
 async function graphifyPython() {
@@ -126,14 +148,17 @@ export function createStudio({host, log = () => {}}) {
       const file = await readableGraph(root), own = graphLocation(root);
       const backend = file === await realpath(own.file).catch(() => null) ? own.backend : null;
       const at = async extra => (await stat(extra).catch(() => null))?.mtimeMs ?? 0;
-      return {file, backend, names:own.names, modified:Math.max((await stat(file)).mtimeMs, backend ? await at(backend) : 0, await at(own.names))};
+      return {file, backend, names:own.names, modified:Math.max((await stat(file)).mtimeMs, backend ? await at(backend) : 0, await at(own.names), await at(SCHEMA_FILE))};
     }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+  async function readSchemaFile() {
+    try { return JSON.parse(await readFile(SCHEMA_FILE, 'utf8')); } catch { return null; }
   }
   async function readParts(found) {
     let labels = {}, backend = null, raw;
     try { labels = JSON.parse(await readFile(path.join(path.dirname(found.file), '.graphify_labels.json'), 'utf8')) ?? {}; } catch { /* names are optional */ }
-    if (found.backend) try { backend = JSON.parse(await readFile(found.backend, 'utf8')); } catch { /* made by the next sync */ }
+    if (found.backend) try { backend = withSchema(JSON.parse(await readFile(found.backend, 'utf8')), await readSchemaFile()); } catch { /* made by the next sync */ }
     try { raw = JSON.parse(await readGraphText(found.file)); }
     catch (error) { throw error instanceof SyntaxError ? fail('graph.json is not valid JSON. Run Scan to rebuild it.') : error; }
     try { labels = {...labels, ...matchNames(raw, JSON.parse(await readFile(found.names, 'utf8')))}; } catch { /* named only when asked to */ }
@@ -427,6 +452,17 @@ export function createStudio({host, log = () => {}}) {
           await writeFile(names, JSON.stringify(saved) + '\n', {mode:0o600});
           return {ok:true, output:saved.map(s => `${s.name} (${s.members.length})`).join('\n')};
         };
+      } else if (tool === 'mysql') {
+        if (confirmed !== true) throw fail('Confirm first what this changes', 'invalid_params');
+        const checked = readValues(toolNamed('mysql'), values, () => null);
+        start = async () => {
+          const read = await readMysql(checked, runClient);
+          if (!Object.keys(read.databases).length) return {ok:false, output:'읽을 데이터베이스가 없습니다. 사용자에게 information_schema를 볼 권한이 있는지, 데이터베이스 이름이 맞는지 확인하세요.'};
+          const saved = joinSchema(await readSchemaFile(), read);
+          await mkdir(DATA_HOME, {recursive:true, mode:0o700});
+          await writeFile(SCHEMA_FILE, JSON.stringify(saved) + '\n', {mode:0o600});
+          return {ok:true, output:schemaSummary(read, saved)};
+        };
       } else {
         const wanted = toolNamed(tool);
         if (!wanted) throw fail('Unknown tool', 'invalid_params');
@@ -698,10 +734,15 @@ export function createStudio({host, log = () => {}}) {
       })().catch(() => null));
       return sources.get(key);
     };
+    let schema;
+    const columns = async (name, database) => tableComment(name, database, schema ??= await readSchemaFile());
     for (const id of (Array.isArray(ids) ? ids : []).slice(0, MAX_COMMENT_IDS).map(String)) {
-      const place = places.find(p => id.startsWith(p.prefix));
+      const place = places.find(p => id.startsWith(p.prefix)), shared = /^table:(?:(\w+)\.)?(\w+)$/.exec(id);
+      // A table that merged projects share belongs to none of them: its id says which it is.
+      if (!place && shared) { const comment = await columns(shared[2], shared[1] ?? null); if (comment) found[id] = comment; continue; }
       if (place && !graphs.has(place.root)) graphs.set(place.root, engineFor(place.root).catch(() => null));
       const node = place && (await graphs.get(place.root))?.engine.node(id.slice(place.prefix.length));
+      if (node?.table) { const comment = await columns(node.label, node.database); if (comment) found[id] = comment; continue; }
       if (!node?.file) continue;
       const text = await lines(place.root, node.file);
       const comment = text && commentAt(text, node.isFile ? null : node.line, node.file, node.label);

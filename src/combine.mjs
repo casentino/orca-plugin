@@ -84,10 +84,11 @@ export function mergeGraphs(parts) {
     const name = names[i];
     roots.set(name, part.root);
     const graph = withBackend(part.raw, part.backend, false), numbers = new Map();
-    const tables = new Set(graph.nodes.filter(sharedTable).map(n => String(n.id)));
-    const id = value => { const own = String(typeof value === 'object' && value ? value.id : value); return tables.has(own) ? own : `${name}::${own}`; }, file = value => value ? `${name}/${value}` : '';
+    // Known databases keep equal table names apart: `shop.order` is not `ops.order`.
+    const tables = new Map(graph.nodes.filter(sharedTable).map(n => [String(n.id), n.database ? `table:${n.database}.${n.label}` : String(n.id)]));
+    const id = value => { const own = String(typeof value === 'object' && value ? value.id : value); return tables.get(own) ?? `${name}::${own}`; }, file = value => value ? `${name}/${value}` : '';
     for (const n of graph.nodes) {
-      if (tables.has(String(n.id)) && seen.has(String(n.id))) continue;
+      if (seen.has(tables.get(String(n.id)))) continue;
       const own = String(n.community ?? n.community_id ?? 'unassigned');
       if (!numbers.has(own)) {
         numbers.set(own, communities++);

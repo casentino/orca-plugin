@@ -108,3 +108,20 @@ test('passwords and keys stay off the command line',async()=>{
   await assert.rejects(run('documents',{workspaceId:'api',confirmed:true,values:{backend:{text:'gemini'}}}),/API/);await assert.rejects(run('documents',{workspaceId:'api',confirmed:true,account:'.ssh'}),/account/)
   const docs=await run('documents',{workspaceId:'api',confirmed:true,values:{backend:{text:'gemini'},key:{text:'k3y'},deep:{text:'1'}}});assert.ok(docs.output.includes('--backend gemini --mode deep|')&&docs.output.includes('|k3y|')&&!docs.output.includes('--code-only'))
 })
+test('MySQL structure is read with the password kept off the command line, and kept for every project',async()=>{
+  const mysql=join(home,'.local','bin','mysql')
+  await writeFile(mysql,`#!/bin/sh
+echo "$MYSQL_PWD|$*" >> "$HOME/mysql-call"
+case "$*" in *nope*) echo 'mysql: [Warning] Using a password on the command line interface can be insecure.' >&2; echo 'ERROR 1045 (28000): Access denied for user' >&2; exit 1;; esac
+case "$*" in *KEY_COLUMN_USAGE*) printf 'shop\\tshop_item\\torder_id\\tshop\\tshop_order\\tid\\n';; *) printf 'shop\\tshop_order\\tid\\tbigint\\tPRI\\nshop\\tshop_item\\torder_id\\tbigint\\tMUL\\n';; esac
+`);await chmod(mysql,0o755)
+  await assert.rejects(run('mysql',{values:{user:{text:'root'}}}),/Confirm/)
+  const done=await run('mysql',{confirmed:true,values:{user:{text:'root'},password:{text:'s3cret'},port:{text:'3307'}}})
+  assert.equal(done.ok,true);assert.ok(done.output.startsWith('데이터베이스 1개, 테이블 2개를 읽었습니다: shop'),done.output)
+  const calls=(await readFile(join(home,'mysql-call'),'utf8')).trim().split('\n')
+  assert.equal(calls.length,2);assert.ok(calls.every(c=>c.startsWith('s3cret|--protocol=TCP -h 127.0.0.1 -P 3307 -u root ')&&!c.split('|')[1].includes('s3cret')))
+  const saved=JSON.parse(await readFile(join(home,'.local','share','local-graph-studio','databases.json'),'utf8'))
+  assert.deepEqual(Object.keys(saved.databases.shop.tables),['shop_order','shop_item'])
+  const refused=await run('mysql',{confirmed:true,values:{user:{text:'nope'}}})
+  assert.equal(refused.ok,false);assert.equal(refused.output,'MySQL: ERROR 1045 (28000): Access denied for user')
+})

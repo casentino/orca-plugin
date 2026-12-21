@@ -7,7 +7,7 @@ export function normalize(raw) {
     if(n.id==null || typeof n.id==='object') throw Error('Each node needs a string or number id');
     const id=String(n.id); if(ids.has(id)) throw Error('Duplicate node: '+id); ids.add(id);
     return {id,label:String(n.label??n.name??id).slice(0,300),file:String(n.source_file??n.file??''),line:String(n.source_location??n.line??''),community:String(n.community??n.community_id??'unassigned'),language:String(n.language??'unknown'),
-      fileType:String(n.file_type??'code'),external:n.external===true,callable:Boolean(n._callable||n._callable_class)};
+      fileType:String(n.file_type??'code'),external:n.external===true,callable:Boolean(n._callable||n._callable_class),...(n.database&&{database:String(n.database)})};
   });
   const endpoint=v=>String(typeof v==='object' && v ? v.id : v);
   const links=(raw.links??raw.edges).map(e=>({source:endpoint(e.source),target:endpoint(e.target),relation:String(e.relation??e.type??'RELATED'),inferred:e.inferred===true || String(e.confidence??e.provenance??e.inference_type??e.type??'').toUpperCase()==='INFERRED',

@@ -367,3 +367,16 @@ test('a file is opened by the path Orca knows its project by, even through a lin
   assert.deepEqual(opened,[{file:join(linked,'shop','a.py'),worktree:join(linked,'shop'),line:7}],'opened at its line by the orca command, in the project Orca knows')
   assert.match(r.note,/a\.py:7/)
 })
+test('a table shows the columns of its database where code shows comments, in a merge too',async()=>{
+  const {SCHEMA_FILE}:any=await import('./location.mjs')
+  await writeFile(SCHEMA_FILE,JSON.stringify({version:1,databases:{shop:{tables:{shop_order:[['id','bigint','PRI']],shop_item:[['id','bigint','PRI']]},references:[]},ops:{tables:{shop_order:[['id','int','PRI']]},references:[]}}}))
+  try{
+    const table=(name:string)=>({id:'table:'+name,label:name,file_type:'table',source_file:'src/a.py',source_location:'L1',community:0,_origin:'table'})
+    const made=async(name:string,label:string)=>{const p=await project(name,label);await writeFile(graphLocation(p.root).backend,JSON.stringify({nodes:[table('shop_order'),table('shop_item')],links:[{source:label,target:'table:shop_order',relation:'stored_in'},{source:label,target:'table:shop_item',relation:'stored_in'}],calls:[],tasks:{}}));return p}
+    const a=await made('pi','p'),h=await studioOver([a])
+    assert.deepEqual(await h['graph.comments']({workspaceId:'pi',ids:['table:shop_order']}),{'table:shop_order':'DB shop · 컬럼 1개\nid bigint (PK)'},'the database holding most of its tables')
+    const b=await made('rho','r'),both=await studioOver([a,b])
+    const {id:merged}=await both['workspaces.merge']({workspaceIds:['pi','rho']})
+    assert.deepEqual(await both['graph.comments']({workspaceId:merged,ids:['table:shop.shop_order']}),{'table:shop.shop_order':'DB shop · 컬럼 1개\nid bigint (PK)'})
+  }finally{await rm(SCHEMA_FILE,{force:true})}
+})

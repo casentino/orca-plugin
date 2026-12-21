@@ -12,6 +12,8 @@ export const TAB_FOLDER = path.join(home, 'Graph Studio');
 
 /** Sets of projects shown as one graph, newest first. */
 export const MERGED_FILE = path.join(home, 'merged.json');
+/** The structure of the local databases that were read, shared by every project. */
+export const SCHEMA_FILE = path.join(home, 'databases.json');
 
 /** Views the person saved, from every project and merged set alike. */
 export const SAVED_FOLDER = path.join(home, 'saved');
