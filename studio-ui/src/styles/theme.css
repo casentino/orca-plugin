@@ -836,91 +836,169 @@ button {
   font-size: 11.5px;
 }
 
-/* Pin Basket Bar */
+/* Pin Basket Bar: one row floating over the canvas; the chips scroll sideways. */
 .gs-pin-basket {
   position: absolute;
   inset-block-end: 14px;
   inset-inline-start: 50%;
   transform: translateX(-50%);
-  max-inline-size: min(760px, calc(100% - 24px));
+  inline-size: max-content;
+  max-inline-size: min(820px, calc(100% - 24px));
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--gs-surface) 95%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gs-accent) 45%, var(--gs-border));
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gs-surface) 96%, transparent);
+  border: 1px solid var(--gs-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
   z-index: 45;
 }
 
 .gs-pin-basket-head {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex: none;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--gs-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gs-fg);
   white-space: nowrap;
+}
+
+.gs-pin-basket-head svg {
+  color: var(--gs-accent);
+}
+
+.gs-pin-count {
+  min-inline-size: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--gs-accent) 22%, transparent);
+  color: var(--gs-accent);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
 }
 
 .gs-pin-chip-list {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.gs-pin-chip-list::-webkit-scrollbar {
+  display: none;
 }
 
 .gs-pin-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 999px;
+  flex: none;
+  block-size: 24px;
+  padding-inline: 8px 3px;
+  border-radius: 6px;
   background: var(--gs-surface-2);
-  border: 1px solid var(--gs-border);
-  font-size: 11px;
-  max-inline-size: 140px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  max-inline-size: 200px;
+}
+
+.gs-pin-chip:hover {
+  border-color: var(--gs-border);
 }
 
 .gs-pin-chip-label {
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 11px;
+  font: inherit;
+  font-family: var(--gs-font-mono);
   color: var(--gs-fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-inline-size: 0;
+  cursor: pointer;
+}
+
+.gs-pin-chip-label:hover {
+  color: var(--gs-accent);
 }
 
 .gs-pin-chip-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-inline-start: 2px;
   border: none;
   background: transparent;
   padding: 0;
   color: var(--gs-muted);
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .gs-pin-chip-remove:hover {
   color: var(--gs-danger);
+  background: color-mix(in srgb, var(--gs-danger) 14%, transparent);
 }
 
 .gs-pin-basket-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
+  gap: 4px;
+  flex: none;
+}
+
+.gs-pin-basket-actions .gs-chat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  block-size: 26px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  border-color: color-mix(in srgb, var(--gs-accent) 45%, var(--gs-border));
+  background: color-mix(in srgb, var(--gs-accent) 18%, var(--gs-surface-2));
+  color: var(--gs-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gs-pin-basket-actions .gs-chat-trigger:hover {
+  background: color-mix(in srgb, var(--gs-accent) 28%, var(--gs-surface-2));
+}
+
+.gs-pin-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gs-muted);
+}
+
+.gs-pin-clear:hover {
+  color: var(--gs-danger);
+  background: color-mix(in srgb, var(--gs-danger) 14%, transparent);
 }
 
 @media (max-width: 520px) {
   .gs-pin-basket {
-    border-radius: 12px;
     inline-size: calc(100% - 16px);
-    padding: 8px 10px;
     inset-block-end: 8px;
   }
 

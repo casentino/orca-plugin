@@ -32,38 +32,28 @@ export function PinBasketBar({
 }: PinBasketBarProps) {
   if (pinnedNodes.length === 0) return null;
 
-  const visible = pinnedNodes.slice(0, 8);
-  const overflow = pinnedNodes.length - visible.length;
+  // The leading dot graphify puts on methods says nothing here.
+  const nameOf = (label: string) => label.replace(/^\./, '');
 
   return (
-    <div className="gs-pin-basket" role="region" aria-label="Pinned symbols basket">
-      <div className="gs-pin-basket-head">
-        <Pin size={13} aria-hidden="true" style={{ color: 'var(--gs-accent)' }} />
-        <span style={{ fontWeight: 600, fontSize: 12 }}>Pinned ({pinnedNodes.length})</span>
+    <div className="gs-pin-basket" role="region" aria-label="고정한 코드">
+      <div className="gs-pin-basket-head" data-tip="눌러서 고정한 코드입니다. 에이전트에게 함께 물어볼 수 있습니다.">
+        <Pin size={13} aria-hidden="true" />
+        <span>고정</span>
+        <span className="gs-pin-count">{pinnedNodes.length}</span>
       </div>
 
       <div className="gs-pin-chip-list">
-        {visible.map((item) => (
+        {pinnedNodes.map((item) => (
           <span key={item.id} className="gs-pin-chip">
-            <button
-              type="button"
-              className="gs-pin-chip-label"
-              onClick={() => onSelectNode?.(item.id)}
-              data-tip={`${item.label}\n눌러서 자세히 봅니다.`}
-            >
-              {item.label}
+            <button type="button" className="gs-pin-chip-label" onClick={() => onSelectNode?.(item.id)} data-tip={`${nameOf(item.label)}\n눌러서 자세히 봅니다.`}>
+              {nameOf(item.label)}
             </button>
-            <button
-              type="button"
-              className="gs-pin-chip-remove"
-              data-tip="모아 둔 목록에서 뺍니다." aria-label={`Unpin ${item.label}`}
-              onClick={() => onRemove(item.id)}
-            >
+            <button type="button" className="gs-pin-chip-remove" data-tip="고정을 풉니다." aria-label={`${nameOf(item.label)} 고정 풀기`} onClick={() => onRemove(item.id)}>
               <X size={11} aria-hidden="true" />
             </button>
           </span>
         ))}
-        {overflow > 0 && <span className="gs-tag">+{overflow} more</span>}
       </div>
 
       <div className="gs-pin-basket-actions">
@@ -80,19 +70,11 @@ export function PinBasketBar({
           defaultTemplate="trace"
           compact
           placement="up"
-          label="Ask"
+          label="묻기"
           onToast={onToast}
         />
-
-        <button
-          type="button"
-          className="gs-mini-btn"
-          onClick={onClear}
-          data-tip="모아 둔 코드를 모두 뺍니다." aria-label="Clear pinned symbols"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-        >
-          <Trash2 size={11} aria-hidden="true" />
-          <span>Clear</span>
+        <button type="button" className="gs-pin-clear" onClick={onClear} data-tip="고정한 코드를 모두 풉니다." aria-label="고정 모두 풀기">
+          <Trash2 size={12} aria-hidden="true" />
         </button>
       </div>
     </div>
