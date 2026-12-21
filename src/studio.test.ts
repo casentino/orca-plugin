@@ -228,6 +228,47 @@ test('the saved list filters by words and project, and never shows a view the fi
   assert.equal(pickSaved([],'3'),null)
 })
 
+test('the answer window joins what the terminal wrapped, keeps items and tables apart, and drops the input box',async()=>{
+  const {answerBlocks,answerLines}=await import('../studio-ui/src/utils/answerWindow.ts')
+  // The terminal is 87 columns wide, Korean taking two each; the first list item filled it.
+  const w=87
+  const lines=[
+    '⏺ 다운로드 흐름은 이렇습니다.',
+    '',
+    '  - report_file_key가 이미 있으면 이 훅을 쓰지 않고 downloadFromKey로 바로 받습니다. 그',
+    '    다음은 없습니다.',
+    '  - 없으면 downloadWithPolling을 부릅니다.',
+    '    1. 응답의 download_event_id가 들어갑니다.',
+    '  ┌──────┬──────┐',
+    '  │ 경로 │ 방식 │',
+    '  └──────┴──────┘',
+    '  '+'x'.repeat(w-2),
+    '  끝.',
+    '',
+    '─'.repeat(w),
+    '> ',
+    '─'.repeat(w),
+    '  ? for shortcuts',
+    ...Array.from({length:12},(_,i)=>`  📊 status ${i} ██░░`),
+    ''
+  ]
+  const kept=answerLines(lines)
+  assert.equal(kept[kept.length-1],'  끝.')
+  const blocks=answerBlocks(kept)
+  assert.deepEqual(blocks.map((b:any)=>b.kind),['text','gap','text','text','text','pre','text'])
+  assert.deepEqual(blocks[0],{kind:'text',indent:0,marker:'⏺',text:'다운로드 흐름은 이렇습니다.'})
+  assert.equal(blocks[2].text,'report_file_key가 이미 있으면 이 훅을 쓰지 않고 downloadFromKey로 바로 받습니다. 그 다음은 없습니다.')
+  assert.equal(blocks[2].marker,'-')
+  assert.equal(blocks[3].text,'없으면 downloadWithPolling을 부릅니다.')
+  assert.equal(blocks[4].marker,'1.')
+  assert.equal(blocks[4].indent,4)
+  assert.equal(blocks[5].text,'  ┌──────┬──────┐\n  │ 경로 │ 방식 │\n  └──────┴──────┘')
+  // A line cut at the last column broke a word, so nothing goes between the halves.
+  assert.equal(blocks[6].text,'x'.repeat(w-2)+'끝.')
+  // Short output is shown line by line: it cannot tell a wrapped line from a short one.
+  assert.deepEqual(answerBlocks(['a b c','  d']).map((b:any)=>b.text),['a b c','d'])
+})
+
 test('a merged drawing lays out each repository alone, even just one, then puts the callers of an API left of what answers it',async()=>{
   const {repoOf,repoParts,repoRoot,joinRepos}=await import('../studio-ui/src/utils/repos.ts')
   assert.equal(repoOf('fe/apps/a.ts'),'fe')

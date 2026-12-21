@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AgentState, HostBridge } from '../protocol';
 import { ChevronDown, ChevronUp, MessageSquareText, Send, SquareTerminal, X } from 'lucide-react';
-import { answerLines, closeAnswer, onAnswer, type AskedAgent } from '../utils/answerWindow.js';
+import { answerBlocks, answerLines, closeAnswer, onAnswer, type AskedAgent } from '../utils/answerWindow.js';
 
 export interface AnswerWindowProps {
   bridge: HostBridge;
@@ -18,24 +18,74 @@ const STATE_TEXT: Record<AgentState, string> = {
   blocked: '확인 필요'
 };
 
-type Place = { x: number; y: number };
+/** Where the window sits and how big it is, in studio pixels. */
+type Place = { x: number; y: number; w: number; h: number };
+type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
-function savedPlace(): Place | null {
+const EDGES: Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+const MIN_W = 280;
+const MIN_H = 180;
+
+function firstPlace(): Place {
+  const w = Math.min(520, window.innerWidth - 32);
+  const h = Math.min(440, window.innerHeight - 120);
+  return { x: window.innerWidth - w - 16, y: window.innerHeight - h - 64, w, h };
+}
+
+function savedPlace(): Place {
+  const first = firstPlace();
   try {
-    const place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null') as Place | null;
-    return place && Number.isFinite(place.x) && Number.isFinite(place.y) ? place : null;
+    const place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null') as Partial<Place> | null;
+    if (!place || !Number.isFinite(place.x) || !Number.isFinite(place.y)) return first;
+    // A place saved before the window could be resized has no size.
+    return clamp({
+      x: place.x!,
+      y: place.y!,
+      w: Number.isFinite(place.w) ? place.w! : first.w,
+      h: Number.isFinite(place.h) ? place.h! : first.h
+    });
   } catch {
-    return null;
+    return first;
   }
 }
 
-/** Keeps the window's header inside the studio, so it can always be dragged back. */
-function clamp(place: Place, box: HTMLElement): Place {
-  const width = box.offsetWidth, height = box.offsetHeight;
+function keepPlace(place: Place): void {
+  try {
+    localStorage.setItem(PLACE_KEY, JSON.stringify(place));
+  } catch {
+    // The place is only a convenience.
+  }
+}
+
+/** Fits the window in the studio and keeps its header inside, so it can always be dragged back. */
+function clamp(place: Place): Place {
+  const w = Math.max(MIN_W, Math.min(place.w, window.innerWidth - 16));
+  const h = Math.max(MIN_H, Math.min(place.h, window.innerHeight - 16));
   return {
-    x: Math.min(Math.max(place.x, 8 - width + 80), window.innerWidth - 80),
-    y: Math.min(Math.max(place.y, 8), Math.max(8, window.innerHeight - Math.min(height, 40)))
+    w,
+    h,
+    x: Math.min(Math.max(place.x, 80 - w), window.innerWidth - 80),
+    y: Math.min(Math.max(place.y, 8), Math.max(8, window.innerHeight - 40))
   };
+}
+
+/** The place after dragging `edge` by (dx, dy) from `start`; the opposite edge stays put. */
+function resized(start: Place, edge: Edge, dx: number, dy: number): Place {
+  const maxW = window.innerWidth - 16, maxH = window.innerHeight - 16;
+  let { x, y, w, h } = start;
+  if (edge.includes('e')) w = start.w + dx;
+  if (edge.includes('s')) h = start.h + dy;
+  if (edge.includes('w')) w = start.w - dx;
+  if (edge.includes('n')) h = start.h - dy;
+  w = Math.max(MIN_W, Math.min(w, maxW));
+  h = Math.max(MIN_H, Math.min(h, maxH));
+  if (edge.includes('w')) x = start.x + start.w - w;
+  if (edge.includes('n')) {
+    // The top edge stops at the top of the studio, so the header stays in reach.
+    y = Math.max(8, start.y + start.h - h);
+    h = start.y + start.h - y;
+  }
+  return { x, y, w, h };
 }
 
 /** A small window over the drawing that follows the answer of the agent a question went to, and sends the next one. */
@@ -49,9 +99,9 @@ export function AnswerWindow({ bridge, onToast }: AnswerWindowProps) {
   const [sending, setSending] = useState(false);
   // Bumped by 다시 읽기, so reading starts again after the person approves the permission.
   const [retry, setRetry] = useState(0);
-  const [place, setPlace] = useState<Place | null>(savedPlace);
+  const [place, setPlace] = useState<Place>(savedPlace);
   const boxRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLPreElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
 
   useEffect(
@@ -111,40 +161,45 @@ export function AnswerWindow({ bridge, onToast }: AnswerWindowProps) {
     if (body && stickRef.current) body.scrollTop = body.scrollHeight;
   }, [lines]);
 
-  const startDrag = (ev: React.PointerEvent<HTMLDivElement>): void => {
-    if ((ev.target as HTMLElement).closest('button')) return;
-    const box = boxRef.current;
-    if (!box) return;
+  /** Follows the pointer until it is let go, then remembers where the window ended up. */
+  const follow = (ev: React.PointerEvent, next: (dx: number, dy: number) => Place): void => {
     ev.preventDefault();
-    const rect = box.getBoundingClientRect();
-    const dx = ev.clientX - rect.left, dy = ev.clientY - rect.top;
-    let last: Place = { x: rect.left, y: rect.top };
+    const sx = ev.clientX, sy = ev.clientY;
+    let last = place;
     const move = (e: PointerEvent): void => {
-      last = clamp({ x: e.clientX - dx, y: e.clientY - dy }, box);
+      last = next(e.clientX - sx, e.clientY - sy);
       setPlace(last);
     };
     const up = (): void => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      try {
-        localStorage.setItem(PLACE_KEY, JSON.stringify(last));
-      } catch {
-        // The place is only a convenience.
-      }
+      keepPlace(last);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
 
-  // A smaller window, or a saved place from a bigger one, could leave it out of sight.
+  const startDrag = (ev: React.PointerEvent<HTMLDivElement>): void => {
+    if ((ev.target as HTMLElement).closest('button')) return;
+    const start = place;
+    follow(ev, (dx, dy) => clamp({ ...start, x: start.x + dx, y: start.y + dy }));
+  };
+
+  const startResize = (ev: React.PointerEvent<HTMLDivElement>, edge: Edge): void => {
+    ev.stopPropagation();
+    const start = place;
+    follow(ev, (dx, dy) => resized(start, edge, dx, dy));
+  };
+
+  // A smaller studio, or a place saved in a bigger one, could leave the window out of sight.
   useEffect(() => {
-    const keep = (): void => {
-      if (boxRef.current) setPlace((p) => (p ? clamp(p, boxRef.current!) : p));
-    };
+    const keep = (): void => setPlace((p) => clamp(p));
     keep();
     window.addEventListener('resize', keep);
     return () => window.removeEventListener('resize', keep);
   }, [asked]);
+
+  const blocks = useMemo(() => answerBlocks(lines), [lines]);
 
   const focusTerminal = async (): Promise<void> => {
     if (!asked) return;
@@ -188,10 +243,14 @@ export function AnswerWindow({ bridge, onToast }: AnswerWindowProps) {
     <div
       ref={boxRef}
       className={`gs-answer${folded ? ' gs-answer--folded' : ''}`}
-      style={place ? { left: place.x, top: place.y, right: 'auto', bottom: 'auto' } : undefined}
+      style={{ left: place.x, top: place.y, inlineSize: place.w, blockSize: folded ? undefined : place.h }}
       role="dialog"
       aria-label={`${asked.label}의 답`}
     >
+      {!folded &&
+        EDGES.map((edge) => (
+          <div key={edge} className={`gs-answer-edge gs-answer-edge--${edge}`} onPointerDown={(e) => startResize(e, edge)} aria-hidden="true" />
+        ))}
       <div className="gs-answer-head" onPointerDown={startDrag} data-tip="끌어서 옮깁니다.">
         <MessageSquareText size={13} aria-hidden="true" />
         <span className="gs-answer-title">{asked.label}</span>
@@ -231,7 +290,7 @@ export function AnswerWindow({ bridge, onToast }: AnswerWindowProps) {
               </div>
             </div>
           ) : (
-            <pre
+            <div
               ref={bodyRef}
               className="gs-answer-body"
               onScroll={(e) => {
@@ -239,8 +298,25 @@ export function AnswerWindow({ bridge, onToast }: AnswerWindowProps) {
                 stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
               }}
             >
-              {lines.length ? lines.join('\n') : '에이전트가 답을 쓰기 시작하면 여기에 보입니다…'}
-            </pre>
+              {blocks.length ? (
+                blocks.map((block, i) =>
+                  block.kind === 'gap' ? (
+                    <div key={i} className="gs-answer-gap" />
+                  ) : block.kind === 'pre' ? (
+                    <pre key={i} className="gs-answer-pre">
+                      {block.text}
+                    </pre>
+                  ) : (
+                    <div key={i} className="gs-answer-line" style={{ paddingInlineStart: `${Math.min(block.indent, 24) * 0.5}em` }}>
+                      {block.marker && <span className={`gs-answer-mark${/^[⏺●]$/.test(block.marker) ? ' gs-answer-mark--turn' : block.marker === '⎿' ? ' gs-answer-mark--tool' : ''}`}>{/^[⏺●]$/.test(block.marker) ? '●' : block.marker}</span>}
+                      <span className="gs-answer-text">{block.text}</span>
+                    </div>
+                  )
+                )
+              ) : (
+                <p className="gs-answer-empty">에이전트가 답을 쓰기 시작하면 여기에 보입니다…</p>
+              )}
+            </div>
           )}
 
           <form

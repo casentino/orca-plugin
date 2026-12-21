@@ -1361,12 +1361,6 @@ span.gs-flow-fold {
 /* Floating answer window: follows the agent a question went to. */
 .gs-answer {
   position: fixed;
-  inset-block-end: 64px;
-  inset-inline-end: 16px;
-  inline-size: min(440px, calc(100vw - 32px));
-  block-size: min(380px, calc(100vh - 120px));
-  min-inline-size: 260px;
-  min-block-size: 160px;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
@@ -1374,15 +1368,37 @@ span.gs-flow-fold {
   border: 1px solid var(--gs-border);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
   z-index: 65;
-  resize: both;
-  overflow: hidden;
 }
-.gs-answer--folded {
-  block-size: auto;
-  min-block-size: 0;
-  resize: none;
+.gs-answer--folded { block-size: auto; }
+/* Grips on every edge and corner; they sit just over the border, so the window itself keeps its clicks. */
+.gs-answer-edge { position: absolute; z-index: 2; touch-action: none; }
+.gs-answer-edge--n, .gs-answer-edge--s { inset-inline: 10px; block-size: 8px; cursor: ns-resize; }
+.gs-answer-edge--e, .gs-answer-edge--w { inset-block: 10px; inline-size: 8px; cursor: ew-resize; }
+.gs-answer-edge--n { inset-block-start: -4px; }
+.gs-answer-edge--s { inset-block-end: -4px; }
+.gs-answer-edge--e { inset-inline-end: -4px; }
+.gs-answer-edge--w { inset-inline-start: -4px; }
+.gs-answer-edge--ne, .gs-answer-edge--nw, .gs-answer-edge--se, .gs-answer-edge--sw { inline-size: 14px; block-size: 14px; }
+.gs-answer-edge--ne { inset-block-start: -4px; inset-inline-end: -4px; cursor: nesw-resize; }
+.gs-answer-edge--sw { inset-block-end: -4px; inset-inline-start: -4px; cursor: nesw-resize; }
+.gs-answer-edge--nw { inset-block-start: -4px; inset-inline-start: -4px; cursor: nwse-resize; }
+.gs-answer-edge--se { inset-block-end: -4px; inset-inline-end: -4px; cursor: nwse-resize; }
+/* A visible grip in the corner people reach for first. */
+.gs-answer-edge--se::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 7px;
+  inset-inline-end: 7px;
+  inline-size: 7px;
+  block-size: 7px;
+  border-inline-end: 2px solid var(--gs-muted);
+  border-block-end: 2px solid var(--gs-muted);
+  border-end-end-radius: 2px;
+  opacity: 0.6;
 }
 .gs-answer-head {
+  border-start-start-radius: 10px;
+  border-start-end-radius: 10px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1433,16 +1449,36 @@ span.gs-flow-fold {
 .gs-answer-body {
   flex: 1;
   min-block-size: 0;
-  margin: 0;
-  padding: 8px 10px;
+  padding: 12px 16px 14px;
   overflow: auto;
+  font-family: var(--gs-font-sans);
+  font-size: 13.5px;
+  line-height: 1.7;
+  letter-spacing: -0.005em;
+  color: var(--gs-fg);
+  overflow-wrap: break-word;
+  word-break: keep-all;
+  user-select: text;
+}
+.gs-answer-line { display: flex; gap: 0.45em; }
+.gs-answer-line + .gs-answer-line { margin-block-start: 0.2em; }
+.gs-answer-text { flex: 1; min-inline-size: 0; white-space: pre-wrap; }
+.gs-answer-mark { flex: none; min-inline-size: 0.9em; color: var(--gs-muted); font-variant-numeric: tabular-nums; }
+.gs-answer-mark--turn { color: var(--gs-accent); font-size: 0.7em; line-height: 2.4; }
+.gs-answer-mark--tool { opacity: 0.6; }
+.gs-answer-gap { block-size: 0.7em; }
+.gs-answer-pre {
+  margin: 0.3em 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--gs-bg);
   font-family: var(--gs-font-mono);
   font-size: 11.5px;
   line-height: 1.45;
-  color: var(--gs-fg);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-x: auto;
 }
+.gs-answer-empty { margin: 0; color: var(--gs-muted); }
 .gs-answer-problem {
   flex: 1;
   padding: 12px;
