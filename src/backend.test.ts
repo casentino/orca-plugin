@@ -317,6 +317,14 @@ test('a saved view carries the notes on the code it shows',async()=>{
   const {id}=await h['views.save']({workspaceId:'mu',name:'noted',memo:'',view:flowOf('m')})
   assert.match((await h['views.get']({id})).markdown,/## 메모\n\n- `m_next\(\)` \(`src\/a\.py`\): the real work/)
 })
+test('a saved drawing of several starts carries what is around each of them',async()=>{
+  const a=await project('nu2','s'),h=await studioOver([a])
+  await h['notes.set']({workspaceId:'nu2',id:'s_next',text:'second start'})
+  const view={lens:'dag',dagMode:'ego',dagFocusNodeId:'s',dagStartIds:['s','s_next'],selectedNodeId:'s',pinned:[]}
+  const {id}=await h['views.save']({workspaceId:'nu2',name:'both',memo:'',view})
+  const text=(await h['views.get']({id})).markdown
+  assert.match(text,/시작점 2개/);assert.match(text,/second start/)
+})
 test('comments are read from the source of the code they sit on, in a merge too',async()=>{
   const a=await project('nu','v'),h=await studioOver([a])
   await writeFile(join(a.root,'src/a.py'),'"""The module."""\n# Starts it.\ndef v():\n    """Not the module\'s."""\n')

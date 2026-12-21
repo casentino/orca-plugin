@@ -1,5 +1,5 @@
 import type { HostBridge } from './../protocol';
-import { Pin, Trash2, X } from 'lucide-react';
+import { Pin, Trash2, Waypoints, X } from 'lucide-react';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 
 export interface PinnedNodeItem {
@@ -15,6 +15,8 @@ interface PinBasketBarProps {
   folder?: string | null;
   onRemove: (nodeId: string) => void;
   onClear: () => void;
+  /** Draws the pinned code as starts of one drawing. */
+  onDrawTogether?: (nodeIds: string[]) => void;
   onSelectNode?: (nodeId: string) => void;
   onToast: (msg: string) => void;
 }
@@ -27,6 +29,7 @@ export function PinBasketBar({
   folder,
   onRemove,
   onClear,
+  onDrawTogether,
   onSelectNode,
   onToast
 }: PinBasketBarProps) {
@@ -57,6 +60,12 @@ export function PinBasketBar({
       </div>
 
       <div className="gs-pin-basket-actions">
+        {onDrawTogether && pinnedNodes.length > 1 && (
+          <button type="button" className="gs-pin-draw" onClick={() => onDrawTogether(pinnedNodes.map((n) => n.id))} data-tip="고정한 코드를 모두 시작점으로 삼아 앞뒤 흐름을 한 그림에 그립니다. 합친 프로젝트면 레포마다 상자로 나뉩니다.">
+            <Waypoints size={12} aria-hidden="true" />
+            <span>모아 그리기</span>
+          </button>
+        )}
         <ChatTransferMenu
           bridge={bridge}
           workspaceId={workspaceId}

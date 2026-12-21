@@ -26,7 +26,7 @@ const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
 // Where graphify remembers what a project is read with.
 const BUILD_OPTIONS = '.graphify_build.json';
 export const MERGED = 'merged:';
-const MAX_MERGED = 12, KEPT_MERGES = 5;
+const MAX_MERGED = 12, KEPT_MERGES = 5, MAX_SAVED_STARTS = 8;
 const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url)), FEATURES = fileURLToPath(new URL('./features.py', import.meta.url));
 const PATHS = [path.join(homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin'];
 
@@ -618,9 +618,12 @@ export function createStudio({host, log = () => {}}) {
         if (!unit.entries.length) for (const f of (unit.own ?? []).slice(0, 60)) lines.push(`- \`${f.path}\`${f.symbols ? ` (${f.symbols})` : ''}`);
       }
     } else if (v.lens === 'dag' && v.dagFocusNodeId) {
-      try {
-        lines.push('', engine.context({kind:'subgraph', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown);
-        for (const n of engine.subgraph({mode:v.dagMode ?? 'ego', nodeId:String(v.dagFocusNodeId), targetNodeId:v.dagTargetNodeId ?? undefined}).nodes) shown.add(n.id);
+      // Several starts drawn together, as the front end and back end of one ticket: what is around each.
+      const together = ['ego', 'blast'].includes(v.dagMode) && Array.isArray(v.dagStartIds) && v.dagStartIds.length > 1 ? v.dagStartIds.slice(0, MAX_SAVED_STARTS).map(String) : null;
+      if (together) lines.push('', `시작점 ${v.dagStartIds.length}개를 함께 그립니다.`);
+      for (const start of together ?? [String(v.dagFocusNodeId)]) try {
+        lines.push('', engine.context({kind:'subgraph', nodeId:start, targetNodeId:v.dagTargetNodeId ?? undefined, subgraphMode:v.dagMode}, place.name).markdown);
+        for (const n of engine.subgraph({mode:v.dagMode ?? 'ego', nodeId:start, targetNodeId:v.dagTargetNodeId ?? undefined}).nodes) shown.add(n.id);
       }
       catch { /* the code is gone from the graph */ }
     }

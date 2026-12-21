@@ -979,6 +979,25 @@ button {
   background: color-mix(in srgb, var(--gs-accent) 28%, var(--gs-surface-2));
 }
 
+.gs-pin-draw {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  block-size: 26px;
+  padding-inline: 10px;
+  border: 1px solid var(--gs-border);
+  border-radius: 6px;
+  background: var(--gs-surface-2);
+  color: var(--gs-fg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gs-pin-draw:hover {
+  border-color: var(--gs-accent);
+}
+
 .gs-pin-clear {
   display: inline-flex;
   align-items: center;

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
-import { ArrowLeft, Maximize2 } from 'lucide-react';
+import { ArrowLeft, Maximize2, X } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
 import { NoteEditor } from './NoteEditor.js';
@@ -37,6 +37,9 @@ interface CardLensProps {
   onChangeMode: (mode: SubgraphMode) => void;
   focusNodeId: string | null;
   onChangeFocusNode: (nodeId: string) => void;
+  /** Several starts drawn together in 앞뒤 흐름 or 영향 범위; they count while the focus is one of them. */
+  startIds: string[];
+  onChangeStartIds: (ids: string[]) => void;
   externalTargetNodeId?: string | null;
   /** The domains picked here, or else the one last looked at in the features tab. */
   unitIds: string[];
@@ -57,7 +60,7 @@ interface CardLensProps {
 }
 
 export function CardLens({
-  bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, externalTargetNodeId, unitIds, onChangeUnitIds,
+  bridge, workspaceId, summary, mode, onChangeMode, focusNodeId, onChangeFocusNode, startIds, onChangeStartIds, externalTargetNodeId, unitIds, onChangeUnitIds,
   communityId, onChangeCommunityId, onSelectNode, onOpenEditor, onRegisterExport, onToast, onRegisterView, restore, notes, onSetNote
 }: CardLensProps) {
   const [editing, setEditing] = useState<{ id: string; label: string; x: number; y: number } | null>(null);
@@ -126,7 +129,9 @@ export function CardLens({
     const known = mode === 'community' ? entryIds.filter((id) => groups.some((group) => group.entries.some((e) => e.id === id))) : [];
     return known.length ? known : null;
   }, [mode, entryIds, groups]);
-  const about = entry ? `${entry.join('|')}|${depth}` : mode === 'community' ? `${unitsKey}|${shownCommunity}` : mode === 'path' ? `${focusId}|${targetNodeId}` : `${focusId}|${depth}`;
+  // Picking other code to look at leaves the starts behind.
+  const starts = (mode === 'ego' || mode === 'blast') && startIds.length > 1 && startIds.includes(focusId) ? startIds : null;
+  const about = entry ? `${entry.join('|')}|${depth}` : starts ? `${starts.join('|')}|${depth}` : mode === 'community' ? `${unitsKey}|${shownCommunity}` : mode === 'path' ? `${focusId}|${targetNodeId}` : `${focusId}|${depth}`;
   const drawing = `${workspaceId}|${mode}|${about}`;
   const result = found?.result ?? null;
   // The last drawing stays up until the next one is ready, but is not laid out as if it were that one.
@@ -191,7 +196,7 @@ export function CardLens({
     bridge
       .request('graph.cards', {
         workspaceId, mode: entry ? 'ego' : mode, includeInferred, expanded,
-        ...(entry ? { nodeIds: entry, depth: depth ?? undefined } : mode === 'community' ? { unitIds: shownUnits, communityId: shownCommunity ?? undefined } : { nodeId: focusId, targetNodeId: mode === 'path' ? targetNodeId : undefined, depth: depth ?? undefined })
+        ...(entry ? { nodeIds: entry, depth: depth ?? undefined } : starts ? { nodeIds: starts, depth: depth ?? undefined } : mode === 'community' ? { unitIds: shownUnits, communityId: shownCommunity ?? undefined } : { nodeId: focusId, targetNodeId: mode === 'path' ? targetNodeId : undefined, depth: depth ?? undefined })
       })
       .then((next) => {
         if (stale) return;
@@ -206,7 +211,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [bridge, workspaceId, summary, mode, focusId, targetNodeId, shownUnits, shownCommunity, entry, depth, includeInferred, expanded, unitsAsked, drawing, onToast]);
+  }, [bridge, workspaceId, summary, mode, focusId, targetNodeId, shownUnits, shownCommunity, entry, starts, depth, includeInferred, expanded, unitsAsked, drawing, onToast]);
 
   const center = useCallback(
     (id: string) => {
@@ -382,6 +387,11 @@ export function CardLens({
           </select>
         )}
 
+        {starts && !entry && (
+          <button type="button" className="gs-chip" aria-pressed="true" data-tip="고정한 코드 여럿을 시작점으로 한 그림에 그리고 있습니다. 누르면 가운데 코드 하나만 그립니다." onClick={() => onChangeStartIds([])}>
+            시작점 {starts.length}개 함께 <X size={11} aria-hidden="true" />
+          </button>
+        )}
         {(mode === 'ego' || mode === 'blast' || entry) && (
           <div className="gs-depth" role="group" aria-label="몇 파일 떨어진 곳까지">
             {!entry && trail.length > 0 && (

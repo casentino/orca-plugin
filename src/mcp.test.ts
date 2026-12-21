@@ -224,7 +224,11 @@ test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins a
     assert.equal(v.lens,'radar');assert.deepEqual(v.pinned,[{id:'only',label:'x'}]);assert.equal(v.language,'python');assert.equal(v.folder,'src')
     v=await saved({node:'only'})
     assert.equal(v.lens,'flow');assert.deepEqual(v.flow,{up:false,toggled:{},openAll:true})
-    for(const bad of [{},{features:['nope']},{lens:'flow'},{lens:'dag',mode:'path',node:'only'},{lens:'features'},{lens:'nowhere',node:'only'}]){
+    v=await saved({nodes:['only','a_fn']})
+    assert.equal(v.lens,'dag');assert.equal(v.dagMode,'ego');assert.deepEqual(v.dagStartIds,['only','a_fn']);assert.equal(v.dagFocusNodeId,'only','several starts drawn together')
+    v=await saved({nodes:['a_fn'],mode:'blast'})
+    assert.equal(v.dagMode,'blast');assert.deepEqual(v.dagStartIds,['a_fn'])
+    for(const bad of [{},{features:['nope']},{lens:'flow'},{lens:'dag',mode:'path',node:'only'},{lens:'features'},{lens:'nowhere',node:'only'},{nodes:['only'],mode:'path'},{nodes:['fn']}]){
       const r=await call('views_save',{name:'n',...bad});assert.equal(r.isError,true,JSON.stringify(bad))
     }
   }finally{await rm(dir,{recursive:true})}

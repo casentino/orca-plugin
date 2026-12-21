@@ -794,6 +794,8 @@ export interface SavedView {
   selectedNodeId: string | null;
   dagMode: SubgraphMode;
   dagFocusNodeId: string | null;
+  /** Several starts drawn together in ego or blast, as the two ends of one ticket. */
+  dagStartIds?: string[];
   dagTargetNodeId: string | null;
   dagCommunityId: string | null;
   pinned: Array<{ id: string; label: string }>;

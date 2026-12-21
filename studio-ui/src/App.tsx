@@ -67,6 +67,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [drawnUnitIds, setDrawnUnitIds] = useState<string[]>([]);
   const [dagMode, setDagMode] = useState<SubgraphMode>('community');
   const [dagFocusNodeId, setDagFocusNodeId] = useState<string | null>(null);
+  const [dagStartIds, setDagStartIds] = useState<string[]>([]);
   const [dagTargetNodeId, setDagTargetNodeId] = useState<string | null>(null);
   const [dagCommunityId, setDagCommunityId] = useState<string | null>(null);
 
@@ -410,13 +411,14 @@ export function App({ bridge: providedBridge }: AppProps) {
       selectedNodeId,
       dagMode,
       dagFocusNodeId,
+      dagStartIds,
       dagTargetNodeId,
       dagCommunityId,
       pinned: pinnedNodes,
       flow: activeLens === 'flow' ? (flowViewRef.current?.() ?? null) : null,
       cards: activeLens === 'dag' ? (cardsViewRef.current?.() ?? null) : null
     }),
-    [featureId, drawnUnitIds, selectedNodeId, dagMode, dagFocusNodeId, dagTargetNodeId, dagCommunityId, pinnedNodes, chosenLens, summary]
+    [featureId, drawnUnitIds, selectedNodeId, dagMode, dagFocusNodeId, dagStartIds, dagTargetNodeId, dagCommunityId, pinnedNodes, chosenLens, summary]
   );
 
   // Opening a saved view puts back the project, the lens and every pick, then each lens's own state.
@@ -429,6 +431,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setSelectedNodeId(v.selectedNodeId);
       setDagMode(v.dagMode);
       setDagFocusNodeId(v.dagFocusNodeId);
+      setDagStartIds(v.dagStartIds ?? []);
       setDagTargetNodeId(v.dagTargetNodeId);
       setDagCommunityId(v.dagCommunityId);
       setPinnedNodes(v.pinned ?? []);
@@ -468,6 +471,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         drawnUnitIds,
         selectedNodeId,
         dagFocusNodeId,
+        dagStartIds,
         dagTargetNodeId,
         pinnedNodes,
         language: activeLanguageRef.current,
@@ -476,7 +480,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       const { id } = await bridge.request('workspaces.merge', { workspaceIds });
       setSavedView(null);
       setWorkspaces(await bridge.request('workspaces.list', {}));
-      const nodeIds = [picked.selectedNodeId, picked.dagFocusNodeId, picked.dagTargetNodeId, ...picked.pinnedNodes.map((p) => p.id)];
+      const nodeIds = [picked.selectedNodeId, picked.dagFocusNodeId, picked.dagTargetNodeId, ...picked.dagStartIds, ...picked.pinnedNodes.map((p) => p.id)];
       const unitIds = [picked.featureId, ...picked.drawnUnitIds];
       const carried = await bridge
         .request('workspaces.carry', {
@@ -493,6 +497,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setDrawnUnitIds(picked.drawnUnitIds.map(unit).filter((v): v is string => Boolean(v)));
       setSelectedNodeId(node(picked.selectedNodeId));
       setDagFocusNodeId(node(picked.dagFocusNodeId));
+      setDagStartIds(picked.dagStartIds.map(node).filter((v): v is string => Boolean(v)));
       setDagTargetNodeId(node(picked.dagTargetNodeId));
       // Communities are numbered anew in a merged view.
       setDagCommunityId(null);
@@ -502,7 +507,7 @@ export function App({ bridge: providedBridge }: AppProps) {
       setActiveFolder(folder);
       void loadWorkspaceGraph(id, null, { language: picked.language, folder });
     },
-    [bridge, featureId, drawnUnitIds, selectedNodeId, dagFocusNodeId, dagTargetNodeId, pinnedNodes, loadWorkspaceGraph]
+    [bridge, featureId, drawnUnitIds, selectedNodeId, dagFocusNodeId, dagStartIds, dagTargetNodeId, pinnedNodes, loadWorkspaceGraph]
   );
 
   const handleSelectWorkspace = useCallback(
@@ -790,7 +795,12 @@ export function App({ bridge: providedBridge }: AppProps) {
                 mode={dagMode}
                 onChangeMode={setDagMode}
                 focusNodeId={dagFocusNodeId}
-                onChangeFocusNode={setDagFocusNodeId}
+                onChangeFocusNode={(id) => {
+                  setDagStartIds([]);
+                  setDagFocusNodeId(id);
+                }}
+                startIds={dagStartIds}
+                onChangeStartIds={setDagStartIds}
                 externalTargetNodeId={dagTargetNodeId}
                 unitIds={drawnUnitIds}
                 onChangeUnitIds={setDrawnUnitIds}
@@ -875,6 +885,12 @@ export function App({ bridge: providedBridge }: AppProps) {
               folder={activeFolder}
               onRemove={removePinnedNode}
               onClear={clearPinnedNodes}
+              onDrawTogether={(ids) => {
+                setActiveLens('dag');
+                setDagMode((mode) => (mode === 'blast' ? 'blast' : 'ego'));
+                setDagStartIds(ids);
+                setDagFocusNodeId(ids[0] ?? null);
+              }}
               onSelectNode={(id) => {
                 setSelectedNodeId(id);
                 setDagFocusNodeId(id);
