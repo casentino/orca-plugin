@@ -12,6 +12,9 @@ import { EntryList, type EntryGroup } from './EntryList.js';
 import { BesideEdge, FileCardNode, RepoBoxNode } from './FileCardNode.js';
 import type { RepoBox } from '../utils/repos.js';
 import { UnitPicker } from './UnitPicker.js';
+import { ALL_UNITS, shownUnitIds } from '../utils/units.js';
+
+const MAX_ENTRY_UNITS = 40;
 
 const nodeTypes = { file: FileCardNode, repo: RepoBoxNode };
 const edgeTypes = { beside: BesideEdge };
@@ -111,9 +114,9 @@ export function CardLens({
   }, [units]);
   const shownUnits = useMemo(() => {
     if (communityId) return [];
-    const known = unitIds.filter((id) => choices.some((unit) => unit.id === id));
-    return known.length ? known : [...choices].sort((a, b) => b.entries - a.entries || b.files - a.files).slice(0, 1).map((unit) => unit.id);
+    return shownUnitIds(unitIds, choices);
   }, [communityId, unitIds, choices]);
+  const allUnits = !communityId && unitIds.includes(ALL_UNITS);
   const findLinked = useCallback((ids: string[]) => bridge.request('features.linked', { workspaceId, ids }), [bridge, workspaceId]);
   const unitsKey = shownUnits.join('|');
   const shownCommunity = communityId ?? (shownUnits.length ? null : (summary.communities[0]?.id ?? null));
@@ -135,7 +138,8 @@ export function CardLens({
       return;
     }
     let stale = false;
-    Promise.all(shownUnits.map((id) => bridge.request('features.unit', { workspaceId, id }).catch(() => null)))
+    // Every domain of a large project would be hundreds of requests for a list nobody reads whole.
+    Promise.all(shownUnits.slice(0, MAX_ENTRY_UNITS).map((id) => bridge.request('features.unit', { workspaceId, id }).catch(() => null)))
       .then((found) => !stale && setGroups(found.flatMap((unit) => (unit?.entries.length ? [{ id: unit.id, name: unit.name, entries: unit.entries }] : []))))
       .catch(() => {});
     return () => {
@@ -358,6 +362,7 @@ export function CardLens({
             list={units}
             choices={choices}
             picked={shownUnits}
+            all={allUnits}
             findLinked={workspaceId.startsWith('merged:') ? findLinked : null}
             other={communityId ? (summary.communities.find((c) => c.id === communityId)?.label ?? '코드 묶음') : null}
             onPick={(ids) => {

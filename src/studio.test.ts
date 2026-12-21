@@ -277,6 +277,17 @@ test('a flow knows when it reaches a table, and hiding tables keeps every other 
   assert.deepEqual(shownSteps(order,false),[]);assert.deepEqual(shownSteps(order,true).map(([c,i]:any)=>[c.label,i]),[['shop_order',0]])
   assert.deepEqual(shownSteps(flow,false).map(([c,i]:any)=>[c.label,i]),[['Order',0],['price',1]],'places are kept, so open steps stay open')
 })
+test('domains: none picked draws them all, and unticking the last one goes back to all',async()=>{
+  const {ALL_UNITS,shownUnitIds,unitToggle}=await import('../studio-ui/src/utils/units.ts')
+  const choices=[{id:'a',entries:1,files:1},{id:'b',entries:5,files:1},{id:'c',entries:2,files:9}]
+  assert.deepEqual(shownUnitIds([],choices),['b'],'never picked: the biggest one, so a large project opens quickly')
+  assert.deepEqual(shownUnitIds([ALL_UNITS],choices),['a','b','c']);assert.deepEqual(shownUnitIds(['c','gone'],choices),['c'])
+  const all=choices.map(c=>c.id)
+  assert.deepEqual(unitToggle(['a'],all,'a'),[ALL_UNITS],'the last one unticked is all of them')
+  assert.deepEqual(unitToggle([ALL_UNITS],all,'b'),['a','c'],'unticking one of all draws the rest')
+  assert.deepEqual(unitToggle(['a','b'],all,'b'),['a']);assert.deepEqual(unitToggle(['a'],all,'c'),['a','c'])
+  assert.deepEqual(unitToggle(['a','b'],all,'c'),[ALL_UNITS],'ticking the last missing one is all of them')
+})
 test('in the whole summary every address of the list counts as drawn, and unticking one draws the rest',async()=>{
   const {entryOn,entryToggle}=await import('../studio-ui/src/utils/entries.ts')
   const all=['a','b','c']

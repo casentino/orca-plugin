@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FeatureList, FeatureUnit, LinkedUnit } from './../protocol';
 import { ChevronDown } from 'lucide-react';
+import { ALL_UNITS, unitToggle } from '../utils/units.js';
 
 const NEARBY = 12;
 
@@ -9,6 +10,8 @@ interface UnitPickerProps {
   list: FeatureList;
   choices: FeatureUnit[];
   picked: string[];
+  /** Every domain is drawn: nothing is ticked by itself. */
+  all: boolean;
   /** Said instead of a domain, when something else is drawn. */
   other: string | null;
   onPick: (ids: string[]) => void;
@@ -16,7 +19,7 @@ interface UnitPickerProps {
   findLinked: ((ids: string[]) => Promise<LinkedUnit[]>) | null;
 }
 
-export function UnitPicker({ list, choices, picked, other, onPick, findLinked }: UnitPickerProps) {
+export function UnitPicker({ list, choices, picked, all, other, onPick, findLinked }: UnitPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [linked, setLinked] = useState<LinkedUnit[]>([]);
@@ -37,7 +40,7 @@ export function UnitPicker({ list, choices, picked, other, onPick, findLinked }:
 
   useEffect(() => {
     setLinked([]);
-    if (!open || !findLinked || !picked.length) return;
+    if (!open || !findLinked || !picked.length || all) return;
     let stale = false;
     findLinked(picked)
       .then((found) => !stale && setLinked(found))
@@ -45,16 +48,17 @@ export function UnitPicker({ list, choices, picked, other, onPick, findLinked }:
     return () => {
       stale = true;
     };
-  }, [open, findLinked, picked]);
+  }, [open, findLinked, picked, all]);
   const nearby = linked.filter((unit) => !picked.includes(unit.id) && choices.some((choice) => choice.id === unit.id));
 
   const names = picked.map((id) => choices.find((unit) => unit.id === id)?.name).filter(Boolean);
   const wanted = query.trim().toLowerCase();
   const row = (unit: FeatureUnit, where?: string) => {
     const on = !other && picked.includes(unit.id);
+    const tip = all ? '전체에서 이것만 빼고 나머지를 그립니다.' : on ? (picked.length === 1 ? '그림에서 빼면 전체 도메인을 그립니다.' : '그림에서 뺍니다.') : '지금 그림에 더합니다.';
     return (
-      <div key={unit.id} className={`gs-entry${on ? ' gs-entry--on' : ''}`}>
-        <input type="checkbox" checked={on} disabled={on && picked.length === 1} data-tip={on ? '그림에서 뺍니다.' : '지금 그림에 더합니다.'} aria-label={`${unit.name} 같이 그리기`} onChange={() => onPick(on ? picked.filter((id) => id !== unit.id) : [...(other ? [] : picked), unit.id])} />
+      <div key={unit.id} className={`gs-entry${on && !all ? ' gs-entry--on' : ''}`}>
+        <input type="checkbox" checked={on} data-tip={tip} aria-label={`${unit.name} 같이 그리기`} onChange={() => onPick(other ? [unit.id] : unitToggle(all ? [ALL_UNITS] : picked, choices.map((choice) => choice.id), unit.id))} />
         <button
           type="button"
           data-tip={where ? '지금 고른 것에 더해 함께 그립니다.' : '이것만 그립니다.'}
@@ -74,14 +78,22 @@ export function UnitPicker({ list, choices, picked, other, onPick, findLinked }:
   return (
     <div className="gs-unit-picker" ref={rootRef}>
       <button type="button" className="gs-btn" aria-haspopup="dialog" aria-expanded={open} data-tip="그릴 도메인이나 지면을 고릅니다. 여러 개를 함께 고를 수 있습니다." onClick={() => setOpen((prev) => !prev)}>
-        <span>{other ?? (names.length > 2 ? `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개` : names.join(', ') || '도메인 고르기')}</span>
+        <span>{other ?? (all ? `전체 도메인 ${choices.length}개` : names.length > 2 ? `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개` : names.join(', ') || '도메인 고르기')}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (
         <div className="gs-unit-menu" role="dialog" aria-label="도메인 고르기">
           <input type="search" autoFocus className="gs-entry-filter" placeholder="도메인·지면 찾기" aria-label="도메인·지면 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <p>이름을 누르면 그것만, 네모를 누르면 함께 그립니다.</p>
+          <p>이름을 누르면 그것만, 네모를 누르면 함께 그립니다. 모두 빼면 전체를 그립니다.</p>
           <div className="gs-unit-rows">
+            {!wanted && (
+              <div className={`gs-entry${all ? ' gs-entry--on' : ''}`}>
+                <input type="checkbox" checked={all && !other} data-tip={all ? '전체를 그리고 있습니다. 아래에서 하나를 빼면 나머지를 그립니다.' : '모든 도메인을 함께 그립니다.'} aria-label="전체 도메인 그리기" onChange={() => !all && onPick([ALL_UNITS])} />
+                <button type="button" data-tip="모든 도메인을 함께 그립니다." onClick={() => { onPick([ALL_UNITS]); setOpen(false); }}>
+                  <span>전체 <small>{choices.length}개</small></span>
+                </button>
+              </div>
+            )}
             {!wanted && nearby.length > 0 && (
               <section aria-label="API로 이어진 곳">
                 <h4>고른 것과 API로 이어진 곳 {nearby.length}</h4>

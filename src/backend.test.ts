@@ -199,6 +199,7 @@ test('what was picked in one project is still picked after merging it with other
   assert.deepEqual(into,{nodes:{f:'shop::f'},units:{'0/checkout':shopUnit},folder:'shop/src'})
   const back=await handlers['workspaces.carry']({from:id,to:'shop',nodeIds:['shop::f','pay::f'],unitIds:[shopUnit],folder:'pay/src'})
   assert.deepEqual(back,{nodes:{'shop::f':'f'},units:{[shopUnit]:'0/checkout'},folder:null})
+  assert.deepEqual((await handlers['workspaces.carry']({from:'shop',to:id,unitIds:['*']})).units,{'*':'*'},'every domain stays every domain')
 })
 // A studio over whatever projects the test says are open in Orca right now.
 async function studioOver(open:Array<{id:string,root:string}>){

@@ -532,6 +532,7 @@ export function createStudio({host, log = () => {}}) {
     if (Array.isArray(unitIds) && unitIds.length) {
       const [fa, fb] = await Promise.all([cachedFeatures(from).catch(() => null), cachedFeatures(to).catch(() => null)]);
       for (const key of fa && fb ? unitIds.map(String) : []) {
+        if (key === '*') { units[key] = key; continue; } // every domain, in any project
         const unit = fa.local(key), name = unit && nameIn(fb.roots, fa.roots.get(unit.projectName)), moved = name && fb.keyOf(name, unit.id);
         if (moved) units[key] = moved;
       }
