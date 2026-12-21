@@ -52,6 +52,15 @@ test('Django addresses follow include, routers and view classes',async()=>{
   assert.deepEqual(r.labels,['GET /api/cart/{pk}/','GET /api/items/','GET /api/items/{pk}/','POST /api/items/{pk}/restock/'])
   assert.ok(r.has('endpoint:GET /api/cart/{pk}/','routes_to','shop/views.py:get'))
 })
+test('router actions are read from mixins and from DRF before 3.9, and a router can be given its viewset by name',async()=>{
+  const r=await analyse({
+    'pro/urls.py':'from django.urls import include, path\nfrom pro.routers import router\nurlpatterns = [path("", include(router.urls))]\n',
+    'pro/routers.py':'from rest_framework import routers\nfrom calc.views import CalculateViewSet, OldViewSet\nrouter = routers.DefaultRouter()\nrouter.register(r"calculates", CalculateViewSet, basename="calculates")\nrouter.register(prefix=r"olds", viewset=OldViewSet)\n',
+    'calc/mixins.py':'from rest_framework.decorators import action\nclass PaymentsMixin:\n    @action(detail=False, methods=["get"], url_path="payments/export")\n    def payments_export(self, request):\n        pass\n',
+    'calc/views.py':'from rest_framework import viewsets\nfrom rest_framework.decorators import action, list_route, detail_route\nfrom calc.mixins import PaymentsMixin\nclass CalculateViewSet(PaymentsMixin, viewsets.GenericViewSet):\n    @action(detail=False, methods=["get"], url_path="export")\n    def export(self, request):\n        pass\nclass OldViewSet(viewsets.GenericViewSet):\n    @list_route(methods=["get"], url_path="export")\n    def export(self, request):\n        pass\n    @detail_route(methods=["put"])\n    def hold(self, request, pk=None):\n        pass\n'})
+  assert.deepEqual(r.labels,['GET /calculates/export/','GET /calculates/payments/export/','GET /olds/export/','PUT /olds/{pk}/hold/'])
+  assert.ok(r.has('endpoint:GET /calculates/payments/export/','routes_to','calc/mixins.py:payments_export'))
+})
 test('tasks, signals and model relations are linked',async()=>{
   const r=await analyse({
     'shop/models.py':'from django.db import models\nclass User(models.Model):\n    pass\nclass Order(models.Model):\n    user = models.ForeignKey("shop.User", on_delete=models.CASCADE)\n',

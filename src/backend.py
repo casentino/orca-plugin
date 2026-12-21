@@ -542,13 +542,15 @@ class Project:
             return
         for source in self.modules.values():
             for node in ast.walk(source.tree):
-                if not is_call(node, "register") or not isinstance(node.func, ast.Attribute) or len(node.args) < 2:
+                if not is_call(node, "register") or not isinstance(node.func, ast.Attribute):
                     continue
-                if self.resolve(source, node.func.value) != wanted:
+                # `register(r"x", XViewSet)`, or `register(prefix=r"x", viewset=XViewSet)`.
+                named, viewset = argument(node, 0, "prefix"), argument(node, 1, "viewset")
+                if named is None or viewset is None or self.resolve(source, node.func.value) != wanted:
                     continue
-                found = self.resolve(source, node.args[1])
+                found = self.resolve(source, viewset)
                 if isinstance(self.node(found), ast.ClassDef):
-                    self.viewset(found, prefix + self.route(self.string(source, node.args[0]), True) + "/", source, node.lineno)
+                    self.viewset(found, prefix + self.route(self.string(source, named), True) + "/", source, node.lineno)
 
     def viewset(self, found, path, module, line):
         own, outside = self.bases(found)
@@ -565,11 +567,13 @@ class Project:
         for owner, name in own:
             for item in owner.symbols[name].body:
                 for mark in item.decorator_list if isinstance(item, FUNCTIONS) else ():
-                    if not is_call(mark, "action"):
+                    # DRF before 3.9 said `@list_route` and `@detail_route` for `@action(detail=False)` and `(detail=True)`.
+                    if not is_call(mark, "action", "list_route", "detail_route"):
                         continue
                     detail, methods, url = (argument(mark, None, key) for key in ("detail", "methods", "url_path"))
                     verbs = [text(m).upper() for m in methods.elts if text(m)] if isinstance(methods, (ast.List, ast.Tuple)) else ["GET"]
-                    where = path + (f"{{{lookup}}}/" if isinstance(detail, ast.Constant) and detail.value else "")
+                    on_one = last(mark.func) == "detail_route" or (isinstance(detail, ast.Constant) and detail.value)
+                    where = path + (f"{{{lookup}}}/" if on_one else "")
                     for verb in verbs:
                         self.endpoint(verb, where + (self.route(self.string(owner, url), True) if url is not None else item.name) + "/",
                                       (owner, f"{name}.{item.name}"), owner, item.lineno)

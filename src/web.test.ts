@@ -83,3 +83,24 @@ test('an entry that is a symbol of its own still gives its call to the hook buil
   const calls=await webCalls(root,{nodes:[n('entry','entry','src/csv.ts'),n('hook','useCsv()','src/csv.ts',3),n('load','load()','src/csv.ts',4),n('useLoad','useLoad()','src/csv.ts',5)],links:[]})
   assert.deepEqual(calls.map((c:any)=>[c.source,c.path]),[['entry','/csv'],['hook','/csv'],['load','/other']],'a plain function keeps its call to itself')
 })
+test('a createAPI chain is a call, with the method of its setMethod or GET',()=>{
+  assert.deepEqual(short("export const postLogin = createAPI()\n  .setBodyParamsType<B>()\n  .setEndpoint('/operation_user/user/sign_in')\n  .setMethod('POST')\n  .generate();"),['POST /operation_user/user/sign_in postLogin'])
+  assert.deepEqual(short("export const getCouponDash = createAPI<P>()\n  .setEndpoint(({ couponId }) => `coupon/${couponId}/dash`)\n  .generate();"),['GET /coupon/{}/dash getCouponDash'],'no setMethod: axios asks with GET')
+  assert.deepEqual(short("export const putBlock = createAPI()\n  .setMethod('PUT')\n  .setEndpoint(\n    (params) => `/home-blocks/${params.id}`,\n  )\n  .generate();\nexport const getBlocks = createAPI().setEndpoint(() => 'home-blocks').generate();"),['PUT /home-blocks/{} putBlock','GET /home-blocks getBlocks'],'one chain\'s method stays with it')
+  assert.deepEqual(short("const download = createAPI().setEndpoint(endpoint).setMethod(method).generate();"),[],'an address only a variable holds is left out')
+})
+test('a query filled in at the end of an address is not a part of its path',()=>{
+  assert.deepEqual(short("export function List() {\n  return <FileDownloadButton endpoint={`/calculates_detail_export/${getDecamelizedQueryString({ offset })}`} method=\"get\" />;\n}"),['GET /calculates_detail_export/ List'])
+  assert.deepEqual(short("export function One({ id }) { return <FileDownloadButton endpoint={`/calculates/${id}`} /> }"),['GET /calculates/{} One'],'a value is still a part')
+})
+test('a createAPI call leads to the server address it names, past the file it is in and a final slash',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'web-'));await mkdir(path.join(root,'src'))
+  await writeFile(path.join(root,'src/postLogin.api.ts'),"import createAPI from '~/utils/createAPI';\nexport const postLogin = createAPI()\n  .setEndpoint('/operation_user/user/sign_in')\n  .setMethod('POST')\n  .generate();\n")
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line})
+  const raw={nodes:[n('file','postLogin.api.ts','src/postLogin.api.ts')],links:[]},calls=await webCalls(root,raw)
+  assert.deepEqual(calls.map((c:any)=>[c.source,c.method,c.path]),[['file','POST','/operation_user/user/sign_in']],'no symbol for the constant: the file makes the call')
+  const end=(label:string)=>({id:'endpoint:'+label,label,source_file:'views.py',_origin:'backend'}),nodes=[end('POST /operation_user/user/sign_in/')]
+  const api={name:'api',root:'/a',labels:{},raw:{nodes:[n('v','V','views.py')],links:[]},backend:{nodes,links:nodes.map(e=>({source:e.id,target:'v',relation:'routes_to'})),calls:[],tasks:{}}}
+  const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
+  assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`),['web::file > api::endpoint:POST /operation_user/user/sign_in/'])
+})

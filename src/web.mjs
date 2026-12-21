@@ -3,20 +3,21 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 5;
+export const WEB_VERSION = 6;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
-const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
+const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=|\.setEndpoint\s*\(/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
 
 /** Text in quotes with what surrounds it: the brackets it sits in and the names being declared there. Comments are passed over. */
 export function literals(text) {
   const found = [], open = [], names = [null];
+  let filled = [];
   const quoted = i => {
     const quote = text[i]; let value = '';
     for (i++; i < text.length && text[i] !== quote; i++) {
       if (text[i] === '\\') { value += text[++i] ?? ''; continue; }
       if (text[i] === '\n' && quote !== '`') break;
-      if (quote === '`' && text[i] === '$' && text[i + 1] === '{') { i = expression(i + 2); value += '{}'; continue; }
+      if (quote === '`' && text[i] === '$' && text[i + 1] === '{') { const from = i + 2; i = expression(from); filled.push(text.slice(from, i)); value += '{}'; continue; }
       value += text[i];
     }
     return [i, value];
@@ -40,8 +41,9 @@ export function literals(text) {
       let set = false;
       for (i++; i < text.length && text[i] !== '\n' && (set || text[i] !== '/'); i++) { if (text[i] === '\\') i++; else if (text[i] === '[') set = true; else if (text[i] === ']') set = false; }
     } else if ('\'"`'.includes(c)) {
+      filled = [];
       const [end, value] = quoted(i);
-      found.push({value, at:i, end, groups:open.slice(-6), names:names.filter(Boolean)});
+      found.push({value, at:i, end, groups:open.slice(-6), names:names.filter(Boolean), filled});
       i = end;
     } else if ('({['.includes(c)) { open.push({kind:c, start:i, end:text.length}); names[open.length] = null; }
     else if (')}]'.includes(c)) { const group = open.pop(); if (group) group.end = i; names.length = open.length + 1; }
@@ -123,6 +125,18 @@ export function builtFrom(text, holder) {
   reached.delete(holder);
   return [...reached];
 }
+// `createAPI().setEndpoint('/x').setMethod('POST').generate()`, or `.setEndpoint(({id}) => `coupon/${id}`)`.
+const CHAIN = /\.setEndpoint\s*\(\s*(?:(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^=()]*)?=>\s*)?$/;
+
+/** The `.setMethod('X')` of the same chain, before or after; without one the request is axios's GET. */
+function chainMethod(text, item) {
+  const start = Math.max(text.lastIndexOf(';', item.at), text.lastIndexOf('createAPI', item.at), 0), stop = text.indexOf('.generate(', item.end);
+  const said = /\.setMethod\s*\(\s*['"`](get|post|put|patch|delete)['"`]/i.exec(text.slice(start, stop < 0 ? item.end + 400 : stop));
+  return said ? said[1].toUpperCase() : 'GET';
+}
+// `/export/${getQueryString(…)}`: what fills the end is the query, not a part of the path.
+const QUERY = /query|search|stringify|URLSearchParams/i;
+
 // `<FileDownloadButton endpoint="/x" method="get" />`
 const PROP = /\bendpoint\s*=\s*\{?\s*$/;
 const ASKED = /\burl\s*:\s*$|\bfetch\s*(<[^()]*>)?\(\s*$|\.(get|post|put|patch|delete)\s*(<[^()]*>)?\(\s*$/;
@@ -138,18 +152,19 @@ export function callsIn(original) {
   const calls = [], text = spelled(original);
   for (const item of literals(text)) {
     let value = item.value.trim();
-    const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before), entry = ENTRY.test(before);
-    // A prop or a makeEndpoint list can leave out the first slash.
-    if ((prop && /^[\w][\w.-]*\//.test(value)) || (entry && /^[\w][\w.-]*(\/|$)/.test(value))) value = `/${value}`;
+    const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before), entry = ENTRY.test(before), chain = CHAIN.test(before);
+    // A prop, a makeEndpoint list or a createAPI chain can leave out the first slash.
+    if ((prop && /^[\w][\w.-]*\//.test(value)) || ((entry || chain) && /^[\w][\w.-]*(\/|$)/.test(value))) value = `/${value}`;
+    if (value.endsWith('/{}') && QUERY.test(item.filled.at(-1) ?? '')) value = value.slice(0, -2);
     const versioned = /^(?:https?:\/\/[^/?#]*|\{\})?(\/v\d+\/[^\s]*)$/.exec(value);
     const asked = versioned ? null : /^(?:\{\})?(\/[\w{][^\s]*)$/.exec(value);
-    if (!versioned && !(asked && (ASKED.test(before) || entry || prop))) continue;
+    if (!versioned && !(asked && (ASKED.test(before) || entry || prop || chain))) continue;
     value = (versioned ?? asked)[1].replace(/[?#].*$/, '');
     if (value.endsWith('/') && /^\s*\+/.test(text.slice(item.end + 1, item.end + 20))) value += '{}';
     // `/reviews${query}`: what is glued to the last word is the query.
     value = value.replace(/([\w-])\{\}$/, '$1');
     if (!/\/[\w-]/.test(value.replace(/^\/v\d+/, ''))) continue;
-    calls.push({method:prop ? tagMethod(text, item) : method(text, item) ?? (entry ? flowMethod(text, item.names[0]) : null), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names, ...(entry && {entry:true})});
+    calls.push({method:prop ? tagMethod(text, item) : chain ? chainMethod(text, item) : method(text, item) ?? (entry ? flowMethod(text, item.names[0]) : null), path:value, partial:!versioned, line:text.slice(0, item.at).split('\n').length, names:item.names, ...(entry && {entry:true})});
   }
   return calls;
 }
