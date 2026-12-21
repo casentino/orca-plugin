@@ -86,7 +86,8 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 조회: `studio_projects`(워크트리는 레포 아래 `under`로), `graph_summary`, `graph_search`, `graph_node`, `graph_flow`, `graph_path`, `graph_community`, `graph_context`, `features_list`, `feature_unit`, `feature_calls`, `tools_list`, `tools_run`(읽기만 하는 도구).
   - 프로젝트는 `project`에 경로, `이름 (브랜치)`, 레포 이름 중 하나로 고릅니다. 빼면 세션이 있는 프로젝트입니다. Orca에 열린 워크스페이스와 저장된 합치기 묶음만 고를 수 있습니다.
   - 화면: `studio_show`로 Graph Studio 창에서 그 프로젝트의 탭을 앞으로 가져와 그 탭·심볼·경로·커뮤니티·기능을 보여 줍니다. 창이나 탭이 없으면 엽니다. 각 탭은 자기 프로젝트에 대한 요청만 따릅니다.
-  - 바꾸는 일(`graph_sync`, `projects_merge`, 무언가를 바꾸는 `tools_run`)은 Graph Studio 창 위에 허용·거절 바를 띄우고(창이 닫혀 있으면 엽니다), 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
+  - 그래프를 다시 읽는 `graph_sync`, 합치는 `projects_merge`, 스캔 옵션만 쓰는 `tools_run`은 묻지 않고 바로 실행합니다. 자동 동기화처럼 Graph Studio 자기 폴더에만 씁니다.
+  - 프로젝트를 바꾸는 `tools_run`(훅·에이전트 설치 등)은 Graph Studio 창 위에 허용·거절 바를 띄우고(창이 닫혀 있으면 엽니다), 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
   - 오래 걸리면 50초 안에 "같은 호출을 다시 하라"고 답하고, 일은 계속됩니다.
   - 비밀번호·API 키가 필요한 도구와 코드를 Claude로 보내는 도구(`label`, `documents`)는 창의 도구에서만 씁니다.
   - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 창에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`도 함께. `lens`를 빼면 입력으로 짐작).

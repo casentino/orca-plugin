@@ -27,8 +27,8 @@ const TOOLS = {
   feature_calls:{description:'Which other domains one domain calls, and through what.', properties:{project, id:str('Id from features_list')}, required:['id']},
   tools_list:{description:'The graphify tools tools_run can run, what each needs, and whether it changes something (then the person is asked first).', properties:{}},
   tools_run:{description:'Runs one graphify tool from tools_list. Values are plain text by name.', properties:{project, tool:str('Tool name'), values:{type:'object', additionalProperties:{type:'string'}}}, required:['tool']},
-  graph_sync:{description:'Reads the project again: update (changed files) or extract (everything). Asks the person first.', properties:{project, mode:{type:'string', enum:['update', 'extract']}}},
-  projects_merge:{description:'Saves several projects as one merged graph. Asks the person first.', properties:{projects:{type:'array', items:{type:'string'}}}, required:['projects']},
+  graph_sync:{description:'Reads the project again: update (changed files) or extract (everything).', properties:{project, mode:{type:'string', enum:['update', 'extract']}}},
+  projects_merge:{description:'Saves several projects as one merged graph.', properties:{projects:{type:'array', items:{type:'string'}}}, required:['projects']},
   views_list:{description:'Views the person (or an agent) saved in Graph Studio, from every project and merged set, newest first: name, memo, lens, projects. With project, only those showing it.', properties:{project}},
   views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{id:str('Id from views_list')}, required:['id']},
   views_open:{description:'Opens a saved view in the Graph Studio window exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
@@ -171,21 +171,24 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         const [tool, t] = entry, row = await pick(args.project);
         const values = Object.fromEntries(Object.entries(args.values ?? {}).map(([k, v]) => [k, {text:String(v)}]));
         const start = async () => { for (;;) { const r = await h['tools.run']({workspaceId:row.id, tool, values, confirmed:true}); if (!r?.pending) return r; } };
-        if (!t.asks && !t.scan) return read(key, start);
+        // A scan only reads the project into the studio's own folder, as the automatic sync does; what changes the project asks.
+        if (!t.asks) return read(key, start);
         return allowed(key, {what:`graphify ${tool}`, project:await rootOf(row), detail:Object.entries(args.values ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')}, start, row.name);
       }
       case 'graph_sync': {
         const row = await pick(args.project), full = args.mode === 'extract';
-        return allowed(key, {what:full ? 'Scan' : 'Sync', project:await rootOf(row), detail:full ? 'graphify extract --force' : 'graphify extract'}, async () => {
+        // Reads the code into the studio's own folder, as the automatic sync does without asking.
+        return read(key, async () => {
           const results = await Promise.all((await studio.members(row.id)).map(w => studio.syncer.sync(w.root, full)));
           const failed = results.find(r => !r.ok);
-          return failed ?? {ok:true, output:results.map(r => r.output ?? '').join('\n').slice(-2000)};
-        }, row.name);
+          if (failed) throw fail(failed.error ?? failed.output ?? 'graphify failed');
+          return {ok:true, output:results.map(r => r.output ?? '').join('\n').slice(-2000)};
+        });
       }
       case 'projects_merge': {
         const rows = []; for (const name of [args.projects ?? []].flat()) rows.push(await pick(String(name)));
-        const roots = await Promise.all(rows.map(rootOf));
-        return allowed(key, {what:'Merge', project:roots[0] ?? '', detail:rows.map(r => r.name).join(' + ')}, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}), rows[0]?.name);
+        // A merge is a view over graphs already made: nothing in the projects changes.
+        return read(key, () => h['workspaces.merge']({workspaceIds:rows.map(r => r.id)}));
       }
       case 'views_list': return h['views.list'](args.project ? {project:await rootOf(await pick(args.project))} : {});
       case 'views_read': return new Reply((await h['views.get']({id:String(args.id)})).markdown);

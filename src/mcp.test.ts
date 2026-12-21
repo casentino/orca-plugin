@@ -14,13 +14,14 @@ async function setup(options:any={}){
     {id:'m',name:'app (main)',path:paths.app,branch:'refs/heads/main',hasGraph:true,projectId:'p',project:'app',isMain:true},
     {id:'f',name:'app (feat/x)',path:paths.feat,branch:'refs/heads/feat/x',hasGraph:true,projectId:'p',project:'app',isMain:false},
     {id:'n',name:'notes',path:paths.notes,branch:null,hasGraph:false,projectId:'q',project:'notes',isMain:true}]
-  const calls:any[]=[],counts={sync:0,merge:0}
+  const calls:any[]=[],counts={sync:0,merge:0,tool:0}
   const studio={
     focusedId:async()=>'n',
     members:async(id:string)=>[{id,name:id,root:rows.find(r=>r.id===id)!.path}],
     syncer:{sync:async()=>{counts.sync++;if(options.syncMs)await later(options.syncMs);if(options.syncFails)throw Error('graphify broke');return {ok:true,output:'scanned'}}},
     handlers:{
       'workspaces.list':async()=>rows,
+      'tools.run':async({tool}:any)=>{counts.tool++;if(options.syncMs)await later(options.syncMs);if(options.syncFails)throw Error('graphify broke');return {ok:true,output:'ran '+tool}},
       'workspaces.merge':async({workspaceIds}:any)=>{counts.merge++;return {id:'merged:'+workspaceIds.join(',')}},
       'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
@@ -93,26 +94,36 @@ test('tools that need a secret or send code to Claude are left to the panel',asy
     }
   }finally{await rm(dir,{recursive:true})}
 })
-test('a change waits for the person, and runs once when allowed',async()=>{
+test('reading a project again, merging and scan options run without asking, as the automatic sync does',async()=>{
+  const {dir,state,counts,call}=await setup()
+  try{
+    assert.match((await call('graph_sync',{project:'notes'})).text,/scanned/)
+    assert.match((await call('graph_sync',{project:'notes',mode:'extract'})).text,/scanned/);assert.equal(counts.sync,2)
+    assert.match((await call('projects_merge',{projects:['app (main)','notes']})).text,/merged:m,n/);assert.equal(counts.merge,1)
+    assert.match((await call('tools_run',{tool:'extract',project:'notes',values:{exclude:'vendor/'}})).text,/ran extract/)
+    assert.deepEqual(await pendingApprovals(undefined,state),[])
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a change to the project waits for the person, and runs once when allowed',async()=>{
   const {dir,state,paths,counts,call,shown}=await setup()
   try{
-    const first=await call('graph_sync',{project:'notes'})
-    assert.match(first.text,/again/);assert.equal(counts.sync,0);assert.deepEqual(shown,[[paths.notes,'notes']])
+    const first=await call('tools_run',{tool:'hook-install',project:'notes'})
+    assert.match(first.text,/again/);assert.equal(counts.tool,0);assert.deepEqual(shown,[[paths.notes,'notes']])
     const [asked]=await pendingApprovals(undefined,state)
-    assert.equal(asked.what,'Sync')
+    assert.equal(asked.what,'graphify hook-install')
     assert.equal(await answerApproval(asked.token,true,state),true)
-    const done=await call('graph_sync',{project:'notes'})
-    assert.equal(done.isError,undefined);assert.match(done.text,/scanned/);assert.equal(counts.sync,1)
+    const done=await call('tools_run',{tool:'hook-install',project:'notes'})
+    assert.equal(done.isError,undefined);assert.match(done.text,/ran hook-install/);assert.equal(counts.tool,1)
   }finally{await rm(dir,{recursive:true})}
 })
 test('a change the person refuses does not run',async()=>{
   const {dir,state,counts,call}=await setup()
   try{
-    await call('projects_merge',{projects:['app (main)','notes']})
+    await call('tools_run',{tool:'hook-install',project:'notes'})
     const [asked]=await pendingApprovals(undefined,state)
     await answerApproval(asked.token,false,state)
-    const refused=await call('projects_merge',{projects:['app (main)','notes']})
-    assert.equal(refused.isError,true);assert.equal(counts.merge,0)
+    const refused=await call('tools_run',{tool:'hook-install',project:'notes'})
+    assert.equal(refused.isError,true);assert.equal(counts.tool,0)
   }finally{await rm(dir,{recursive:true})}
 })
 test('showing something brings that project forward in the Graph Studio window, every time',async()=>{
@@ -146,27 +157,29 @@ test('outside Orca\'s panel, projects come from the orca command',async()=>{
 test('an allowed change that outlasts one answer is not run again later',async()=>{
   const {dir,state,counts,call}=await setup({syncMs:300})
   try{
-    await call('graph_sync',{project:'notes'})
+    const hook={tool:'hook-install',project:'notes'}
+    await call('tools_run',hook)
     const [asked]=await pendingApprovals(undefined,state)
     await answerApproval(asked.token,true,state)
-    assert.match((await call('graph_sync',{project:'notes'})).text,/again/)
+    assert.match((await call('tools_run',hook)).text,/again/)
     await later(400)
-    assert.match((await call('graph_sync',{project:'notes'})).text,/scanned/)
-    assert.equal(counts.sync,1)
+    assert.match((await call('tools_run',hook)).text,/ran/)
+    assert.equal(counts.tool,1)
     // The next one asks the person again.
-    assert.match((await call('graph_sync',{project:'notes'})).text,/allow/)
-    assert.equal(counts.sync,1)
+    assert.match((await call('tools_run',hook)).text,/allow/)
+    assert.equal(counts.tool,1)
   }finally{await rm(dir,{recursive:true})}
 })
 test('an allowed change that fails is reported, and asks again next time',async()=>{
   const {dir,state,counts,call}=await setup({syncFails:true})
   try{
-    await call('graph_sync',{project:'notes'})
+    const hook={tool:'hook-install',project:'notes'}
+    await call('tools_run',hook)
     await answerApproval((await pendingApprovals(undefined,state))[0].token,true,state)
-    const failed=await call('graph_sync',{project:'notes'})
+    const failed=await call('tools_run',hook)
     assert.equal(failed.isError,true);assert.match(failed.text,/graphify broke/)
-    assert.match((await call('graph_sync',{project:'notes'})).text,/allow/)
-    assert.equal(counts.sync,1)
+    assert.match((await call('tools_run',hook)).text,/allow/)
+    assert.equal(counts.tool,1)
   }finally{await rm(dir,{recursive:true})}
 })
 test('a failed read is tried again on the next call',async()=>{
