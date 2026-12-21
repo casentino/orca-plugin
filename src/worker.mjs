@@ -56,7 +56,7 @@ export default function activate(orca, {stateDirectory, openFile = openByCommand
     return `Graph Studio가 정리한 코드 문맥이 길어 파일로 남겼습니다. 이 파일을 읽고 그 안의 요청대로 답해 주세요: ${file}`;
   }
   handle('chat.send', async ({workspaceId, targetId, text, enter}) => {
-    const list = await agents(workspaceId), target = targetId ? list.find(a => a.terminalId === targetId) : list[0];
+    const target = targetId ? await askedAgent(workspaceId, targetId) : (await agents(workspaceId))[0];
     const refuse = error => ({ok:false, delivery:'terminal', error});
     if (!target) return refuse(targetId ? 'That agent has closed. Pick another one.' : 'No agent is open in this workspace. Use Ask New Agent.');
     // Enter would answer whatever the agent is asking the person.
@@ -64,12 +64,39 @@ export default function activate(orca, {stateDirectory, openFile = openByCommand
     // One line, because a newline in a terminal submits the draft early.
     const line = (await fitted(text)).replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
     const {accepted} = await orca.host.call('terminal.sendText', {terminalId:target.terminalId, text:line, enter:enter === true});
-    return accepted ? {ok:true, delivery:'terminal', targetLabel:agentLabel(target)} : refuse('The terminal did not accept the text');
+    return accepted ? {ok:true, delivery:'terminal', targetLabel:agentLabel(target), terminalId:target.terminalId, agent:target.agent} : refuse('The terminal did not accept the text');
   });
+  // Terminals of agents this worker started: they answer before agents.list knows them.
+  const launched = new Map();
   handle('agent.launch', async ({workspaceId, agent, prompt}) => {
     if (!AGENTS.has(agent)) throw fail('Unknown agent', 'invalid_params');
     const {terminalId} = await orca.host.call('agent.launch', {workspaceId:(await members(workspaceId))[0].id, agent, prompt:await fitted(prompt)});
+    launched.set(terminalId, agent);
     return {ok:true, terminalId};
+  });
+  // The answer window reads only agents' terminals, never a shell the person typed in.
+  async function askedAgent(workspaceId, terminalId) {
+    const found = (await agents(workspaceId).catch(() => [])).find(a => a.terminalId === terminalId);
+    if (found) return found;
+    return launched.has(terminalId) ? {terminalId, agent:launched.get(terminalId), state:'working'} : null;
+  }
+  handle('chat.read', async ({workspaceId, terminalId, maxLines}) => {
+    const asked = await askedAgent(workspaceId, terminalId);
+    if (!asked) return {ok:false, reason:'closed', error:'그 에이전트가 닫혔습니다.'};
+    const lines = Math.min(Math.max(Number(maxLines) || 120, 10), 400);
+    try {
+      const read = await orca.host.call('terminal.read', {terminalId, maxLines:lines});
+      return {ok:true, lines:read.lines, state:asked.state, agent:asked.agent};
+    } catch (error) {
+      // terminal:read is asked for in 0.34.0; until the person approves it, the window offers the terminal instead.
+      if (['capability_denied', 'consent_required', 'not_permitted'].includes(error?.code)) return {ok:false, reason:'permission', error:'터미널 읽기 권한이 아직 승인되지 않았습니다.', state:asked.state};
+      return {ok:false, reason:'failed', error:error?.message ?? String(error), state:asked.state};
+    }
+  });
+  handle('chat.focus', async ({workspaceId, terminalId}) => {
+    if (!(await askedAgent(workspaceId, terminalId))) return {ok:false, error:'그 에이전트가 닫혔습니다.'};
+    const {focused} = await orca.host.call('terminal.focus', {terminalId});
+    return {ok:focused !== false};
   });
   handle('editor.open', async ({workspaceId, sourceFile, line}) => {
     const {worktree, ...found} = await studio.handlers['editor.resolve']({workspaceId, sourceFile});

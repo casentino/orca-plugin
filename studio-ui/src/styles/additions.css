@@ -1357,3 +1357,120 @@ span.gs-flow-fold {
   background: var(--gs-surface);
   color: var(--gs-accent);
 }
+
+/* Floating answer window: follows the agent a question went to. */
+.gs-answer {
+  position: fixed;
+  inset-block-end: 64px;
+  inset-inline-end: 16px;
+  inline-size: min(440px, calc(100vw - 32px));
+  block-size: min(380px, calc(100vh - 120px));
+  min-inline-size: 260px;
+  min-block-size: 160px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--gs-surface);
+  border: 1px solid var(--gs-border);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  z-index: 65;
+  resize: both;
+  overflow: hidden;
+}
+.gs-answer--folded {
+  block-size: auto;
+  min-block-size: 0;
+  resize: none;
+}
+.gs-answer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 10px;
+  border-block-end: 1px solid var(--gs-border);
+  background: var(--gs-surface-2);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  font-size: 12px;
+  color: var(--gs-fg);
+}
+.gs-answer--folded .gs-answer-head { border-block-end: none; }
+.gs-answer-head:active { cursor: grabbing; }
+.gs-answer-title {
+  flex: 1;
+  min-inline-size: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-answer-state {
+  flex: none;
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.gs-answer-state--working { color: var(--gs-accent); }
+.gs-answer-state--done { color: var(--gs-success); }
+.gs-answer-state--waiting,
+.gs-answer-state--blocked { color: var(--gs-warning); }
+.gs-answer-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-answer-btn:hover { background: var(--gs-surface); color: var(--gs-fg); }
+.gs-answer-body {
+  flex: 1;
+  min-block-size: 0;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  font-family: var(--gs-font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--gs-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gs-answer-problem {
+  flex: 1;
+  padding: 12px;
+  font-size: 12px;
+  color: var(--gs-fg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gs-answer-problem p { margin: 0; line-height: 1.5; }
+.gs-answer-problem-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.gs-answer-ask {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  padding: 6px;
+  border-block-start: 1px solid var(--gs-border);
+}
+.gs-answer-input {
+  flex: 1;
+  resize: none;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gs-border);
+  background: var(--gs-bg);
+  color: var(--gs-fg);
+}
+.gs-answer-input:focus { outline: 1px solid var(--gs-accent); }
+.gs-answer-send { flex: none; block-size: 30px; }

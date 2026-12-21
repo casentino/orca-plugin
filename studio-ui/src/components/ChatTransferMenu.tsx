@@ -7,6 +7,7 @@ import type {
 } from './../protocol';
 import { Copy, MessageSquarePlus, Play, Send, Sparkles } from 'lucide-react';
 import { useInView } from '../utils/useInView.js';
+import { showAnswer } from '../utils/answerWindow.js';
 
 export interface ChatTransferMenuProps {
   bridge: HostBridge;
@@ -172,6 +173,14 @@ export function ChatTransferMenu({
         const dest = res.targetLabel ?? res.delivery;
         onToast(enter ? `Sent to ${dest}` : `Drafted in ${dest}`);
         setOpen(false);
+        if (enter && res.terminalId) {
+          showAnswer({
+            terminalId: res.terminalId,
+            agent: res.agent ?? 'agent',
+            label: res.targetLabel?.split(' — ')[0] ?? res.agent ?? '에이전트',
+            workspaceId: workspaceId || undefined
+          });
+        }
       } else {
         onToast(res.error ?? 'Failed to send context to chat');
       }
@@ -195,6 +204,10 @@ export function ChatTransferMenu({
       if (res.ok) {
         onToast(`Launched ${selectedAgent} agent`);
         setOpen(false);
+        if (res.terminalId) {
+          const name = AGENT_OPTIONS.find((ag) => ag.id === selectedAgent)?.label ?? selectedAgent;
+          showAnswer({ terminalId: res.terminalId, agent: selectedAgent, label: `${name} (새 에이전트)`, workspaceId: workspaceId || undefined });
+        }
       } else {
         onToast(res.error ?? `Failed to launch ${selectedAgent}`);
       }

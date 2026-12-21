@@ -21,6 +21,7 @@ import { FeatureLens } from './components/FeatureLens.js';
 import { FlowLens } from './components/FlowLens.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { PinBasketBar, type PinnedNodeItem } from './components/PinBasketBar.js';
+import { AnswerWindow } from './components/AnswerWindow.js';
 import { RadarLens } from './components/RadarLens.js';
 import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusViews.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
@@ -916,6 +917,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         )}
       </main>
 
+      <AnswerWindow bridge={bridge} onToast={showToast} />
       <Tooltips />
       {toast && (
         <div className="gs-toast" role="status" aria-live="polite">

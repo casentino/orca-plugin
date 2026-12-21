@@ -60,10 +60,16 @@ test('a question finds code by its name or comment, and plain searches stay exac
   assert.equal(e.search({query:'결제'}).hits[0].note,'주문을 결제합니다')
   assert.deepEqual(ids('icon_search'),['icon_search']);assert.deepEqual(ids('nothing'),[])
 })
-function host(state:string,focused='w',stateDirectory?:string){
+function host(state:string,focused='w',stateDirectory?:string,readable=true){
   const handlers:any={},sent:any[]=[]
   activate({log(){},commands:{register(){}},panels:{handle:(n:string,f:any)=>{handlers[n]=f}},host:{async call(method:string,params:any){
     if(method==='workspace.readContext')return {workspaceId:focused}
+    if(method==='terminal.read'){
+      if(!readable)throw Object.assign(Error('capability terminal:read is not granted'),{code:'capability_denied'})
+      sent.push([method,params]);return {lines:['> question','answer',''],truncated:false}
+    }
+    if(method==='agent.launch'){sent.push([method,params]);return {terminalId:'new'}}
+    if(method==='terminal.focus'){sent.push([method,params]);return {focused:true}}
     if(method==='workspace.list')return {workspaces:[{id:'w',name:'w',path:'/',branch:null,hostId:'local'},{id:'tab',name:'Graph Studio',path:TAB_FOLDER,branch:null,hostId:'local'},{id:'far',name:'far',path:'/',branch:null,hostId:'ssh:box'}]}
     if(method==='agents.list')return {agents:[{terminalId:'t1',agent:'claude',title:'x',state},{terminalId:'sh',agent:null,title:'zsh',state:'done'}]}
     sent.push([method,params]);return {accepted:true}
@@ -85,6 +91,20 @@ test('context too long for a terminal is left in a file, and the agent is sent w
   assert.ok(text.length<=4096,String(text.length))
   const file=/(\/\S+\.md)/.exec(text)![1]
   assert.equal(await readFile(file,'utf8'),long,'the whole context, newlines kept')
+})
+test('the answer window reads only agents asked, a fresh one included, and offers the terminal without permission',async()=>{
+  const {handlers,sent}=host('done')
+  assert.deepEqual(await handlers['chat.read']({terminalId:'t1'}),{ok:true,lines:['> question','answer',''],state:'done',agent:'claude'})
+  assert.equal((await handlers['chat.read']({terminalId:'sh'})).reason,'closed','a plain shell is never read')
+  assert.equal((await handlers['chat.read']({terminalId:'new'})).reason,'closed')
+  await handlers['agent.launch']({agent:'codex',prompt:'hi'})
+  assert.equal((await handlers['chat.read']({terminalId:'new'})).ok,true,'an agent just started is read before agents.list knows it')
+  assert.equal((await handlers['chat.send']({targetId:'new',text:'more',enter:true})).ok,true,'and can be asked again')
+  assert.equal((await handlers['chat.focus']({terminalId:'sh'})).ok,false)
+  assert.equal((await handlers['chat.focus']({terminalId:'t1'})).ok,true)
+  assert.deepEqual(sent.at(-1),['terminal.focus',{terminalId:'t1'}])
+  const denied=host('working','w',undefined,false)
+  assert.deepEqual(await denied.handlers['chat.read']({terminalId:'t1'}),{ok:false,reason:'permission',error:'터미널 읽기 권한이 아직 승인되지 않았습니다.',state:'working'})
 })
 test('nothing is typed over a question an agent is asking',async()=>{
   const {handlers,sent}=host('blocked')

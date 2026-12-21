@@ -355,6 +355,27 @@ export interface ChatSendResult {
   ok: boolean;
   delivery: 'terminal' | 'vscode-chat' | 'clipboard-fallback';
   targetLabel?: string;
+  /** The agent's terminal, so the answer window can follow its reply. */
+  terminalId?: string;
+  agent?: string;
+  error?: string;
+}
+
+export type AgentState = 'working' | 'blocked' | 'waiting' | 'done';
+
+export interface ChatReadRequest {
+  workspaceId?: string;
+  terminalId: string;
+  maxLines?: number;
+}
+
+export interface ChatReadResult {
+  ok: boolean;
+  lines?: string[];
+  state?: AgentState;
+  agent?: string;
+  /** permission: terminal:read is not approved yet; closed: the agent is gone. */
+  reason?: 'permission' | 'closed' | 'failed';
   error?: string;
 }
 
@@ -716,6 +737,14 @@ export interface GraphifyRpcMap {
   'agent.launch': {
     input: AgentLaunchRequest;
     output: AgentLaunchResult;
+  };
+  'chat.read': {
+    input: ChatReadRequest;
+    output: ChatReadResult;
+  };
+  'chat.focus': {
+    input: { workspaceId?: string; terminalId: string };
+    output: { ok: boolean; error?: string };
   };
   'graph.navigate': {
     input: GraphNavigatePayload;
