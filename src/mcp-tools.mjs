@@ -32,10 +32,12 @@ const TOOLS = {
   views_list:{description:'Views the person (or an agent) saved in Graph Studio, from every project and merged set, newest first: name, memo, lens, projects. With project, only those showing it.', properties:{project}},
   views_read:{description:'A saved view as markdown: its memo and the flow or code it shows, with file:line.', properties:{id:str('Id from views_list')}, required:['id']},
   views_open:{description:'Opens a saved view in the Graph Studio window exactly as it was saved, merging its projects again if it shows several.', properties:{id:str('Id from views_list')}, required:['id']},
-  views_save:{description:'Saves a view with a name and memo, to read (views_read) or open (views_open) later. Any lens: a flow from node (up: to it); a domain (features: one id from features_list); a call drawing (lens dag: node with mode ego or blast, or nodes to draw several starts together, such as the front end and back end of one ticket in a merged project; node + to for a path, community, or several features drawn together); radar. pins adds symbols to the pinned list. The lens is guessed when left out.',
-    properties:{project, name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), nodes:{type:'array', items:{type:'string'}, description:'Several symbols to start at, drawn together (ego or blast)'}, up:{type:'boolean'}, to:str('Second symbol, for a path'),
+  views_save:{description:'Saves a view with a name and memo, to read (views_read) or open (views_open) later; with id, replaces that view instead of making another (same project or merged set only). warnings in the answer say what the drawing or the text leaves out (over 24 cards, 8 starts or 30 pins spelled out) and picks the graph does not have. Any lens: a flow from node (up: to it); a domain (features: one id from features_list); a call drawing (lens dag: node with mode ego or blast, or nodes to draw several starts together, such as the front end and back end of one ticket in a merged project; node + to for a path, community, or several features drawn together); radar. pins adds symbols to the pinned list. The lens is guessed when left out.',
+    properties:{project, id:str('Id from views_list, to replace that view'), name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), nodes:{type:'array', items:{type:'string'}, description:'Several symbols to start at, drawn together (ego or blast)'}, up:{type:'boolean'}, to:str('Second symbol, for a path'),
       mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
       pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
+  views_update:{description:'Renames a saved view or changes its memo; what it shows stays. To change what it shows, views_save with its id.', properties:{id:str('Id from views_list'), name:str('New name'), memo:str('New memo')}, required:['id']},
+  views_delete:{description:'Deletes a saved view. The person allows it in the Graph Studio window first; call again with the same id until it answers.', properties:{id:str('Id from views_list')}, required:['id']},
   notes_list:{description:'Notes the person (or an agent) put on code in Graph Studio, shown on its cards and flow steps: symbol, file and text. orphans are notes whose code is gone from the graph.', properties:{project}},
   notes_set:{description:'Puts a note on a symbol or file node, shown in Graph Studio wherever that code is drawn, merged graphs too. Empty text removes it.', properties:{project, node:str('Symbol id or unique label'), text:str('The note; empty removes it')}, required:['node', 'text']},
   notes_remove:{description:'Removes a note whose code is gone (an orphan from notes_list).', properties:{key:str('key from notes_list orphans')}, required:['key']},
@@ -220,7 +222,18 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         const view = {lens, language:args.language === undefined ? null : String(args.language), folder:args.folder === undefined ? null : String(args.folder),
           featureId:features[0] ?? null, drawnUnitIds:features, selectedNodeId:node, dagMode:mode, dagFocusNodeId:node, dagTargetNodeId:to, dagCommunityId:args.community === undefined ? null : String(args.community), dagStartIds:starts, pinned,
           flow:lens === 'flow' ? {up:args.up === true, toggled:{}, openAll:true} : null, cards:null};
-        return {...await h['views.save']({workspaceId:row.id, name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
+        return {...await h['views.save']({workspaceId:row.id, ...(args.id && {id:String(args.id)}), name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
+      }
+      case 'views_update': {
+        const id = String(args.id);
+        await h['views.update']({id, ...(args.name !== undefined && {name:String(args.name)}), ...(args.memo !== undefined && {memo:String(args.memo)})});
+        return {ok:true, id};
+      }
+      case 'views_delete': {
+        const id = String(args.id), {entry} = await h['views.get']({id});
+        // A view can be the person's own work: they say yes first.
+        return allowed(key, {what:`저장한 화면 삭제 「${entry.name}」`, project:entry.project, detail:entry.memo ? String(entry.memo).slice(0, 200) : ''},
+          () => h['views.remove']({id}), entry.projectName);
       }
       case 'notes_list': {
         const row = await pick(args.project), {notes, orphans} = await h['notes.list']({workspaceId:row.id}), list = [];

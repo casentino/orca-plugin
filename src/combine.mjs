@@ -63,6 +63,10 @@ export function withBackend(raw, backend, joined = true) {
 const FRAMEWORK_TABLE = /^(auth|django|celery|djcelery|silk|authtoken|oauth2_provider|social_auth|token_blacklist|admin|easy_thumbnails|reversion|guardian|taggit)_/;
 /** A table that projects can share, so merged graphs keep one node for it. */
 export const sharedTable = n => n._origin === 'table' && !FRAMEWORK_TABLE.test(String(n.label));
+/** The id a shared table has in a merged graph. Known databases keep equal table names apart: `shop.order` is not `ops.order`. */
+export const sharedTableId = n => n.database ? `table:${n.database}.${n.label}` : String(n.id);
+/** The same for a node as the engine gives it: the merged id of a table projects share, or null. */
+export const mergedTableOf = n => n?.table && !FRAMEWORK_TABLE.test(String(n.label)) ? sharedTableId(n) : null;
 
 /** Two projects can have the same folder name; the second one gets a number. */
 export function projectNames(names) {
@@ -84,8 +88,7 @@ export function mergeGraphs(parts) {
     const name = names[i];
     roots.set(name, part.root);
     const graph = withBackend(part.raw, part.backend, false), numbers = new Map();
-    // Known databases keep equal table names apart: `shop.order` is not `ops.order`.
-    const tables = new Map(graph.nodes.filter(sharedTable).map(n => [String(n.id), n.database ? `table:${n.database}.${n.label}` : String(n.id)]));
+    const tables = new Map(graph.nodes.filter(sharedTable).map(n => [String(n.id), sharedTableId(n)]));
     const id = value => { const own = String(typeof value === 'object' && value ? value.id : value); return tables.get(own) ?? `${name}::${own}`; }, file = value => value ? `${name}/${value}` : '';
     for (const n of graph.nodes) {
       if (seen.has(tables.get(String(n.id)))) continue;

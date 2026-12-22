@@ -10,7 +10,8 @@ import {withLock} from './lock.mjs';
 import {listSaved,newSavedId,readSaved,removeSaved,writeSaved} from './saved.mjs';
 import {readNotes,removeNote,writeNote} from './notes.mjs';
 import {commentAt} from './comments.mjs';
-import {mergeGraphs,projectNames,withBackend} from './combine.mjs';
+import {MAX_CARDS} from './cards.mjs';
+import {mergedTableOf,mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
@@ -26,7 +27,7 @@ const SCAN_REPLY_MS = 100_000, SCAN_LIMIT_MS = 1_200_000;
 // Where graphify remembers what a project is read with.
 const BUILD_OPTIONS = '.graphify_build.json';
 export const MERGED = 'merged:';
-const MAX_MERGED = 12, KEPT_MERGES = 5, MAX_SAVED_STARTS = 8;
+const MAX_MERGED = 12, KEPT_MERGES = 5, MAX_SAVED_STARTS = 8, MAX_SAVED_PINS = 30;
 const BACKEND = fileURLToPath(new URL('./backend.py', import.meta.url)), FEATURES = fileURLToPath(new URL('./features.py', import.meta.url));
 const PATHS = [path.join(homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin'];
 
@@ -316,12 +317,28 @@ export function createStudio({host, log = () => {}}) {
   async function scanNow(root, full, extra) {
     const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
     if (extra.reset) await rm(path.join(path.dirname(file), BUILD_OPTIONS), {force:true});
-    let output;
-    try { output = (await run('graphify', ['extract', root, ...(extra.documents ? [] : ['--code-only']), '--out', directory, ...(full ? ['--force'] : []), ...(extra.args ?? [])], options)).stdout.slice(-2000); }
+    let output = '';
+    const extract = async force => (await run('graphify', ['extract', root, ...(extra.documents ? [] : ['--code-only']), '--out', directory, ...(force ? ['--force'] : []), ...(extra.args ?? [])], options)).stdout.slice(-2000);
+    // After reading only what changed, the backend step also checks the graph still matches the code;
+    // after reading everything, it notes what still looks off, which is how graphify names it.
+    const links = async check => {
+      try { return (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend, check ? '--check' : '--settle'], options)).stdout; }
+      // The graph is usable without these links, so a failure here is only logged.
+      catch (error) { log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); return ''; }
+    };
+    try {
+      output = await extract(full);
+      let linked = await links(!full);
+      const stale = /^stale: (\d+) files: (.*)$/m.exec(linked);
+      if (stale) {
+        // An update that stopped halfway leaves old code under a current commit; reading what changed never mends it.
+        log(`stale graph for ${path.basename(root)}: ${stale[2]}`);
+        output = `${await extract(true)}\n그래프가 코드와 달라(파일 ${stale[1]}개, 예: ${stale[2]}) 처음부터 다시 읽었습니다.\n`;
+        linked = await links(false);
+      }
+      output += linked;
+    }
     catch (error) { return {ok:false, error:error.code === 'ENOENT' ? 'The graphify command was not found. Install it, then try again.' : `graphify failed: ${String(error.stderr || error.message).trim().slice(-600)}`}; }
-    // The graph is usable without these links, so a failure here is only logged.
-    try { output += (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend], options)).stdout; }
-    catch (error) { log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); }
     try { output += await split(root); }
     catch (error) { log(`features: ${String(error.stderr || error.message).trim().slice(-600)}`); }
     return {ok:true, output};
@@ -592,6 +609,8 @@ export function createStudio({host, log = () => {}}) {
     const {engine} = await engineOf(id).catch(() => ({engine:null}));
     if (!engine) return '';
     const where = step => step.file ? ` — \`${step.file}${step.line ? `:${step.line}` : ''}\`` : '';
+    // Past what the text spells out, each by name and place, so nothing saved goes unsaid.
+    const named = id => { const at = engine.node(id); return at ? `- ${at.label}${where(at)}` : `- ${id} (그래프에 없음)`; };
     if (v.lens === 'flow' && v.dagFocusNodeId) {
       const flow = engine.flow({nodeId:String(v.dagFocusNodeId), up:v.flow?.up === true});
       if (flow) {
@@ -626,9 +645,12 @@ export function createStudio({host, log = () => {}}) {
         for (const n of engine.subgraph({mode:v.dagMode ?? 'ego', nodeId:start, targetNodeId:v.dagTargetNodeId ?? undefined}).nodes) shown.add(n.id);
       }
       catch { /* the code is gone from the graph */ }
+      const rest = together ? v.dagStartIds.slice(MAX_SAVED_STARTS).map(String) : [];
+      if (rest.length) lines.push('', `### 나머지 시작점 ${rest.length}개`, '', ...rest.map(named));
     }
     const pinned = (v.pinned ?? []).map(p => String(p.id));
-    if (pinned.length) try { lines.push('', '## 핀으로 모은 코드', '', engine.context({kind:'pinned', nodeIds:pinned}, place.name).markdown); } catch { /* gone */ }
+    if (pinned.length) try { lines.push('', '## 핀으로 모은 코드', '', engine.context({kind:'pinned', nodeIds:pinned.slice(0, MAX_SAVED_PINS)}, place.name).markdown); } catch { /* gone */ }
+    if (pinned.length > MAX_SAVED_PINS) lines.push('', `### 나머지 핀 ${pinned.length - MAX_SAVED_PINS}개`, '', ...pinned.slice(MAX_SAVED_PINS).map(named));
     for (const p of pinned) shown.add(p);
     const {notes} = shown.size ? await notesOf(id).catch(() => ({notes:{}})) : {notes:{}}, noted = [...shown].filter(n => Object.hasOwn(notes, n));
     if (noted.length) lines.push('', '## 메모', '', ...noted.map(n => {
@@ -655,8 +677,19 @@ export function createStudio({host, log = () => {}}) {
     const entry = {id:before ? before.entry.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
       project:place.project, projectName:place.name, roots:place.roots, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
     await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + await viewText(workspaceId, place, entry));
-    return {id:entry.id};
+    return {id:entry.id, ...await savedLimits(workspaceId, view)};
   });
+  // Everything picked is saved; what the drawing or the text leaves out, or what the graph does not have, is said.
+  async function savedLimits(workspaceId, view) {
+    const warnings = [], starts = Array.isArray(view.dagStartIds) ? view.dagStartIds.map(String) : [], pins = Array.isArray(view.pinned) ? view.pinned.map(p => String(p?.id)) : [];
+    const {engine} = await engineOf(workspaceId).catch(() => ({engine:null}));
+    const missing = engine ? [...new Set([...starts, ...pins, view.dagFocusNodeId, view.dagTargetNodeId].filter(Boolean).map(String))].filter(id => !engine.node(id)) : [];
+    if (missing.length) warnings.push(`그래프에 없는 코드 ${missing.length}개는 열 때 빠집니다: ${missing.slice(0, 10).join(', ')}`);
+    if (starts.length > MAX_CARDS) warnings.push(`시작점 ${starts.length}개를 모두 저장했지만, 그림은 카드 ${MAX_CARDS}장까지만 그립니다.`);
+    if (starts.length > MAX_SAVED_STARTS) warnings.push(`글(views_read)에는 시작점 앞 ${MAX_SAVED_STARTS}개만 주변 코드까지 적고, 나머지 ${starts.length - MAX_SAVED_STARTS}개는 이름과 위치만 적었습니다.`);
+    if (pins.length > MAX_SAVED_PINS) warnings.push(`글에는 핀 앞 ${MAX_SAVED_PINS}개만 코드까지 적고, 나머지 ${pins.length - MAX_SAVED_PINS}개는 이름과 위치만 적었습니다.`);
+    return warnings.length ? {warnings} : {};
+  }
   // A new name or memo; what the view shows stays as saved.
   handle('views.update', async ({id, name, memo}) => {
     const {entry: before, markdown} = await savedEntry(id), title = String(name ?? before.name).trim().slice(0, 200);
@@ -695,7 +728,8 @@ export function createStudio({host, log = () => {}}) {
     // Code that already has a note keeps it; a note moving there is kept apart instead.
     const taken = new Set(all.map(note => note.id));
     for (const note of all) {
-      if (!engine || engine.node(note.id)) { live.push(note); continue; }
+      // A table the merged projects share has an id of its own there.
+      if (!engine || engine.node(note.id)) { live.push({...note, shared:mergedTableOf(engine?.node(note.id))}); continue; }
       const [now, ...more] = note.label && note.file ? engine.find(note.label, note.file) : [];
       if (!now || more.length || taken.has(now)) { orphans.push(note); continue; }
       taken.add(now);
@@ -709,14 +743,30 @@ export function createStudio({host, log = () => {}}) {
     const notes = {}, orphans = [];
     for (const {root, prefix} of await noteRoots(workspaceId)) {
       const found = await projectNotes(root);
-      for (const note of found.live) notes[prefix + note.id] = {text:note.text, updatedAt:note.updatedAt};
+      for (const note of found.live) {
+        const id = prefix && note.shared ? note.shared : prefix + note.id, known = notes[id];
+        // A note put in the merged view is kept with each project; notes put in each project alone are all shown.
+        notes[id] = known && known.text !== note.text ? {text:`${known.text}\n\n${note.text}`, updatedAt:Math.max(known.updatedAt, note.updatedAt)} : known ?? {text:note.text, updatedAt:note.updatedAt};
+      }
       for (const note of found.orphans) orphans.push({key:note.key, root, project:path.basename(root), id:note.id, label:note.label, file:note.file, line:note.line ?? null, text:note.text, updatedAt:note.updatedAt});
     }
     return {notes, orphans};
   }
   handle('notes.list', ({workspaceId}) => notesOf(workspaceId));
   handle('notes.set', async ({workspaceId, id, text}) => {
-    const value = String(id ?? ''), place = (await noteRoots(workspaceId)).find(p => value.startsWith(p.prefix));
+    const value = String(id ?? ''), places = await noteRoots(workspaceId), shared = /^table:(?:\w+\.)?(\w+)$/.exec(value);
+    // A table the merged projects share belongs to none of them: the note goes to each project that uses it.
+    if (shared && places.length > 1) {
+      const holding = [];
+      for (const {root} of places) {
+        const node = (await engineFor(root).catch(() => null))?.engine.node(`table:${shared[1]}`);
+        if (mergedTableOf(node) === value) holding.push({root, node});
+      }
+      if (!holding.length) throw fail('That code is not in the graph', 'invalid_params');
+      for (const {root, node} of holding) await writeNote(NOTES_FOLDER, {...node, root, id:node.id, text});
+      return {ok:true};
+    }
+    const place = places.find(p => value.startsWith(p.prefix));
     const local = place ? value.slice(place.prefix.length) : null, node = place && (await engineFor(place.root))?.engine.node(local);
     if (!node) throw fail('That code is not in the graph', 'invalid_params');
     await writeNote(NOTES_FOLDER, {...node, root:place.root, id:local, text});

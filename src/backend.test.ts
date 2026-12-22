@@ -396,5 +396,55 @@ test('a table shows the columns of its database where code shows comments, in a 
     const b=await made('rho','r'),both=await studioOver([a,b])
     const {id:merged}=await both['workspaces.merge']({workspaceIds:['pi','rho']})
     assert.deepEqual(await both['graph.comments']({workspaceId:merged,ids:['table:shop.shop_order']}),{'table:shop.shop_order':'DB shop · 컬럼 1개\nid bigint (PK)'})
+    // A note on the table both share is kept with each project, and shown once on the merged table.
+    const text=(list:any)=>Object.fromEntries(Object.entries(list.notes).map(([k,v]:any)=>[k,v.text]))
+    assert.deepEqual(await both['notes.set']({workspaceId:merged,id:'table:shop.shop_order',text:'audit log'}),{ok:true})
+    assert.deepEqual(text(await both['notes.list']({workspaceId:merged})),{'table:shop.shop_order':'audit log'})
+    assert.deepEqual(text(await both['notes.list']({workspaceId:'rho'})),{'table:shop_order':'audit log'})
+    await both['notes.set']({workspaceId:'pi',id:'table:shop_item',text:'items'})
+    assert.deepEqual(text(await both['notes.list']({workspaceId:merged})),{'table:shop.shop_order':'audit log','table:shop.shop_item':'items'})
+    await assert.rejects(both['notes.set']({workspaceId:merged,id:'table:shop.nowhere',text:'x'}))
+    await both['notes.set']({workspaceId:merged,id:'table:shop.shop_order',text:''})
+    assert.deepEqual(text(await both['notes.list']({workspaceId:merged})),{'table:shop.shop_item':'items'})
   }finally{await rm(SCHEMA_FILE,{force:true})}
+})
+
+test('after an update, a graph whose code moved since it was read is named stale, and a current one is not',async()=>{
+  const root=await mkdtemp(join(home,'p-'))
+  const before={'app/repo.py':'def use_approval():\n    pass\n\ndef write():\n    pass\n','app/other.py':'class Kept:\n    pass\n'}
+  await put(root,{...before,'graph.json':JSON.stringify(graphOf(before))})
+  const check=()=>execFileSync('python3',['-I',script,root,join(root,'graph.json'),join(root,'out.json'),'--check'],{encoding:'utf8'})
+  assert.doesNotMatch(check(),/stale/)
+  // The file changed, and the graph kept what it read before.
+  await put(root,{'app/repo.py':'import os\n\n\nclass Repo:\n    pass\n\n\ndef write():\n    pass\n\ndef use_approval():\n    pass\n'})
+  assert.match(check(),/^stale: 1 files: app\/repo\.py$/m)
+  // Without the flag nothing is checked.
+  assert.doesNotMatch(execFileSync('python3',['-I',script,root,join(root,'graph.json'),join(root,'out.json')],{encoding:'utf8'}),/stale/)
+  // What still looks off right after a full read is how graphify names it, and is let be from then on.
+  execFileSync('python3',['-I',script,root,join(root,'graph.json'),join(root,'out.json'),'--settle'])
+  assert.deepEqual(JSON.parse(await readFile(join(root,'stale-ignore.json'),'utf8')),['app/repo.py'])
+  assert.doesNotMatch(check(),/stale/)
+  // A name read where a bracket opens is found in the lines after it.
+  const spread={'app/hooks.ts':'export const {\n  getQueryKey,\n  useQueryHook,\n} = make()\n'}
+  const graph={nodes:[{id:'k',label:'getQueryKey',source_file:'app/hooks.ts',source_location:'L1'},{id:'q',label:'useQueryHook',source_file:'app/hooks.ts',source_location:'L1'}],links:[]}
+  await put(root,{...spread,'graph.json':JSON.stringify(graph)})
+  await rm(join(root,'stale-ignore.json'))
+  assert.doesNotMatch(check(),/stale/)
+})
+
+test('a view with more starts and pins than the text spells out keeps them all, names the rest, and says so',async()=>{
+  const root=await realpath(await mkdtemp(join(home,'many-'))),location=graphLocation(root)
+  await put(root,{'src/a.py':''});await mkdir(dirname(location.file),{recursive:true})
+  const ids=Array.from({length:34},(_,i)=>`f${i}`)
+  await writeFile(location.file,JSON.stringify({nodes:ids.map(id=>({...n(id,`src/${id}.py`),label:id+'()',source_location:'L3'})),links:ids.slice(1).map((id,i)=>({source:ids[i],target:id,relation:'calls'}))}))
+  const h=await studioOver([{id:'many',root}])
+  const starts=ids.slice(0,10),pinned=[...ids.map(id=>({id,label:id})),{id:'gone',label:'gone'}]
+  const r=await h['views.save']({workspaceId:'many',name:'lots',memo:'',view:{lens:'dag',dagMode:'ego',dagFocusNodeId:'f0',dagStartIds:starts,pinned}})
+  assert.equal(r.warnings.length,3)
+  assert.match(r.warnings[0],/그래프에 없는 코드 1개.*gone/);assert.match(r.warnings[1],/시작점 앞 8개.*나머지 2개/);assert.match(r.warnings[2],/핀 앞 30개.*나머지 5개/)
+  const {entry,markdown}=await h['views.get']({id:r.id})
+  assert.equal(entry.view.pinned.length,35);assert.equal(entry.view.dagStartIds.length,10)
+  assert.match(markdown,/### 나머지 시작점 2개\n\n- f8\(\) — `src\/f8\.py:3`\n- f9\(\)/)
+  assert.match(markdown,/### 나머지 핀 5개\n\n- f30\(\)[^\n]*\n- f31\(\)[^\n]*\n- f32\(\)[^\n]*\n- f33\(\)[^\n]*\n- gone \(그래프에 없음\)/)
+  assert.equal((await h['views.save']({workspaceId:'many',name:'few',memo:'',view:{lens:'flow',dagFocusNodeId:'f0',selectedNodeId:'f0'}})).warnings,undefined)
 })

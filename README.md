@@ -37,7 +37,7 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 
 ## 사용
 
-- **Scan** 전체 분석(`graphify extract --force`), **Sync** 바뀐 파일만 분석(`graphify extract`), **Reload** 저장된 그래프 다시 읽기. 둘 다 `--code-only`라 LLM을 쓰지 않고, API 키가 없는 환경으로 실행합니다. 버튼 설명에 보이는 명령은 원본 문구입니다.
+- **Scan** 전체 분석(`graphify extract --force`), **Sync** 바뀐 파일만 분석(`graphify extract`, 0.35.0부터는 그 뒤 함수 이름이 그래프에 적힌 줄에 아직 있는지 확인해, 어긋난 파일이 있으면 그래프가 커밋과 달리 낡은 것으로 보고 처음부터 다시 읽음), **Reload** 저장된 그래프 다시 읽기. 둘 다 `--code-only`라 LLM을 쓰지 않고, API 키가 없는 환경으로 실행합니다. 버튼 설명에 보이는 명령은 원본 문구입니다.
 - 결과는 `~/.local/share/local-graph-studio/projects/<이름>-<경로 해시>/graphify-out/`에 저장하며 프로젝트 안에는 쓰지 않습니다. 여기에 없으면 프로젝트의 기존 `graphify-out/graph.json`을 읽기만 합니다.
 - **백엔드 연결(Django·FastAPI)**: Sync와 Scan 뒤에 `src/backend.py`가 Python 파일을 한 번 더 읽어 graphify가 빠뜨리는 연결을 더합니다. 코드는 파싱만 하고 실행하지 않습니다. 결과는 `graph.json` 옆의 `backend.json`에 따로 저장합니다.
   - `routes_to` API 주소 → 처리 함수. `POST /api/orders/`처럼 주소로 검색할 수 있습니다. Django URL, DRF 라우터(`register(prefix=…, viewset=…)` 키워드 형태, mixin에 있는 `@action`, DRF 3.9 전의 `@list_route`·`@detail_route` 포함), FastAPI 외에 `{("GET", "/v1/status"): 함수}` 형태의 주소표(AWS Lambda)도 읽습니다.
@@ -82,7 +82,7 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
 - `graph.json`을 열 때 Local Graph Studio 에디터를 고르면 그 파일을 바로 봅니다.
 - **저장**(도구 앞 버튼): 지금 화면을 이름과 메모를 붙여 저장합니다. 프로젝트, 탭, 고른 코드와 기능, 핀, 필터, 흐름에서 펼친 단계, 그림에서 펼친 카드까지 그대로 남습니다. 연 상태에서는 덮어쓰거나 새로 저장할 수 있습니다. 흐름은 단계마다 `파일:줄`이 붙은 마크다운으로도 함께 남습니다.
 - **저장 탭**: 모든 프로젝트와 합친 그래프에서 저장한 화면이 한 목록에 최신순으로 모입니다. 이름·메모로 찾고 프로젝트로 거르며, 고르면 메모와 흐름 글이 보입니다. **열기**는 그 프로젝트로 바꿔 저장할 때 화면 그대로 열고, 합친 그래프는 합치기 목록에서 빠졌어도 다시 합쳐서 엽니다(묶인 레포 중 Orca에서 닫힌 게 있으면 알려 줍니다). 이름과 메모는 고치거나 지울 수 있습니다. 저장은 프로젝트 밖 `~/.local/share/local-graph-studio/saved/`에 모입니다.
-- **코드 메모와 주석**: Call Flow 카드 머리의 메모 버튼은 파일에, 줄에 마우스를 올리면 나오는 메모 버튼은 그 함수·주소에 메모를 남깁니다. 메모는 그 줄 아래 노란 띠로 보이고, 흐름 탭의 단계와 코드 상세에서도 보고 고칠 수 있습니다. 메모는 코드에 붙어서 그 코드가 나오는 모든 그림과 합친 그래프에 보이며(합친 그래프에서 쓴 것도 원래 레포에 저장), 저장한 화면의 글에도 들어갑니다. 그래프를 다시 만들어 id가 바뀌면 같은 파일의 같은 이름으로 따라가고, 못 찾은 메모는 저장 탭의 "코드를 찾지 못한 메모"에서 보고 지울 수 있습니다. 저장은 프로젝트 밖 `~/.local/share/local-graph-studio/notes/`에 메모 하나당 파일 하나로 합니다. 소스에 적힌 주석(코드 바로 위의 주석, Python docstring, 파일 맨 위 설명)은 회색 띠로 카드와 흐름에 보이며, 각 탭의 **주석** 버튼으로 숨길 수 있습니다.
+- **코드 메모와 주석**: Call Flow 카드 머리의 메모 버튼은 파일에, 줄에 마우스를 올리면 나오는 메모 버튼은 그 함수·주소에 메모를 남깁니다. 메모는 그 줄 아래 노란 띠로 보이고, 흐름 탭의 단계와 코드 상세에서도 보고 고칠 수 있습니다. 메모는 코드에 붙어서 그 코드가 나오는 모든 그림과 합친 그래프에 보이며(합친 그래프에서 쓴 것도 원래 레포에 저장, 여러 레포가 함께 쓰는 DB 테이블에 쓴 것은 그 테이블을 쓰는 레포마다 저장), 저장한 화면의 글에도 들어갑니다. 그래프를 다시 만들어 id가 바뀌면 같은 파일의 같은 이름으로 따라가고, 못 찾은 메모는 저장 탭의 "코드를 찾지 못한 메모"에서 보고 지울 수 있습니다. 저장은 프로젝트 밖 `~/.local/share/local-graph-studio/notes/`에 메모 하나당 파일 하나로 합니다. 소스에 적힌 주석(코드 바로 위의 주석, Python docstring, 파일 맨 위 설명)은 회색 띠로 카드와 흐름에 보이며, 각 탭의 **주석** 버튼으로 숨길 수 있습니다.
 - **MCP**: 에이전트 세션에서 거의 모든 기능을 쓸 수 있습니다. MCP 서버가 같은 코드를 직접 실행하므로 창이 닫혀 있어도 조회와 분석이 됩니다. 실행 경로는 이 컴퓨터의 절대 경로입니다.
   - 조회: `studio_projects`(워크트리는 레포 아래 `under`로), `graph_summary`, `graph_search`, `graph_node`, `graph_flow`, `graph_path`, `graph_community`, `graph_context`, `features_list`, `feature_unit`, `feature_calls`, `tools_list`, `tools_run`(읽기만 하는 도구).
   - 프로젝트는 `project`에 경로, `이름 (브랜치)`, 레포 이름 중 하나로 고릅니다. 빼면 세션이 있는 프로젝트입니다. Orca에 열린 워크스페이스와 저장된 합치기 묶음만 고를 수 있습니다.
@@ -91,7 +91,7 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 프로젝트를 바꾸는 `tools_run`(훅·에이전트 설치 등)은 Graph Studio 창 위에 허용·거절 바를 띄우고(창이 닫혀 있으면 엽니다), 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
   - 오래 걸리면 50초 안에 "같은 호출을 다시 하라"고 답하고, 일은 계속됩니다.
   - 비밀번호·API 키가 필요한 도구와 코드를 Claude로 보내는 도구(`label`, `documents`)는 창의 도구에서만 씁니다.
-  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 창에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`도 함께. `lens`를 빼면 입력으로 짐작).
+  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 창에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`도 함께. `lens`를 빼면 입력으로 짐작. `id`를 주면 그 화면을 덮어씀. 그림(카드 24장)이나 글(시작점 8개, 핀 30개까지 코드를 적고 나머지는 이름과 위치만)에서 빠지는 것과 그래프에 없는 코드는 응답의 `warnings`로 알림), `views_update`(이름·메모만 바꿈), `views_delete`(Graph Studio 창에서 사람이 허용한 뒤 지움).
   - 코드 메모: `notes_list`(메모와 코드를 찾지 못한 메모), `notes_set`(`node`에 메모, 빈 글이면 지움), `notes_remove`(못 찾은 메모를 `key`로 지움).
   - 예전 도구(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`, `graphify_get_context`)도 그대로 있습니다.
 

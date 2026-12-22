@@ -27,7 +27,9 @@ async function setup(options:any={}){
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
       'views.list':async({project}:any)=>[{id:'saved-0001',name:'checkout flow '+(project??'everywhere'),memo:'m',lens:'flow',createdAt:1,updatedAt:2}],
       'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project'}}),
-      'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
+      'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
+      'views.update':async(input:any)=>{calls.push({update:input});return {ok:true}},
+      'views.remove':async(input:any)=>{calls.push({remove:input});return {ok:true}},
       'views.save':async(input:any)=>{calls.push({save:input});return {id:'saved-0002'}},
       'features.unit':async({id}:any)=>['orders','billing'].includes(id)?{id,name:id,entries:[],own:[{path:'a.py'}],uses:{units:[],shared:[]},usedBy:{units:[],shared:[]}}:null,
       'notes.list':async({workspaceId}:any)=>({notes:{only:{text:'kept for '+workspaceId,updatedAt:1}},orphans:[{key:'k',label:'gone()',file:'a.py',text:'old'}]}),
@@ -204,6 +206,23 @@ test('saved views can be listed, read as text, opened in the panel and saved fro
     const {save}=calls.find((c:any)=>c.save)
     assert.equal(save.workspaceId,'n');assert.equal(save.name,'how only works');assert.equal(save.memo,'found it')
     assert.equal(save.view.lens,'flow');assert.equal(save.view.dagFocusNodeId,'only');assert.deepEqual(save.view.flow,{up:true,toggled:{},openAll:true})
+  }finally{await rm(dir,{recursive:true})}
+})
+test('a saved view is replaced by its id, renamed, and deleted once the person allows it',async()=>{
+  const {dir,state,calls,call,tools}=await setup()
+  try{
+    for(const name of ['views_update','views_delete'])assert.equal(tools.list().some((t:any)=>t.name===name),true,name)
+    await call('views_save',{id:'saved-0001',node:'only',name:'again'})
+    assert.equal(calls.find((c:any)=>c.save).save.id,'saved-0001')
+    assert.deepEqual(json(await call('views_update',{id:'saved-0001',memo:'new memo'})),{ok:true,id:'saved-0001'})
+    assert.deepEqual(calls.find((c:any)=>c.update).update,{id:'saved-0001',memo:'new memo'})
+    assert.match((await call('views_delete',{id:'saved-0001'})).text,/allow/)
+    const [asked]=await pendingApprovals(undefined,state)
+    assert.match(asked.what,/checkout flow/)
+    assert.equal(calls.some((c:any)=>c.remove),false,'nothing is deleted before the person answers')
+    await answerApproval(asked.token,true,state)
+    assert.deepEqual(json(await call('views_delete',{id:'saved-0001'})),{ok:true})
+    assert.deepEqual(calls.find((c:any)=>c.remove).remove,{id:'saved-0001'})
   }finally{await rm(dir,{recursive:true})}
 })
 test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins and filters',async()=>{

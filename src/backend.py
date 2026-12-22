@@ -769,10 +769,72 @@ class Project:
         return {"nodes": list(self.nodes.values()), "links": list(self.links.values()), "calls": self.calls, "tasks": self.tasks}
 
 
-def main(root, graph_file, output):
+CODE_FILE = re.compile(r"\.(py|pyi|ts|tsx|mts|cts|js|jsx|mjs|cjs|java|kt|kts|scala|go|rs|rb|php|cs|swift|dart|vue|svelte)$", re.IGNORECASE)
+NAMED = re.compile(r"^\.?([A-Za-z_$][\w$]*)(?:\(\))?$")
+MAX_CHECKED_FILES = 30_000
+
+
+def placed(lines, line, name):
+    """The name is on its line, or the line opens a bracket the name sits in: `export const {` then the names."""
+    if line > len(lines):
+        return False
+    if name in lines[line - 1]:
+        return True
+    if not lines[line - 1].rstrip().endswith(("{", "(", "[")):
+        return False
+    return any(name in following for following in lines[line:line + 30])
+
+
+def stale_files(root, graph):
+    """Files whose code is not where the graph says: a name missing from the line it was read at.
+
+    An update that stopped halfway can leave the graph as it was while its record says it is current; reading
+    again only what changed since then would never mend it.
+    """
+    by_file = defaultdict(list)
+    for node in graph.get("nodes", ()):
+        path, at = node.get("source_file") or "", re.match(r"L(\d+)", str(node.get("source_location") or ""))
+        named = NAMED.match(str(node.get("label") or ""))
+        if path and at and named and CODE_FILE.search(path):
+            by_file[path].append((int(at[1]), named[1]))
+    stale = []
+    for path in sorted(by_file)[:MAX_CHECKED_FILES]:
+        full = os.path.join(root, path)
+        try:
+            if os.path.getsize(full) > MAX_FILE_BYTES:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as file:
+                lines = file.read().split("\n")
+        except OSError:
+            continue  # gone: the next read leaves it out
+        found = by_file[path]
+        wrong = sum(1 for line, name in found if not placed(lines, line, name))
+        # One odd name is graphify's own way of naming; several, or all there is, is a file read long ago.
+        if wrong >= 2 or (wrong and wrong == len(found)):
+            stale.append(path)
+    return stale
+
+
+def main(root, graph_file, output, check=None):
     with open(graph_file, encoding="utf-8") as file:
         graph = json.load(file)
-    project = Project(os.path.realpath(root), graph)
+    root = os.path.realpath(root)
+    # Files that look stale in a graph just read whole are graphify's own way of naming, not old code.
+    ignored = os.path.join(os.path.dirname(output), "stale-ignore.json")
+    if check == "--check":
+        try:
+            with open(ignored, encoding="utf-8") as file:
+                known = set(json.load(file))
+        except (OSError, ValueError):
+            known = set()
+        stale = [path for path in stale_files(root, graph) if path not in known]
+        if stale:
+            print(f"stale: {len(stale)} files: {', '.join(stale[:5])}")
+    elif check == "--settle":
+        with open(f"{ignored}.{os.getpid()}", "w", encoding="utf-8") as file:
+            json.dump(stale_files(root, graph), file)
+        os.replace(f"{ignored}.{os.getpid()}", ignored)
+    project = Project(root, graph)
     result = project.run()
     part = f"{output}.{os.getpid()}"
     with open(part, "w", encoding="utf-8") as file:
@@ -783,4 +845,4 @@ def main(root, graph_file, output):
 
 if __name__ == "__main__":
     sys.setrecursionlimit(5000)
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

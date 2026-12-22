@@ -1,7 +1,9 @@
 // The call drawing: a card per file, holding the addresses and methods that tie it to other files. Pure, like the engine.
 import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, layerOf} from './flow.mjs';
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
-const MAX_ROWS = 5, FOCUS_ROWS = 12, MAX_CARDS = 24, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3, MAX_BETWEEN = 5, TIED = 12;
+/** The most cards one drawing holds. */
+export const MAX_CARDS = 24;
+const MAX_ROWS = 5, FOCUS_ROWS = 12, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3, MAX_BETWEEN = 5, TIED = 12;
 const ENTRANCE = new Set(['처리', '화면']);
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
 
