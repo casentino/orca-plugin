@@ -470,6 +470,8 @@ export interface FileCard {
   columns?: TableColumn[];
   columnCount?: number;
   database?: string;
+  /** Where the columns were read: the database itself, or the model in the code. */
+  columnsFrom?: 'db' | 'code';
   rows: CardRow[];
   more: CardRow[];
 }

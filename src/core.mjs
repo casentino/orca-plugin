@@ -17,7 +17,7 @@ import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
 import {MERGED_FILE,NOTES_FOLDER,SAVED_FOLDER,SCHEMA_FILE,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
-import {joinSchema,readMysql,schemaSummary,tableColumns,tableComment,withSchema} from './database.mjs';
+import {MAX_CARD_COLUMNS,joinSchema,readMysql,schemaSummary,tableColumns,tableComment,withSchema} from './database.mjs';
 import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 
 
@@ -177,8 +177,21 @@ export function createStudio({host, log = () => {}}) {
       return calls;
     } catch (error) { log(`address calls: ${error.message}`); return []; }
   }
+  // A backend file written by an older backend.py lacks what drawings now show: it is written again once.
+  const BACKEND_OUTPUT = 2, refreshed = new Set();
+  async function freshBackend(root, found) {
+    if (!found?.backend || refreshed.has(root)) return found;
+    refreshed.add(root);
+    let version = 0;
+    try { version = Number(/^\{"version":\s*(\d+)/.exec(await readFile(found.backend, {encoding:'utf8', flag:'r'}).then(text => text.slice(0, 40)))?.[1] ?? 0); } catch { return found; }
+    if (version >= BACKEND_OUTPUT) return found;
+    const {directory, file, backend, tables} = graphLocation(root);
+    try { await run(await graphifyPython(), ['-I', BACKEND, root, file, backend, `--tables=${tables}`], {cwd:directory, env:scanEnvironment(), timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000}); }
+    catch (error) { log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); return found; }
+    return (await graphFile(root)) ?? found;
+  }
   async function engineFor(root) {
-    const found = await graphFile(root);
+    const found = await freshBackend(root, await graphFile(root));
     if (!found) return null;
     const cached = engines.get(root);
     if (cached?.file === found.file && cached.modified === found.modified) return remember(engines, root, cached, 3);
@@ -187,7 +200,7 @@ export function createStudio({host, log = () => {}}) {
   }
   async function mergedEngine(id) {
     const list = [];
-    for (const w of await members(id)) { const found = await graphFile(w.root); if (found) list.push({...w, found}); }
+    for (const w of await members(id)) { const found = await freshBackend(w.root, await graphFile(w.root)); if (found) list.push({...w, found}); }
     if (!list.length) return null;
     const modified = list.map(w => `${w.root}:${w.found.modified}`).join('\n'), cached = engines.get(id);
     if (cached?.modified === modified) return remember(engines, id, cached, 3);
@@ -396,13 +409,13 @@ export function createStudio({host, log = () => {}}) {
     const ids = Array.isArray(unitIds) && request.mode === 'community' ? unitIds.map(String) : [];
     const features = ids.length ? await cachedFeatures(workspaceId) : null, groups = ids.map(id => features.groupOf(id)).filter(Boolean);
     const drawn = engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], nodeIds:Array.isArray(nodeIds) ? nodeIds.map(String) : undefined, groups:groups.length ? groups : undefined});
-    // A table's card lists its columns, when the database was read (db_schema).
+    // A table's card lists its columns: as the database has them when it was read (db_schema), or else as its model declares them.
     const tables = drawn?.cards.filter(card => card.tables) ?? [];
     const schema = tables.length ? await readSchemaFile() : null;
-    if (schema) for (const card of tables) {
-      const table = engine.node(card.rows[0]?.id ?? card.id);
-      const columns = table && tableColumns(table.label, table.database, schema);
-      if (columns) Object.assign(card, {columns:columns.list, columnCount:columns.count, database:columns.database});
+    for (const card of tables) {
+      const table = engine.node(card.rows[0]?.id ?? card.id), read = table && schema && tableColumns(table.label, table.database, schema);
+      if (read) Object.assign(card, {columns:read.list, columnCount:read.count, database:read.database, columnsFrom:'db'});
+      else if (table?.columns?.length) Object.assign(card, {columns:table.columns.slice(0, MAX_CARD_COLUMNS), columnCount:table.columns.length, columnsFrom:'code'});
     }
     return drawn;
   });

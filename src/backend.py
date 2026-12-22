@@ -37,6 +37,8 @@ MODEL_SIGNALS = {"pre_save", "post_save", "pre_delete", "post_delete", "m2m_chan
 DJANGO_RELATIONS = {"ForeignKey", "OneToOneField", "ManyToManyField"}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # Outside bases that make a class a Django model with a table of its own.
+# What this file writes; core.mjs reads a project again when its file is older. 2: tables have columns.
+OUTPUT_VERSION = 2
 MODEL_BASES = {"Model", "TimeStampedModel", "SoftDeletableModel", "StatusModel", "TimeFramedModel", "PolymorphicModel", "MPTTModel", "OrderedModel"}
 # Calls that are handed SQL as text.
 SQL_CALLS = {"execute", "executemany", "raw", "RawSQL", "text", "read_sql", "read_sql_query"}
@@ -624,6 +626,7 @@ class Project:
         return folders[-1] if folders else None
 
     def stored(self):
+        made = []
         for module in self.modules.values():
             for name, node in module.symbols.items():
                 owner = self.id((module, name)) if isinstance(node, ast.ClassDef) else None
@@ -643,7 +646,73 @@ class Project:
                     table = text(options.get("db_table")) or (f"{app}_{node.name.lower()}" if app else None)
                     line = options["db_table"].lineno if text(options.get("db_table")) else node.lineno
                 if table:
-                    self.link(owner, self.table(table, module, line, owner), "stored_in", module, line)
+                    key = self.table(table, module, line, owner)
+                    self.link(owner, key, "stored_in", module, line)
+                    if key:
+                        made.append(((module, name), key, bool(named)))
+        self.columns(made)
+
+    # --- columns, read from the model -----------------------------------------------------------
+
+    # What each outside base adds; a project base is read like the model itself.
+    BASE_COLUMNS = {"TimeStampedModel": [("created", "DateTimeField"), ("modified", "DateTimeField")], "SoftDeletableModel": [("is_removed", "BooleanField")],
+                    "StatusModel": [("status", "StatusField"), ("status_changed", "MonitorField")], "TimeFramedModel": [("start", "DateTimeField"), ("end", "DateTimeField")]}
+    RELATIONS = {"ForeignKey", "OneToOneField", "ParentalKey", "TreeForeignKey"}
+    MAX_COLUMNS = 200
+
+    def columns(self, made):
+        """Each model's columns on its table: name, type, primary key, and the table.column a foreign key points to; foreign keys also as links."""
+        tables = {(found[0].path, found[1]): key for found, key, _ in made}
+        for found, key, alchemy in made:
+            listed, refs = [], []
+            classes, outside = self.bases(found)
+            for one in reversed(classes):
+                node = self.node(one)
+                for item in node.body if isinstance(node, ast.ClassDef) else ():
+                    target = item.targets[0] if isinstance(item, ast.Assign) and len(item.targets) == 1 else item.target if isinstance(item, ast.AnnAssign) else None
+                    value = getattr(item, "value", None)
+                    if not isinstance(target, ast.Name) or not isinstance(value, ast.Call):
+                        continue
+                    kind = last(value.func)
+                    if alchemy and kind in ("Column", "mapped_column"):
+                        named = text(value.args[0]) if value.args else None
+                        kinds = [a for a in value.args if not text(a) and not is_call(a, "ForeignKey")]
+                        ref = next((text(a.args[0]) for a in value.args if is_call(a, "ForeignKey") and a.args and text(a.args[0])), None)
+                        pk = isinstance(argument(value, None, "primary_key"), ast.Constant) and argument(value, None, "primary_key").value is True
+                        listed.append([named or target.id, last(kinds[0]) if kinds else (ast.unparse(item.annotation) if isinstance(item, ast.AnnAssign) else ""), pk, ref])
+                        continue
+                    if not kind.endswith("Field") and kind not in self.RELATIONS or kind in ("ManyToManyField", "GenericRelation", "ParentalManyToManyField"):
+                        continue
+                    pk = isinstance(argument(value, None, "primary_key"), ast.Constant) and argument(value, None, "primary_key").value is True
+                    column = text(argument(value, None, "db_column"))
+                    ref = None
+                    if kind in self.RELATIONS:
+                        to = self.model(one[0], argument(value, 0, "to"), one) if argument(value, 0, "to") is not None else None
+                        to_key = tables.get((to[0].path, to[1])) if to else None
+                        to_field = text(argument(value, None, "to_field")) or "id"
+                        if to_key:
+                            ref = f"{self.nodes[to_key]['label']}.{to_field}"
+                            refs.append((to_key, f"{column or target.id + '_id'} → {to_field}", item.lineno, one[0]))
+                        column = column or f"{target.id}_id"
+                    size = argument(value, None, "max_length")
+                    listed.append([column or target.id, kind + (f"({size.value})" if isinstance(size, ast.Constant) else ""), pk, ref])
+            if not alchemy:
+                for base in outside:
+                    listed[:0] = [[name, kind, False, None] for name, kind in self.BASE_COLUMNS.get(base, ())]
+                if not any(column[2] for column in listed):
+                    listed.insert(0, ["id", "AutoField", True, None])
+            # A field written again in a subclass is the one kept.
+            seen, kept = set(), []
+            for column in reversed(listed):
+                if column[0] not in seen:
+                    seen.add(column[0])
+                    kept.append(column)
+            kept.reverse()
+            if kept:
+                self.nodes[key]["columns"] = kept[:self.MAX_COLUMNS]
+            for to_key, context, line, module in refs:
+                if to_key != key:
+                    self.link(key, to_key, "references", module, line, context)
 
     def code(self):
         signals, sent = defaultdict(list), []
@@ -788,7 +857,7 @@ class Project:
     def run(self):
         for step in (self.fastapi, self.dependencies, self.tables_of_routes, self.django, self.stored, self.code):
             step()
-        return {"nodes": list(self.nodes.values()), "links": list(self.links.values()), "calls": self.calls, "tasks": self.tasks}
+        return {"version": OUTPUT_VERSION, "nodes": list(self.nodes.values()), "links": list(self.links.values()), "calls": self.calls, "tasks": self.tasks}
 
 
 CODE_FILE = re.compile(r"\.(py|pyi|ts|tsx|mts|cts|js|jsx|mjs|cjs|java|kt|kts|scala|go|rs|rb|php|cs|swift|dart|vue|svelte)$", re.IGNORECASE)

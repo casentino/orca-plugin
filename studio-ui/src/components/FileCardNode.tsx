@@ -58,12 +58,12 @@ export function FileCardNode({ data }: NodeProps) {
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
   return (
     <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code) }}>
-      <div className="gs-file-card-head" data-tip={card.tables ? `테이블 ${name}${database ? ` · DB ${database}` : ''}${card.columns ? '' : '\n컬럼은 DB 구조를 읽으면(db_schema) 보입니다.'}` : card.file}>
+      <div className="gs-file-card-head" data-tip={card.tables ? `테이블 ${name}${database ? ` · DB ${database}` : ''}\n${card.columnsFrom === 'db' ? '컬럼은 DB에서 읽었습니다.' : card.columnsFrom === 'code' ? '컬럼은 코드의 모델에서 읽었습니다. 실제 DB와 다를 수 있습니다.' : '컬럼을 알 수 없습니다. 모델이 프로젝트 밖에 있으면 DB 구조를 읽으면(db_schema) 보입니다.'}` : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
           <span>
             {card.group && <b>{card.group} · </b>}
-            {card.tables ? `${database ? `DB ${database}` : '데이터베이스 모름'}${card.columnCount ? ` · 컬럼 ${card.columnCount}개` : ''}` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
+            {card.tables ? `${database ? `DB ${database}` : card.columnsFrom === 'code' ? '모델 기준' : 'DB 모름'}${card.columnCount ? ` · 컬럼 ${card.columnCount}개` : ''}` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
           </span>
         </div>
         {card.layer && (

@@ -413,7 +413,7 @@ test('a table shows the columns of its database where code shows comments, in a 
   await writeFile(SCHEMA_FILE,JSON.stringify({version:1,databases:{shop:{tables:{shop_order:[['id','bigint','PRI']],shop_item:[['id','bigint','PRI']]},references:[]},ops:{tables:{shop_order:[['id','int','PRI']]},references:[]}}}))
   try{
     const table=(name:string)=>({id:'table:'+name,label:name,file_type:'table',source_file:'src/a.py',source_location:'L1',community:0,_origin:'table'})
-    const made=async(name:string,label:string)=>{const p=await project(name,label);await writeFile(graphLocation(p.root).backend,JSON.stringify({nodes:[table('shop_order'),table('shop_item')],links:[{source:label,target:'table:shop_order',relation:'stored_in'},{source:label,target:'table:shop_item',relation:'stored_in'}],calls:[],tasks:{}}));return p}
+    const made=async(name:string,label:string)=>{const p=await project(name,label);await writeFile(graphLocation(p.root).backend,JSON.stringify({version:2,nodes:[table('shop_order'),table('shop_item')],links:[{source:label,target:'table:shop_order',relation:'stored_in'},{source:label,target:'table:shop_item',relation:'stored_in'}],calls:[],tasks:{}}));return p}
     const a=await made('pi','p'),h=await studioOver([a])
     assert.deepEqual(await h['graph.comments']({workspaceId:'pi',ids:['table:shop_order']}),{'table:shop_order':'DB shop · 컬럼 1개\nid bigint (PK)'},'the database holding most of its tables')
     const drawn=await h['graph.cards']({workspaceId:'pi',nodeId:'p',mode:'ego',depth:1})
@@ -502,4 +502,32 @@ test('the outside models are kept per project, checked, and removed with an empt
   const {id:merged}=await h['workspaces.merge']({workspaceIds:['sigma']}).catch(()=>({id:'merged:x'}))
   await assert.rejects(h['tables.map']({workspaceId:merged,model:'A',table:'b'}))
   assert.deepEqual(await h['tables.map']({workspaceId:'sigma',model:'AuditLog',table:''}),{pairs:{}})
+})
+test('a table has the columns its model declares, and its foreign keys point to other tables',async()=>{
+  const r=await analyse({
+    'shop/models.py':['from django.db import models','from model_utils.models import TimeStampedModel','class Base(models.Model):','    note = models.TextField(blank=True)','    class Meta:','        abstract = True',
+      'class User(models.Model):','    email = models.EmailField(max_length=120, unique=True)',
+      'class Order(Base, TimeStampedModel):','    code = models.CharField(max_length=40, primary_key=True)','    buyer = models.ForeignKey(User, on_delete=models.CASCADE, db_column="buyer")',
+      '    parent = models.ForeignKey("self", null=True, on_delete=models.SET_NULL)','    tags = models.ManyToManyField(User, related_name="+")','    objects = OrderManager()','    class Meta:','        db_table = "shop_order"',''].join('\n'),
+    'ledger/tables.py':['from sqlalchemy import Column, ForeignKey, Integer, String','class Entry(Base):','    __tablename__ = "ledger_entry"','    id = Column(Integer, primary_key=True)','    order_code = Column(String(40), ForeignKey("shop_order.code"))',''].join('\n')})
+  const table=(label:string)=>r.nodes.find((x:any)=>x.label===label)
+  assert.deepEqual(table('shop_order').columns,[['created','DateTimeField',false,null],['modified','DateTimeField',false,null],['note','TextField',false,null],
+    ['code','CharField(40)',true,null],['buyer','ForeignKey',false,'shop_user.id'],['parent_id','ForeignKey',false,'shop_order.id']],'a base before the model, a key of its own, many to many left out')
+  assert.deepEqual(table('shop_user').columns,[['id','AutoField',true,null],['email','EmailField(120)',false,null]],'an id when none is declared')
+  assert.ok(r.has('table:shop_order','references','table:shop_user'),'a foreign key between tables')
+  assert.equal(r.links.find((l:any)=>l.relation==='references').context,'buyer → id')
+  assert.deepEqual(table('ledger_entry').columns,[['id','Integer',true,null],['order_code','String',false,'shop_order.code']])
+})
+test('a backend file from an older version is written again once, so table cards get their columns',async()=>{
+  const p=await project('sigma','s'),location=graphLocation(p.root)
+  const files={'shop/models.py':'from django.db import models\nclass Order(models.Model):\n    code = models.CharField(max_length=8)\n','shop/views.py':'from shop.models import Order\ndef s():\n    Order.objects.all()\n'}
+  await put(p.root,files)
+  await writeFile(location.file,JSON.stringify(graphOf(files)))
+  // Written before tables had columns: no version.
+  await writeFile(location.backend,JSON.stringify({nodes:[{id:'table:shop_order',label:'shop_order',file_type:'table',source_file:'shop/models.py',source_location:'L2',community:0,_origin:'table'}],links:[{source:'shop/views.py:s',target:'table:shop_order',relation:'queries'}],calls:[],tasks:{}}))
+  const h=await studioOver([p])
+  const drawn=await h['graph.cards']({workspaceId:'sigma',nodeId:'shop/views.py:s',mode:'ego',depth:2})
+  const order=drawn.cards.find((c:any)=>c.file==='DB/shop_order')
+  assert.equal(order.columnsFrom,'code');assert.deepEqual(order.columns.map((c:any)=>c.name),['id','code'])
+  assert.match(await readFile(location.backend,'utf8'),/^\{"version": 2/)
 })
