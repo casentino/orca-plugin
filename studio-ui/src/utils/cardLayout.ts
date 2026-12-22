@@ -8,6 +8,15 @@ import { columnOf } from './columns.js';
 import { codeHeight, widthWith, type CodeMap } from './codeView.js';
 
 export const CARD_WIDTH = 296;
+/** A table's columns under its row: one line each, a few until opened, and a line to open the rest. */
+export const COLUMN_HEIGHT = 18;
+export const FEW_COLUMNS = 10;
+export const columnsShown = (card: FileCard, open: boolean): number => Math.min(card.columns?.length ?? 0, open ? Infinity : FEW_COLUMNS);
+const columnsHeight = (card: FileCard, open: boolean): number => {
+  const all = card.columns?.length ?? 0;
+  if (!all) return 0;
+  return (columnsShown(card, open) + ((card.columnCount ?? all) > FEW_COLUMNS ? 1 : 0)) * COLUMN_HEIGHT + 6;
+};
 export const HEAD_HEIGHT = 46;
 export const ROW_HEIGHT = 26;
 const FOOT_HEIGHT = 30;
@@ -86,8 +95,11 @@ export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comment
 export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number => {
   const strips = stripsOf(notes, comments);
   return HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING +
-    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0);
+    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0) + columnsHeight(card, open);
 };
+/** Where a table's columns start, from the top of its card: under its rows and what hangs under them. */
+export const columnsTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number =>
+  heightOf(card, open, notes, comments, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
 /** A card is wider while code is open in it. */
 export const widthOf = (card: FileCard, open: boolean, code: CodeMap = {}): number => widthWith(rowsOf(card, open), code, CARD_WIDTH);
 
@@ -112,6 +124,8 @@ export function wayThrough(result: CardsResult, id: string): Set<string> {
 
 /** From one project to another: a call to an address the other one answers. */
 export const API_COLOR = '#0d9488';
+/** A foreign key from one table to another. */
+export const KEY_COLOR = '#b45309';
 
 /** What a line ends at: the row itself, or the folded rest of its card. */
 function handles(result: CardsResult, opened: Set<string>): Map<string, string> {
@@ -133,12 +147,13 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
     const on = !lit || (lit.has(link.from) && lit.has(link.to));
     const known = edges.get(id);
     if (known && (known.on || !on)) continue;
-    const color = lit && on ? 'var(--gs-accent)' : link.relation === 'calls_api' ? API_COLOR : link.inferred ? 'var(--gs-inferred)' : 'var(--gs-muted)';
+    const key = link.relation === 'references';
+    const color = lit && on ? 'var(--gs-accent)' : link.relation === 'calls_api' ? API_COLOR : key ? KEY_COLOR : link.inferred ? 'var(--gs-inferred)' : 'var(--gs-muted)';
     edges.set(id, {
       id, on, source: link.fromFile, target: link.toFile, sourceHandle: `out:${source}`, targetHandle: `in:${target}`,
       zIndex: lit && on ? 2 : 0,
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
-      style: { stroke: color, strokeWidth: (lit && on) || link.relation === 'calls_api' ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: link.inferred && link.relation !== 'calls_api' ? '5 4' : undefined }
+      style: { stroke: color, strokeWidth: (lit && on) || link.relation === 'calls_api' ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: key ? '2 3' : link.inferred && link.relation !== 'calls_api' ? '5 4' : undefined }
     });
   }
   for (const link of result.inner) {

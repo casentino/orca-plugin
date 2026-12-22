@@ -1,7 +1,7 @@
 // Written for this plugin: one file in the call drawing, with a connection point on every row.
 import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
 import { ArrowLeft, ArrowRight, Braces, ChevronUp, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
-import { MORE, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
+import { FEW_COLUMNS, MORE, columnsShown, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
 import { codeHeight, type CodeView } from '../utils/codeView.js';
 import { CommentStrip, NoteStrip } from './NoteEditor.js';
 
@@ -50,19 +50,20 @@ export function FileCardNode({ data }: NodeProps) {
   const own = fileNodeOf(card);
   const edit = (id: string, label: string) => (e: React.MouseEvent) => onEditNote(id, label, { x: e.clientX, y: e.clientY });
   const parts = card.file.split('/');
-  // The tables card is no file: it is named after its database.
-  const name = card.tables ? (parts.length > 1 ? parts.slice(1).join('/') : '데이터베이스 모름') : parts.pop() ?? card.file;
+  // A table's card is no file: `DB/<database>/<table>`, or `DB/<table>` when its database is not known.
+  const name = card.tables ? (parts.at(-1) ?? card.file) : parts.pop() ?? card.file;
+  const database = card.database ?? (card.tables && parts.length > 2 ? parts[1] : null);
   const color = layerColor(card.layer);
   const owner = ownerOf(card);
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
   return (
     <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code) }}>
-      <div className="gs-file-card-head" data-tip={card.tables ? '코드가 쓰는 테이블을 데이터베이스마다 한 카드에 모았습니다.' : card.file}>
+      <div className="gs-file-card-head" data-tip={card.tables ? `테이블 ${name}${database ? ` · DB ${database}` : ''}${card.columns ? '' : '\n컬럼은 DB 구조를 읽으면(db_schema) 보입니다.'}` : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
           <span>
             {card.group && <b>{card.group} · </b>}
-            {card.tables ? `테이블 ${card.rows.length + card.more.length}개` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
+            {card.tables ? `${database ? `DB ${database}` : '데이터베이스 모름'}${card.columnCount ? ` · 컬럼 ${card.columnCount}개` : ''}` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
           </span>
         </div>
         {card.layer && (
@@ -121,6 +122,23 @@ export function FileCardNode({ data }: NodeProps) {
           <button type="button" className="nodrag gs-file-card-more" data-tip={open ? '중요한 것만 남기고 접습니다.' : '이 파일에서 이어지는 나머지 코드도 보여줍니다.'} onClick={() => onToggleRows(card.file)}>
             {open ? '접기' : `+ ${card.more.length}개`}
           </button>
+        </div>
+      )}
+      {card.columns && card.columns.length > 0 && (
+        <div className="gs-table-columns">
+          {card.columns.slice(0, columnsShown(card, open)).map((column) => (
+            <div key={column.name} className="gs-table-column" data-tip={`${column.name} ${column.type}${column.pk ? '\n기본 키' : ''}${column.ref ? `\n외래 키 → ${column.ref}` : ''}`}>
+              <b className={column.pk ? 'gs-key gs-key--pk' : column.ref ? 'gs-key gs-key--fk' : 'gs-key'}>{column.pk ? 'PK' : column.ref ? 'FK' : ''}</b>
+              <span>{column.name}</span>
+              <em>{column.ref ? `→ ${column.ref}` : column.type}</em>
+            </div>
+          ))}
+          {(card.columnCount ?? card.columns.length) > FEW_COLUMNS && (
+            <button type="button" className="nodrag gs-table-column gs-table-column--more" data-tip={open ? '앞의 컬럼만 남깁니다.' : '컬럼을 모두 봅니다.'} onClick={() => onToggleRows(card.file)}>
+              {open ? '접기' : `+ 컬럼 ${(card.columnCount ?? card.columns.length) - FEW_COLUMNS}개`}
+              {open && (card.columnCount ?? 0) > card.columns.length && ` (앞 ${card.columns.length}개만)`}
+            </button>
+          )}
         </div>
       )}
       {card.further && (

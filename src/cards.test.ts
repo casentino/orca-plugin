@@ -68,17 +68,21 @@ test('a page of one project is drawn through shared code to the code of another 
   const unitOf=(f:string)=>f.startsWith('api/')?'pay':f.includes('/pages/')?'/pay':null
   assert.deepEqual(e.linkedTo(['pay'],unitOf),[{unit:'/pay',count:1}]);assert.deepEqual(e.linkedTo(['/pay'],unitOf).map((x:any)=>x.unit),['pay'])
 })
-test('tables the drawn code uses are gathered on a card of their own for each database, past the cards counted',()=>{
+test('each table the drawn code uses is a card of its own, past the cards counted, with foreign keys between them',()=>{
   const g=graph()
   g.nodes.push({...n('table:shop_order','shop_order','orders/models.py',3),file_type:'table',database:'shop'} as any,{...n('table:audit','audit_log','orders/services.py',2),file_type:'table'} as any)
-  g.links.push(link('order','table:shop_order','stored_in'),link('save','table:audit','queries'),link('load','table:shop_order','queries'))
+  g.nodes.push({...n('table:shop_user','shop_user','orders/models.py',9),file_type:'table',database:'shop'} as any,{...n('table:alone','alone','orders/models.py',12),file_type:'table',database:'shop'} as any)
+  g.links.push(link('order','table:shop_order','stored_in'),link('save','table:audit','queries'),link('load','table:shop_order','queries'),link('load','table:shop_user','queries'),
+    link('table:shop_order','table:shop_user','references'),link('table:shop_order','table:alone','references'))
   const r=(createEngine(g,{hideTests:true}) as any).cards({nodeId:'service',depth:2})
-  const db=card(r,'DB/shop')
+  const db=card(r,'DB/shop/shop_order')
   assert.equal(db.tables,true);assert.equal(db.layer,'DB 테이블');assert.equal(db.group,null)
   assert.deepEqual(db.rows.map((x:any)=>x.id),['table:shop_order'])
-  assert.deepEqual(card(r,'DB').rows.map((x:any)=>x.id),['table:audit'],'a table of no known database')
-  assert.ok(r.links.some((l:any)=>l.from==='load'&&l.toFile==='DB/shop'))
-  assert.ok(r.links.some((l:any)=>l.from==='order'&&l.fromFile==='orders/models.py'&&l.toFile==='DB/shop'),'the model and its table are drawn apart')
+  assert.deepEqual(card(r,'DB/audit_log').rows.map((x:any)=>x.id),['table:audit'],'a table of no known database')
+  assert.ok(r.links.some((l:any)=>l.from==='load'&&l.toFile==='DB/shop/shop_order'))
+  assert.ok(r.links.some((l:any)=>l.from==='order'&&l.fromFile==='orders/models.py'&&l.toFile==='DB/shop/shop_order'),'the model and its table are drawn apart')
+  assert.ok(r.links.some((l:any)=>l.from==='table:shop_order'&&l.to==='table:shop_user'&&l.relation==='references'),'a foreign key between drawn tables')
+  assert.equal(card(r,'DB/shop/alone'),undefined,'a table only a foreign key reaches is not drawn')
   // The model file keeps its own card without the table.
   assert.equal(card(r,'orders/models.py').rows.some((x:any)=>x.id.startsWith('table:')),false)
 })
@@ -88,12 +92,12 @@ test('every table the drawn code uses is drawn, through code left out too, and a
     {...n('table:t','shop_order','api/models.py'),file_type:'table',database:'shop'} as any,{...n('table:far','far_away','api/models.py'),file_type:'table'} as any],
     links:[link('view','svc'),link('svc','repo'),link('repo','table:t','queries'),link('view','util'),link('util','table:far','queries')]})
   const r=e.cards({mode:'community',groups:[{name:'api',files:new Set(['api/views.py','api/services.py'])}]})
-  assert.ok(card(r,'DB/shop'),'a domain drawing has its tables')
+  assert.ok(card(r,'DB/shop/shop_order'),'a domain drawing has its tables')
   const way=r.links.find((l:any)=>l.from==='svc'&&l.to==='table:t')
   assert.equal(way.inferred,true,'through code not drawn: a dashed line')
   assert.ok(r.links.some((l:any)=>l.from==='view'&&l.to==='table:far'))
   const near=e.cards({nodeId:'view',depth:1})
-  assert.deepEqual(near.cards.map((c:any)=>c.file).filter((f:string)=>f.startsWith('DB')).sort(),['DB','DB/shop'],'past the depth asked for')
+  assert.deepEqual(near.cards.map((c:any)=>c.file).filter((f:string)=>f.startsWith('DB')).sort(),['DB/far_away','DB/shop/shop_order'],'past the depth asked for')
   const direct=e.cards({nodeId:'repo',depth:1}).links.find((l:any)=>l.to==='table:t')
   assert.equal(direct.inferred,false);assert.equal(direct.times,1,'a direct line is not counted twice')
   assert.equal(r.links.filter((l:any)=>l.to==='table:t').length,1,'one line to a table reached through code left out, from the nearest')

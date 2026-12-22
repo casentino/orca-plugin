@@ -1638,3 +1638,104 @@ span.gs-flow-fold {
   background: var(--gs-surface-2);
   color: var(--gs-muted);
 }
+
+/* A saved view being changed: which one, and its save and cancel. */
+.gs-saved-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-block-end: 1px solid color-mix(in srgb, var(--gs-accent) 45%, var(--gs-border));
+  background: color-mix(in srgb, var(--gs-accent) 14%, var(--gs-surface));
+  color: var(--gs-fg);
+  font-size: 12.5px;
+}
+.gs-saved-edit-bar > svg {
+  flex: none;
+  color: var(--gs-accent);
+}
+.gs-saved-edit-bar-text {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-saved-edit-bar-text small {
+  margin-inline-start: 6px;
+  color: var(--gs-muted);
+}
+.gs-saved-body-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.gs-saved-body-label small {
+  margin-inline-start: 6px;
+  font-weight: 400;
+  color: var(--gs-muted);
+}
+.gs-saved-body {
+  font-family: var(--gs-font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* A table's columns under its row, as in an ERD. One line is COLUMN_HEIGHT in cardLayout.ts. */
+.gs-table-columns {
+  box-sizing: border-box;
+  /* With the line above, 6px in all, as columnsHeight counts. */
+  padding-block: 3px 2px;
+  border-block-start: 1px solid var(--gs-border);
+  background: color-mix(in srgb, #b45309 5%, var(--gs-surface));
+}
+.gs-table-column {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  block-size: 18px;
+  padding-inline: 10px;
+  font-family: var(--gs-font-mono);
+  font-size: 11px;
+  color: var(--gs-fg);
+}
+.gs-table-column > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-table-column > em {
+  margin-inline-start: auto;
+  flex: none;
+  max-inline-size: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-style: normal;
+  color: var(--gs-muted);
+}
+.gs-key {
+  flex: none;
+  inline-size: 18px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--gs-muted);
+}
+.gs-key--pk {
+  color: #d97706;
+}
+.gs-key--fk {
+  color: #b45309;
+}
+.gs-table-column--more {
+  border: 0;
+  background: none;
+  color: var(--gs-muted);
+  font-family: inherit;
+  cursor: pointer;
+}
+.gs-table-column--more:hover {
+  background: var(--gs-surface-2);
+}

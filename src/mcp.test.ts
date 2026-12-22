@@ -26,7 +26,7 @@ async function setup(options:any={}){
       'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
       'views.list':async({project}:any)=>[{id:'saved-0001',name:'checkout flow '+(project??'everywhere'),memo:'m',lens:'flow',createdAt:1,updatedAt:2}],
-      'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project'}}),
+      'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',memo:'m',project:paths.feat,projectName:'checkout flow project',view:{lens:'dag',dagMode:'ego',dagFocusNodeId:'only',dagStartIds:['only'],dagTargetNodeId:null,pinned:[{id:'only',label:'x'}],cards:null}}}),
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.update':async(input:any)=>{calls.push({update:input});return {ok:true}},
       'views.remove':async(input:any)=>{calls.push({remove:input});return {ok:true}},
@@ -217,6 +217,24 @@ test('a saved view is replaced by its id, renamed, and deleted once the person a
     assert.equal(calls.find((c:any)=>c.save).save.id,'saved-0001')
     assert.deepEqual(json(await call('views_update',{id:'saved-0001',memo:'new memo'})),{ok:true,id:'saved-0001'})
     assert.deepEqual(calls.find((c:any)=>c.update).update,{id:'saved-0001',memo:'new memo'})
+    calls.length=0
+    await call('views_update',{id:'saved-0001',text:'# hand written'})
+    assert.deepEqual(calls.find((c:any)=>c.update).update,{id:'saved-0001',text:'# hand written'},'the text alone')
+    calls.length=0
+    const changed=json(await call('views_update',{id:'saved-0001',add_starts:['a_fn'],remove_pins:['only'],mode:'blast',columns:true,name:'renamed'}))
+    assert.equal(changed.ok,true)
+    const {save}=calls.find((c:any)=>c.save)
+    assert.equal(save.id,'saved-0001');assert.equal(save.name,'renamed');assert.equal(save.memo,'m');assert.equal(save.workspaceId,'f')
+    assert.deepEqual(save.view.dagStartIds,['only','a_fn']);assert.equal(save.view.dagMode,'blast');assert.deepEqual(save.view.pinned,[]);assert.equal(save.view.cards.columns,true)
+    assert.equal(calls.some((c:any)=>c.update),false,'name goes with the drawing')
+    calls.length=0
+    assert.match((await call('views_update',{id:'saved-0001',remove_starts:['only']})).text,/at least one start/)
+    assert.equal(calls.some((c:any)=>c.save),false)
+    await call('views_update',{id:'saved-0001',remove_starts:['only'],add_starts:['a_fn']})
+    const again=calls.find((c:any)=>c.save).save.view
+    assert.deepEqual(again.dagStartIds,['a_fn']);assert.equal(again.dagFocusNodeId,'a_fn','the drawing starts at what is left')
+    assert.match((await call('views_update',{id:'saved-0001',mode:'path'})).text,/path needs/)
+    calls.length=0
     assert.match((await call('views_delete',{id:'saved-0001'})).text,/allow/)
     const [asked]=await pendingApprovals(undefined,state)
     assert.match(asked.what,/checkout flow/)

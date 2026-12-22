@@ -1,6 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { RepoBox } from './repos.js';
-import { HEAD_HEIGHT, MORE, ROW_HEIGHT, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
+import { COLUMN_HEIGHT, FEW_COLUMNS, HEAD_HEIGHT, MORE, ROW_HEIGHT, columnsShown, columnsTop, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
 import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
 import { CODE_HEAD, CODE_LINE, CODE_SHOWN, codeHeight, type CodeMap } from './codeView.js';
 
@@ -60,8 +60,13 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
       return `<text x="12" y="${middle + 4}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, 42))}</text>${under(middle + ROW_HEIGHT / 2, row.id)}`;
     });
     if (own) rows.unshift(under(HEAD_HEIGHT, own));
+    // A table's columns, under its rows and the line that opens the rest.
+    const below = columnsTop(card, open, notes, comments, code);
+    const columns = (card.columns ?? []).slice(0, columnsShown(card, open)).map((column, i) =>
+      `<text x="12" y="${below + 3 + (i + 1) * COLUMN_HEIGHT - 5}" font-family="monospace" font-size="10.5" fill="#0f172a">${escapeXml(`${column.pk ? 'PK ' : column.ref ? 'FK ' : '   '}${column.name}  ${column.ref ? `→ ${column.ref}` : column.type}`.slice(0, Math.floor((width - 24) / 6.4)))}</text>`);
+    if ((card.columnCount ?? 0) > FEW_COLUMNS && !open) columns.push(`<text x="12" y="${below + 3 + (columns.length + 1) * COLUMN_HEIGHT - 5}" font-family="sans-serif" font-size="10" fill="#64748b">+ 컬럼 ${(card.columnCount ?? 0) - FEW_COLUMNS}개</text>`);
     const more = card.more.length && !open ? `<text x="12" y="${(middles.get(MORE) ?? 0) + 4}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
-    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${width}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${width}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${width - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}</g>`;
+    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${width}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${width}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${width - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}${columns.join('')}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#f8fafc" />${repos.join('')}${lines.join('')}${cards.join('')}</svg>`;
 }

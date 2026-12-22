@@ -36,7 +36,11 @@ const TOOLS = {
     properties:{project, id:str('Id from views_list, to replace that view'), name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), nodes:{type:'array', items:{type:'string'}, description:'Several symbols to start at, drawn together (ego or blast)'}, up:{type:'boolean'}, to:str('Second symbol, for a path'),
       mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
       pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer, screens on the left to DB tables on the right (tables are always last)'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
-  views_update:{description:'Renames a saved view or changes its memo; what it shows stays. To change what it shows, views_save with its id.', properties:{id:str('Id from views_list'), name:str('New name'), memo:str('New memo')}, required:['id']},
+  views_update:{description:'Changes a saved view in place. name, memo and text (its markdown body, as views_read shows under the memo) change only those. The drawing changes in parts: add_starts and remove_starts (call drawing starts), add_pins and remove_pins, mode, to (path end; empty clears it) and columns; the text is then written again for the new drawing. To replace the whole view, views_save with its id.',
+    properties:{id:str('Id from views_list'), name:str('New name'), memo:str('New memo'), text:str('New markdown body; replaces the text written for the view'),
+      add_starts:{type:'array', items:{type:'string'}, description:'Symbols to draw from as well (call drawing)'}, remove_starts:{type:'array', items:{type:'string'}, description:'Symbols to stop drawing from'},
+      add_pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, remove_pins:{type:'array', items:{type:'string'}, description:'Symbols to unpin'},
+      mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, to:str('Path end; empty clears it'), columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer'}}, required:['id']},
   views_delete:{description:'Deletes a saved view. The person allows it in the Graph Studio window first; call again with the same id until it answers.', properties:{id:str('Id from views_list')}, required:['id']},
   tables_map:{description:'Models from a package outside the project (an audit log model from a shared library, say) and the table each is stored in, so the code that uses one is drawn to that table. With model and table, adds or changes one pair; empty table removes it; without model, lists them. Takes effect on the next sync (graph_sync). One project, not a merged set.',
     properties:{project, model:str('Class name as imported (AuditLog), or its dotted import path'), table:str('Table name; empty removes the pair')}},
@@ -228,9 +232,33 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         return {...await h['views.save']({workspaceId:row.id, ...(args.id && {id:String(args.id)}), name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
       }
       case 'views_update': {
-        const id = String(args.id);
-        await h['views.update']({id, ...(args.name !== undefined && {name:String(args.name)}), ...(args.memo !== undefined && {memo:String(args.memo)})});
-        return {ok:true, id};
+        const id = String(args.id), list = key => [args[key] ?? []].flat().map(String);
+        const drawing = ['add_starts', 'remove_starts', 'add_pins', 'remove_pins'].some(key => list(key).length) || args.mode !== undefined || args.to !== undefined || args.columns !== undefined;
+        let warnings = [];
+        if (drawing) {
+          // The drawing is changed where it is open now: its project, or its projects merged again.
+          const {workspaceId, entry} = await h['views.open']({id}), v = structuredClone(entry.view ?? {});
+          const ids = async key => { const found = []; for (const one of list(key)) found.push(await symbol(workspaceId, one)); return found; };
+          if (args.mode !== undefined && !['ego', 'blast', 'path', 'community'].includes(args.mode)) throw fail('mode is one of ego, blast, path, community.');
+          if ((list('add_starts').length || list('remove_starts').length || args.mode !== undefined || args.to !== undefined || args.columns !== undefined) && v.lens !== 'dag') throw fail('add_starts, remove_starts, mode, to and columns change a call drawing (lens dag); this view is not one.');
+          const gone = new Set(await ids('remove_starts'));
+          v.dagStartIds = [...new Set([...(v.dagStartIds ?? []).filter(x => !gone.has(x)), ...await ids('add_starts')])];
+          if (gone.has(v.dagFocusNodeId)) v.dagFocusNodeId = v.dagStartIds[0] ?? null;
+          if (!v.dagFocusNodeId && v.dagStartIds.length) v.dagFocusNodeId = v.dagStartIds[0];
+          if (args.mode !== undefined) v.dagMode = args.mode;
+          if (args.to !== undefined) v.dagTargetNodeId = args.to ? await symbol(workspaceId, String(args.to)) : null;
+          if (args.to !== undefined && v.cards) v.cards = {...v.cards, targetNodeId:v.dagTargetNodeId ?? ''};
+          if (args.columns !== undefined) v.cards = {depth:null, includeInferred:true, targetNodeId:v.dagTargetNodeId ?? '', entryIds:[], expanded:[], opened:[], ...v.cards, columns:args.columns === true};
+          if (v.dagMode === 'path' && !(v.dagFocusNodeId && v.dagTargetNodeId)) throw fail('A path needs a start and to.');
+          if ((v.dagMode === 'ego' || v.dagMode === 'blast') && !v.dagFocusNodeId) throw fail('The drawing needs at least one start: add_starts before removing the last.');
+          const unpin = new Set(await ids('remove_pins')), pinned = (v.pinned ?? []).filter(p => !unpin.has(p.id));
+          for (const pin of await ids('add_pins')) if (!pinned.some(p => p.id === pin)) pinned.push({id:pin, label:(await h['graph.nodeDetail']({workspaceId, id:pin}))?.label ?? pin});
+          v.pinned = pinned;
+          ({warnings = []} = await h['views.save']({workspaceId, id, name:String(args.name ?? entry.name), memo:String(args.memo ?? entry.memo ?? ''), view:v}));
+        }
+        if (args.text !== undefined || (!drawing && (args.name !== undefined || args.memo !== undefined)))
+          await h['views.update']({id, ...(args.name !== undefined && {name:String(args.name)}), ...(args.memo !== undefined && {memo:String(args.memo)}), ...(args.text !== undefined && {text:String(args.text)})});
+        return {ok:true, id, ...(warnings.length && {warnings})};
       }
       case 'views_delete': {
         const id = String(args.id), {entry} = await h['views.get']({id});

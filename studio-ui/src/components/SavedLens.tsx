@@ -1,6 +1,6 @@
 // Written for this plugin: every saved view from every project in one list, to read, reopen, rename or remove.
 import { useEffect, useMemo, useState } from 'react';
-import { FolderOpen, Pencil, Search, StickyNote, Trash2 } from 'lucide-react';
+import { FolderOpen, Pencil, PencilRuler, Search, StickyNote, Trash2 } from 'lucide-react';
 import type { HostBridge, SavedViewInfo } from './../protocol';
 import { filterSaved, pickSaved } from '../utils/saved.js';
 import type { OrphanNote } from '../utils/notes.js';
@@ -13,6 +13,8 @@ interface SavedLensProps {
   /** The saved view on screen, if any. */
   currentId: string | null;
   onOpen: (id: string) => void;
+  /** Opens the view to change its drawing, then save it back. */
+  onEdit: (id: string) => void;
   /** A name or memo changed, or the view was removed. */
   onChanged: (id: string, info: SavedViewInfo | null) => void;
   onToast: (message: string) => void;
@@ -45,7 +47,7 @@ function LostNotes({ orphans, onRemove }: { orphans: OrphanNote[]; onRemove: (ke
   );
 }
 
-export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orphans, onRemoveOrphan }: SavedLensProps) {
+export function SavedLens({ bridge, currentId, onOpen, onEdit, onChanged, onToast, orphans, onRemoveOrphan }: SavedLensProps) {
   const [list, setList] = useState<SavedViewInfo[] | null>(null);
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('');
@@ -54,6 +56,9 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [memo, setMemo] = useState('');
+  // The text written for the view, under its memo: it can be written over by hand.
+  const [body, setBody] = useState('');
+  const [bodyDraft, setBodyDraft] = useState('');
   const [confirming, setConfirming] = useState(false);
 
   // Read again quietly: a failure then keeps what is listed.
@@ -94,12 +99,16 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
     setEditing(false);
     setConfirming(false);
     setText('');
+    setBody('');
     if (!item) return;
     let current = true;
     void bridge
       .request('views.get', { id: item.id })
       .then(({ markdown }) => {
-        if (current) setText(markdown.replace(MARK, '').replace(/^# .*\n/, '').trim());
+        if (!current) return;
+        setText(markdown.replace(MARK, '').replace(/^# .*\n/, '').trim());
+        const at = markdown.indexOf(MARK);
+        setBody(at < 0 ? '' : markdown.slice(at + MARK.length).trim());
       })
       .catch(() => {
         if (current) setText('');
@@ -112,7 +121,7 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
   const saveEdit = async (): Promise<void> => {
     if (!item) return;
     try {
-      await bridge.request('views.update', { id: item.id, name: name.trim(), memo });
+      await bridge.request('views.update', { id: item.id, name: name.trim(), memo, ...(bodyDraft !== body && { text: bodyDraft }) });
       onChanged(item.id, { ...item, name: name.trim(), memo, updatedAt: Date.now() });
       setEditing(false);
       load();
@@ -201,11 +210,15 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
             <div className="gs-saved-edit">
               <input className="gs-save-name" value={name} maxLength={200} aria-label="이름" onChange={(e) => setName(e.target.value)} />
               <textarea className="gs-save-memo" value={memo} rows={6} aria-label="메모" placeholder="파악한 내용 메모" onChange={(e) => setMemo(e.target.value)} />
+              <label className="gs-saved-body-label" htmlFor="gs-saved-body">
+                글 <small>흐름·코드 설명. 고쳐 두면 그림을 다시 저장할 때까지 그대로 남습니다.</small>
+              </label>
+              <textarea id="gs-saved-body" className="gs-save-memo gs-saved-body" value={bodyDraft} rows={16} aria-label="글" spellCheck={false} onChange={(e) => setBodyDraft(e.target.value)} />
               <div className="gs-save-actions">
                 <button type="button" className="gs-btn" data-tip="고치지 않고 돌아갑니다." onClick={() => setEditing(false)}>
                   취소
                 </button>
-                <button type="button" className="gs-btn gs-btn--primary" disabled={!name.trim()} data-tip="이름과 메모만 바꿉니다. 저장한 화면은 그대로입니다." onClick={() => void saveEdit()}>
+                <button type="button" className="gs-btn gs-btn--primary" disabled={!name.trim()} data-tip="이름, 메모, 글을 바꿉니다. 그림은 그대로입니다." onClick={() => void saveEdit()}>
                   저장
                 </button>
               </div>
@@ -226,15 +239,25 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
                 <button
                   type="button"
                   className="gs-btn"
-                  data-tip="이름과 메모를 고칩니다."
+                  data-tip="그 화면을 열어 탭, 시작점, 핀, 펼친 카드를 바꾼 뒤 위의 「변경 저장」으로 이 저장에 덮어씁니다."
+                  onClick={() => onEdit(item.id)}
+                >
+                  <PencilRuler size={13} aria-hidden="true" />
+                  <span>그림 수정</span>
+                </button>
+                <button
+                  type="button"
+                  className="gs-btn"
+                  data-tip="이름, 메모, 글을 고칩니다."
                   onClick={() => {
                     setName(item.name);
                     setMemo(item.memo);
+                    setBodyDraft(body);
                     setEditing(true);
                   }}
                 >
                   <Pencil size={13} aria-hidden="true" />
-                  <span>고치기</span>
+                  <span>글 수정</span>
                 </button>
                 <button
                   type="button"
@@ -249,7 +272,7 @@ export function SavedLens({ bridge, currentId, onOpen, onChanged, onToast, orpha
               </div>
             </header>
           )}
-          <pre className="gs-saved-text">{text}</pre>
+          {!editing && <pre className="gs-saved-text">{text}</pre>}
         </section>
       )}
     </div>

@@ -56,6 +56,16 @@ export function withSchema(backend, schema) {
   return {...backend, nodes, links:[...(backend.links ?? []), ...links]};
 }
 
+/** A table's columns for its card in a drawing: name, type, PK, and the table.column a foreign key points to. Without a known database, the first that has the table. */
+export const MAX_CARD_COLUMNS = 80;
+export function tableColumns(name, database, schema) {
+  const [found, value] = Object.entries(schema?.databases ?? {}).find(([d, v]) => (!database || d === database) && Object.hasOwn(v.tables, name)) ?? [];
+  if (!found) return null;
+  const refs = new Map(value.references.filter(([table]) => table === name).map(([, column, toDatabase, toTable, toColumn]) => [column, `${toDatabase === found ? '' : `${toDatabase}.`}${toTable}.${toColumn}`]));
+  const all = value.tables[name];
+  return {database:found, count:all.length, list:all.slice(0, MAX_CARD_COLUMNS).map(([column, type, key]) => ({name:column, type, pk:key === 'PRI', ref:refs.get(column) ?? null}))};
+}
+
 /** A table's columns, for where code shows its comment. Without a known database, each one that has the table. */
 export function tableComment(name, database, schema) {
   const list = Object.entries(schema?.databases ?? {}).filter(([d, value]) => (!database || d === database) && Object.hasOwn(value.tables, name));

@@ -447,6 +447,13 @@ export interface CardRow {
   addresses: string[];
   picked?: boolean;
 }
+export interface TableColumn {
+  name: string;
+  type: string;
+  pk: boolean;
+  /** The `table.column` a foreign key points to. */
+  ref: string | null;
+}
 export interface FileCard {
   /** The file's own node, or its first row when the graph has none. */
   id: string;
@@ -457,8 +464,12 @@ export interface FileCard {
   focus: boolean;
   /** Files one step further on that are not drawn. */
   further: { up?: number; down?: number } | null;
-  /** The tables of one database, gathered from the files that name them. */
+  /** One table, as in an ERD: its row is the table, named `DB/<database>/<table>`. */
   tables?: boolean;
+  /** The table's columns, when the database was read: at most 80 of `columnCount`. */
+  columns?: TableColumn[];
+  columnCount?: number;
+  database?: string;
   rows: CardRow[];
   more: CardRow[];
 }
@@ -660,10 +671,11 @@ export interface GraphifyRpcMap {
   };
   'views.save': {
     input: { workspaceId: string; id?: string; name: string; memo: string; view: SavedView };
-    output: { id: string };
+    output: { id: string; warnings?: string[] };
   };
   'views.update': {
-    input: { id: string; name: string; memo: string };
+    /** `text` replaces the text written for the view, under its memo. */
+    input: { id: string; name: string; memo: string; text?: string };
     output: { ok: boolean };
   };
   'views.remove': {

@@ -17,7 +17,7 @@ import {createEngine} from './engine.mjs';
 import {FEATURES_VERSION,createFeatures} from './features.mjs';
 import {WEB_VERSION,webCalls} from './web.mjs';
 import {MERGED_FILE,NOTES_FOLDER,SAVED_FOLDER,SCHEMA_FILE,TAB_FOLDER,graphLocation,home as DATA_HOME,mergedView,readableGraph} from './location.mjs';
-import {joinSchema,readMysql,schemaSummary,tableComment,withSchema} from './database.mjs';
+import {joinSchema,readMysql,schemaSummary,tableColumns,tableComment,withSchema} from './database.mjs';
 import {exists,lacking,matchNames,nameCommunities,readValues,runTool,single,toolNamed,writeView} from './tools.mjs';
 
 
@@ -395,7 +395,16 @@ export function createStudio({host, log = () => {}}) {
     const {engine} = await engineOf(workspaceId);
     const ids = Array.isArray(unitIds) && request.mode === 'community' ? unitIds.map(String) : [];
     const features = ids.length ? await cachedFeatures(workspaceId) : null, groups = ids.map(id => features.groupOf(id)).filter(Boolean);
-    return engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], nodeIds:Array.isArray(nodeIds) ? nodeIds.map(String) : undefined, groups:groups.length ? groups : undefined});
+    const drawn = engine.cards({...request, expanded:Array.isArray(request.expanded) ? request.expanded.map(String) : [], nodeIds:Array.isArray(nodeIds) ? nodeIds.map(String) : undefined, groups:groups.length ? groups : undefined});
+    // A table's card lists its columns, when the database was read (db_schema).
+    const tables = drawn?.cards.filter(card => card.tables) ?? [];
+    const schema = tables.length ? await readSchemaFile() : null;
+    if (schema) for (const card of tables) {
+      const table = engine.node(card.rows[0]?.id ?? card.id);
+      const columns = table && tableColumns(table.label, table.database, schema);
+      if (columns) Object.assign(card, {columns:columns.list, columnCount:columns.count, database:columns.database});
+    }
+    return drawn;
   });
   handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
   // In a merged view a unit also uses what it reaches in the other projects through an address; without the merged graph (too big), only its own project's.
@@ -675,10 +684,14 @@ export function createStudio({host, log = () => {}}) {
     const before = id ? await readSaved(SAVED_FOLDER, String(id)) : null;
     if (id && !before) throw fail('That saved view is gone', 'invalid_params');
     if (before && before.entry.project !== place.project) throw fail('다른 프로젝트에서 저장한 화면이라 덮어쓸 수 없습니다. 새로 저장해 주세요.', 'invalid_params');
-    const entry = {id:before ? before.entry.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
+    const {textEdited, ...earlier} = before?.entry ?? {};
+    const entry = {id:before ? earlier.id : newSavedId(), name:title, memo:String(memo ?? '').slice(0, 20_000), createdAt:before?.entry.createdAt ?? now, updatedAt:now,
       project:place.project, projectName:place.name, roots:place.roots, lens:view.lens ?? null, view, commit:place.root ? await head(place.root) : null};
     await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + await viewText(workspaceId, place, entry));
-    return {id:entry.id, ...await savedLimits(workspaceId, view)};
+    const limits = await savedLimits(workspaceId, view);
+    // The text follows the drawing: one written by hand gives way to the new drawing's.
+    if (textEdited) limits.warnings = [...(limits.warnings ?? []), '손으로 고친 글은 바뀐 그림에 맞춰 새로 적었습니다.'];
+    return {id:entry.id, ...limits};
   });
   // Everything picked is saved; what the drawing or the text leaves out, or what the graph does not have, is said.
   async function savedLimits(workspaceId, view) {
@@ -692,11 +705,14 @@ export function createStudio({host, log = () => {}}) {
     return warnings.length ? {warnings} : {};
   }
   // A new name or memo; what the view shows stays as saved.
-  handle('views.update', async ({id, name, memo}) => {
+  // Name, memo and the text written for the view; `text` replaces that text, which stays until the drawing is saved again.
+  const MAX_VIEW_TEXT = 200_000;
+  handle('views.update', async ({id, name, memo, text}) => {
     const {entry: before, markdown} = await savedEntry(id), title = String(name ?? before.name).trim().slice(0, 200);
     if (!title) throw fail('Give it a name', 'invalid_params');
-    const {v, ...rest} = before, entry = {...rest, name:title, memo:String(memo ?? before.memo ?? '').slice(0, 20_000), updatedAt:Date.now()};
-    const at = markdown.indexOf(TEXT_MARK), shown = at < 0 ? '' : markdown.slice(at + TEXT_MARK.length).replace(/^\n+/, '');
+    if (text !== undefined && String(text).length > MAX_VIEW_TEXT) throw fail(`글은 ${MAX_VIEW_TEXT.toLocaleString()}자까지 적을 수 있습니다.`, 'invalid_params');
+    const {v, ...rest} = before, entry = {...rest, name:title, memo:String(memo ?? before.memo ?? '').slice(0, 20_000), updatedAt:Date.now(), ...(text !== undefined && {textEdited:true})};
+    const at = markdown.indexOf(TEXT_MARK), shown = text !== undefined ? `${String(text).replace(/\r\n/g, '\n').trim()}\n` : at < 0 ? '' : markdown.slice(at + TEXT_MARK.length).replace(/^\n+/, '');
     await writeSaved(SAVED_FOLDER, entry, savedHead(entry) + shown);
     return {ok:true};
   });

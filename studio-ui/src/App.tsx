@@ -27,6 +27,7 @@ import { EmptyGraphView, ErrorBanner, LoadingView } from './components/StatusVie
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { ApprovalBar } from './components/ApprovalBar.js';
 import { SaveMenu, type OpenSaved } from './components/SaveMenu.js';
+import { SavedEditBar } from './components/SavedEditBar.js';
 import { SavedLens } from './components/SavedLens.js';
 import { Tooltips } from './components/Tooltips.js';
 import { TopBar, type ActiveLens } from './components/TopBar.js';
@@ -79,6 +80,12 @@ export function App({ bridge: providedBridge }: AppProps) {
   const [canExport, setCanExport] = useState(false);
   // Saved views: the one on screen, and what each lens is handed back when one is opened.
   const [savedView, setSavedView] = useState<OpenSaved | null>(null);
+  // The saved view whose drawing is being changed: saving puts the change back into it.
+  const [editingSaved, setEditingSaved] = useState<OpenSaved | null>(null);
+  // Another project, a merge or another saved view on screen ends the change.
+  useEffect(() => {
+    setEditingSaved((editing) => (editing && savedView?.id === editing.id ? editing : null));
+  }, [savedView]);
   const [flowRestore, setFlowRestore] = useState<LensRestore<FlowViewState> | null>(null);
   const [cardsRestore, setCardsRestore] = useState<LensRestore<CardsViewState> | null>(null);
   const flowViewRef = useRef<(() => FlowViewState) | null>(null);
@@ -89,7 +96,7 @@ export function App({ bridge: providedBridge }: AppProps) {
   const registerCardsView = useCallback((read: (() => CardsViewState) | null) => {
     cardsViewRef.current = read;
   }, []);
-  const openSavedRef = useRef<(id: string) => void>(() => {});
+  const openSavedRef = useRef<(id: string, edit?: boolean) => void>(() => {});
   const [isCompact, setIsCompact] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 520 : false
   );
@@ -450,7 +457,7 @@ export function App({ bridge: providedBridge }: AppProps) {
     [loadWorkspaceGraph]
   );
   // Opens in its own project, or its projects merged again; the list of projects learns a new merge.
-  openSavedRef.current = (id: string) => {
+  openSavedRef.current = (id: string, edit = false) => {
     void bridge
       .request('views.open', { id })
       .then(async ({ workspaceId, entry }) => {
@@ -458,7 +465,8 @@ export function App({ bridge: providedBridge }: AppProps) {
           setWorkspaces(await bridge.request('workspaces.list', {}));
         }
         applySaved(workspaceId, entry);
-        showToast(`"${entry.name}"을 열었습니다`);
+        setEditingSaved(edit ? { id: entry.id, name: entry.name, memo: entry.memo } : null);
+        showToast(edit ? `"${entry.name}"을 열었습니다. 바꾼 뒤 위의 「변경 저장」을 누르세요` : `"${entry.name}"을 열었습니다`);
       })
       .catch((err) => showToast(err instanceof Error ? err.message : '저장한 화면을 열지 못했습니다'));
   };
@@ -718,14 +726,35 @@ export function App({ bridge: providedBridge }: AppProps) {
         />
       )}
 
+      {editingSaved && (
+        <SavedEditBar
+          name={editingSaved.name}
+          canSave={activeLens !== 'saved' && Boolean(summary?.loaded)}
+          onCancel={() => openSavedRef.current(editingSaved.id)}
+          onSave={async () => {
+            if (!summary) return;
+            try {
+              const { id, warnings } = await bridge.request('views.save', { workspaceId: summary.workspaceId, id: editingSaved.id, name: editingSaved.name, memo: editingSaved.memo, view: collectView() });
+              setSavedView({ id, name: editingSaved.name, memo: editingSaved.memo });
+              setEditingSaved(null);
+              showToast(warnings?.length ? `변경을 저장했습니다. ${warnings.join(' ')}` : `「${editingSaved.name}」에 변경을 저장했습니다`);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : '변경을 저장하지 못했습니다');
+            }
+          }}
+        />
+      )}
+
       <main className="gs-main">
         {activeLens === 'saved' ? (
           <SavedLens
             bridge={bridge}
             currentId={savedView?.id ?? null}
             onOpen={(id) => openSavedRef.current(id)}
+            onEdit={(id) => openSavedRef.current(id, true)}
             onChanged={(id, info) => {
               if (savedView?.id === id) setSavedView(info ? { id, name: info.name, memo: info.memo } : null);
+              if (editingSaved?.id === id) setEditingSaved(info ? { id, name: info.name, memo: info.memo } : null);
             }}
             onToast={showToast}
             orphans={orphans}

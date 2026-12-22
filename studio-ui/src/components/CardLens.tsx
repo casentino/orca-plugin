@@ -312,7 +312,8 @@ export function CardLens({
   useEffect(() => {
     if (!result?.cards.length || !current || !showComments || comments?.result === result) return;
     let stale = false;
-    const ids = result.cards.flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id));
+    // A table with its columns on its card needs no comment listing them again.
+    const ids = result.cards.filter((card) => !card.columns?.length).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id));
     bridge
       .request('graph.comments', { workspaceId, ids })
       .then((map) => !stale && setComments({ result, map }))

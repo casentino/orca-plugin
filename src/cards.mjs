@@ -1,8 +1,8 @@
 // The call drawing: a card per file, holding the addresses and methods that tie it to other files. Pure, like the engine.
 import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, isTable, layerOf} from './flow.mjs';
-/** Tables are drawn together, one card per database, so they can stand in a column of their own. */
+/** Each table is a card of its own, named `DB/<database>/<table>` (or `DB/<table>`), so they stand in a column of their own like an ERD. */
 export const TABLES = 'DB';
-const cardOf = n => isTable(n) ? (n.database ? `${TABLES}/${n.database}` : TABLES) : n.file;
+const cardOf = n => isTable(n) ? `${TABLES}/${n.database ? `${n.database}/` : ''}${n.label}` : n.file;
 const isTables = file => file === TABLES || file.startsWith(`${TABLES}/`);
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
 /** The most cards one drawing holds. */
@@ -85,6 +85,8 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
         nearBy();
         // The tables come along, past the cards counted.
         for (const file of near.keys()) if (isTables(file) && [...near.get(file)].some(f => shown.has(f))) shown.add(file);
+        // Foreign keys between the tables drawn, as in an ERD.
+        for (const n of nodes) if (isTable(n) && shown.has(cardOf(n))) for (const link of outgoing[n.index]) if (link.relation === 'references' && isTable(link.to) && link.to !== n && shown.has(cardOf(link.to))) this.add(n, link.to, {relation:'references', at:null});
         const drawn = [...links.values()].filter(l => shown.has(cardOf(l.from)) && shown.has(cardOf(l.to)));
         const parts = new Map([...shown].map(file => [file, new Map()]));
         for (const {from, to} of drawn) for (const [n, other] of [[from, to], [to, from]]) (parts.get(cardOf(n)).get(n) ?? parts.get(cardOf(n)).set(n, new Set()).get(n)).add(other);

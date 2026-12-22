@@ -46,3 +46,11 @@ test('merged projects share a table only within one database',()=>{
   const ids=mergeGraphs([part('a','shop'),part('b','shop'),part('c','ops')]).raw.nodes.map((n:any)=>n.id)
   assert.deepEqual(ids,['a::m','table:shop.shop_order','b::m','c::m','table:ops.shop_order'])
 })
+
+test('a table card lists its columns, its key and where its foreign keys point',async()=>{
+  const {tableColumns}:any=await import('./database.mjs')
+  const schema={version:1,databases:{shop:{tables:{order:[['id','bigint','PRI'],['user_id','bigint','MUL']],user:[['id','bigint','PRI']]},references:[['order','user_id','shop','user','id'],['order','id','ops','log','order_id']]}}}
+  assert.deepEqual(tableColumns('order','shop',schema),{database:'shop',count:2,list:[{name:'id',type:'bigint',pk:true,ref:'ops.log.order_id'},{name:'user_id',type:'bigint',pk:false,ref:'user.id'}]})
+  assert.equal(tableColumns('order',null,schema).database,'shop','the first database that has it')
+  assert.equal(tableColumns('nope','shop',schema),null)
+})
