@@ -1,6 +1,6 @@
 // The studio's features, shared by the Orca worker and the MCP server. Nothing here needs Orca's panel API.
 import {execFile,spawn} from 'node:child_process';
-import {mkdir,open,readFile,readdir,realpath,rm,rmdir,stat,writeFile} from 'node:fs/promises';
+import {mkdir,open,readFile,readdir,realpath,rename,rm,rmdir,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -315,14 +315,14 @@ export function createStudio({host, log = () => {}}) {
     return withLock(path.join(directory, 'scan.lock'), () => scanNow(root, full, extra), {staleMs:SCAN_LIMIT_MS + 60_000});
   }
   async function scanNow(root, full, extra) {
-    const {directory, file, backend} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
+    const {directory, file, backend, tables} = graphLocation(root), options = {cwd:directory, env:{...scanEnvironment(), ...extra.env}, timeout:SCAN_LIMIT_MS, maxBuffer:20_000_000};
     if (extra.reset) await rm(path.join(path.dirname(file), BUILD_OPTIONS), {force:true});
     let output = '';
     const extract = async force => (await run('graphify', ['extract', root, ...(extra.documents ? [] : ['--code-only']), '--out', directory, ...(force ? ['--force'] : []), ...(extra.args ?? [])], options)).stdout.slice(-2000);
     // After reading only what changed, the backend step also checks the graph still matches the code;
     // after reading everything, it notes what still looks off, which is how graphify names it.
     const links = async check => {
-      try { return (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend, check ? '--check' : '--settle'], options)).stdout; }
+      try { return (await run(await graphifyPython(), ['-I', BACKEND, root, file, backend, check ? '--check' : '--settle', `--tables=${tables}`], options)).stdout; }
       // The graph is usable without these links, so a failure here is only logged.
       catch (error) { log(`backend links: ${String(error.stderr || error.message).trim().slice(-600)}`); return ''; }
     };
@@ -773,6 +773,26 @@ export function createStudio({host, log = () => {}}) {
     return {ok:true};
   });
   handle('notes.remove', async ({key}) => ({ok:await removeNote(NOTES_FOLDER, key)}));
+  // Models from packages outside the project, named by the person with the table each is stored in.
+  // backend.py reads them on the next sync and draws the code that uses one to its table.
+  const MAX_TABLE_PAIRS = 500;
+  handle('tables.map', async ({workspaceId, model, table}) => {
+    if (!workspaceId || String(workspaceId).startsWith(MERGED) || String(workspaceId).startsWith('document:')) throw fail('외부 모델은 그 모델을 쓰는 프로젝트 하나에 적어 주세요.', 'invalid_params');
+    const {root} = await resolve(workspaceId), {tables, directory} = graphLocation(root);
+    let pairs = {};
+    try { const read = JSON.parse(await readFile(tables, 'utf8')); if (read && typeof read === 'object' && !Array.isArray(read)) pairs = read; } catch { /* none yet */ }
+    if (model === undefined) return {pairs};
+    const name = String(model).trim(), value = String(table ?? '').trim();
+    if (!/^[A-Za-z_][\w.]*$/.test(name)) throw fail('model은 클래스 이름이나 import 경로입니다: AuditLog, birdview.audit.models.AuditLog', 'invalid_params');
+    if (value && !/^\w+$/.test(value)) throw fail('table은 테이블 이름 하나입니다.', 'invalid_params');
+    if (value) pairs[name] = value; else delete pairs[name];
+    if (Object.keys(pairs).length > MAX_TABLE_PAIRS) throw fail(`외부 모델은 ${MAX_TABLE_PAIRS}개까지 적을 수 있습니다.`, 'invalid_params');
+    await mkdir(directory, {recursive:true, mode:0o700});
+    const part = `${tables}.${process.pid}`;
+    await writeFile(part, JSON.stringify(pairs, null, 1) + '\n', {mode:0o600});
+    await rename(part, tables);
+    return {pairs};
+  });
   // The comments the authors wrote on code, read from its source. Only files inside the project are read.
   const MAX_COMMENT_IDS = 600, MAX_SOURCE_BYTES = 2_000_000;
   handle('graph.comments', async ({workspaceId, ids}) => {

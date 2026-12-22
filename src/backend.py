@@ -123,7 +123,9 @@ class Module:
 
 
 class Project:
-    def __init__(self, root, graph):
+    def __init__(self, root, graph, outside=None):
+        # Models from packages outside the project, named by the person: class or dotted path -> table.
+        self.outside = {str(k): str(v) for k, v in (outside or {}).items() if k and v}
         self.ids, self.file_ids, self.communities = {}, {}, {}
         self.modules, self.by_tail = {}, defaultdict(list)
         self.nodes, self.links, self.skipped = {}, {}, 0
@@ -686,7 +688,27 @@ class Project:
         if sender is not None:
             self.link(self.id(self.model(module, sender)), self.id(handler), "triggers", module, line, last(signal))
 
+    def outside_table(self, module, node):
+        """The table of a model imported from outside the project, when the person named it."""
+        if isinstance(node, ast.Name) and node.id in module.imports:
+            source, item, level = module.imports[node.id]
+            if item is None or level or self.lookup(module, node.id):
+                return None
+            return self.outside.get(f"{source}.{item}") or self.outside.get(item)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            dotted = self.dotted(node)
+            head = dotted.split(".")[0] if dotted else None
+            if head in module.imports and not self.resolve(module, node):
+                source, item, _ = module.imports[head]
+                full = ".".join(part for part in (source, item, *dotted.split(".")[1:]) if part)
+                return self.outside.get(full) or self.outside.get(dotted)
+        return None
+
     def inspect(self, module, node, scope, owner, task, signals, sent):
+        if scope and self.outside and isinstance(node, (ast.Name, ast.Attribute)):
+            table = self.outside_table(module, node)
+            if table:
+                self.link(scope, self.table(table, module, node.lineno, scope), "queries", module, node.lineno, "외부 모델")
         if isinstance(node, ast.Attribute) and node.attr in ("objects", "_default_manager", "_base_manager"):
             found = self.resolve(module, node.value)
             if isinstance(self.node(found), ast.ClassDef):
@@ -815,7 +837,9 @@ def stale_files(root, graph):
     return stale
 
 
-def main(root, graph_file, output, check=None):
+def main(root, graph_file, output, *flags):
+    check = next((flag for flag in flags if flag in ("--check", "--settle")), None)
+    tables = next((flag[len("--tables="):] for flag in flags if flag.startswith("--tables=")), None)
     with open(graph_file, encoding="utf-8") as file:
         graph = json.load(file)
     root = os.path.realpath(root)
@@ -834,7 +858,12 @@ def main(root, graph_file, output, check=None):
         with open(f"{ignored}.{os.getpid()}", "w", encoding="utf-8") as file:
             json.dump(stale_files(root, graph), file)
         os.replace(f"{ignored}.{os.getpid()}", ignored)
-    project = Project(root, graph)
+    try:
+        with open(tables, encoding="utf-8") as file:
+            outside = json.load(file)
+    except (OSError, ValueError, TypeError):
+        outside = {}
+    project = Project(root, graph, outside if isinstance(outside, dict) else {})
     result = project.run()
     part = f"{output}.{os.getpid()}"
     with open(part, "w", encoding="utf-8") as file:
@@ -845,4 +874,4 @@ def main(root, graph_file, output, check=None):
 
 if __name__ == "__main__":
     sys.setrecursionlimit(5000)
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:])

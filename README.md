@@ -55,6 +55,9 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 줄마다 종류(처리·서비스·모델 등, 파일 경로로 추정)와 도메인이나 지면을 표시합니다. 같은 코드가 또 나오면 **펼친 곳 보기**로 건너뜁니다.
   - 타입으로만 쓰는 것, 콜백이나 설정 문자열로 정해지는 호출은 빠질 수 있습니다.
 - **호출 그림(Call Flow & Blast)**: 파일 하나가 카드 하나이고, 카드 안에는 다른 파일과 이어지는 API 주소와 메서드만 나옵니다. 선은 메서드에서 메서드로 이어집니다. import, 공통 코드, 테스트는 그리지 않습니다.
+  - DB 테이블(0.36.0): 그린 코드가 쓰는 테이블은 모델 파일 카드에서 빠져 데이터베이스마다 한 장인 **DB 카드**로 모이고, 늘 맨 오른쪽 열에 섭니다. 카드 수 상한(24장)에 들지 않고 따라옵니다. 합친 그래프에서는 레포 상자들 오른쪽에 **DB** 상자로 섭니다.
+  - **열 맞추기**: 카드를 레이어별 열에 세웁니다(화면 → 화면 조각 → 상태·훅 → API 호출 → 처리 → 형식 → 서비스·유스케이스·작업 → 저장소 → 모델 → DB 테이블, 레이어를 모르는 파일은 가운데). 저장한 화면에 함께 남습니다.
+  - 외부 패키지의 모델(공용 라이브러리의 감사 로그 모델 등)은 MCP `tables_map`으로 `모델 → 테이블` 짝을 한 번 적어 두면, 다음 Sync부터 그 모델을 쓰는 코드에서 그 테이블로 queries 선이 생깁니다. 짝은 프로젝트마다 `~/.local/share/local-graph-studio/projects/<프로젝트>/tables-map.json`에 둡니다.
   - **도메인**: 왼쪽에 그 도메인의 API가 모두 나옵니다. 하나를 누르면 그 API가 거치는 코드만, 네모를 체크하면 여러 개를 함께 그립니다. **전체 요약 그림**은 가장 많이 얽힌 파일만 추린 것이라 API가 다 나오지 않습니다. 도메인도 여러 개를 함께 고를 수 있고, 그때는 서로 넘나드는 호출이 있는 파일을 먼저 그립니다.
   - **프론트와 서버 잇기**: 프로젝트를 합치면 TypeScript·JavaScript 코드에 적힌 API 주소를 읽어 그 주소를 처리하는 Django·FastAPI 코드까지 초록 선으로 잇습니다. 도메인 고르기 맨 위에 고른 것과 이어진 화면이나 도메인이 나옵니다. `axios.get`·`fetch`·`url:` 외에 `makeEntry.ENDPOINT_*`(같은 `flow` 안의, 또는 그 entry를 쓰는 `flow` 안의 `GET`/`POST` 등이 메서드, `makeEndpoint(['x'])`나 그 배열 상수도 주소)와 JSX의 `endpoint=` prop(`method=` prop, 없으면 GET, 앞 슬래시가 없어도 됨), `createAPI()…setEndpoint('/x')…generate()` 체인(같은 체인의 `.setMethod('POST')`, 없으면 GET; `setEndpoint(({id}) => `x/${id}`)`처럼 함수로 줘도 됨)도 API 호출로 읽습니다. 주소 끝을 `${getQueryString(…)}`처럼 쿼리 문자열로 채우면 그 앞까지가 경로입니다. 호출을 담은 상수가 graphify 심볼로 잡히지 않으면 파일이 부르는 것으로 잇고, 끝 슬래시는 있든 없든 같은 주소로 봅니다. `const entry = makeEntry…`의 호출은 그 entry를 값으로 받아 만든 최상위 선언(훅 등)에도 붙습니다. 주소 앞부분(`https://…/v2` 같은 base)은 그 주소가 적힌 앱(가장 가까운 `package.json`) 안에서만 붙이고, base를 붙인 주소가 맞는 곳이 없으면 적힌 그대로의 주소로 다시 찾습니다. 주소가 변수로만 정해지거나 여러 곳이 같은 주소를 처리하면 잇지 않습니다.
   - **앞뒤 흐름**과 **영향 범위**: 고른 코드에서 시작합니다. 깊이 **자동**은 카드가 10장 안팎인 만큼만 그리고, 더 이어지는 곳은 카드의 **N개 더**로 펼칩니다.
@@ -91,7 +94,8 @@ orca plugin dev load "$PWD" --json    # 폴더를 연결하면 저장할 때마�
   - 프로젝트를 바꾸는 `tools_run`(훅·에이전트 설치 등)은 Graph Studio 창 위에 허용·거절 바를 띄우고(창이 닫혀 있으면 엽니다), 허용해야 실행합니다. 10분 안에 답이 없으면 실행하지 않습니다. 셸을 쓰는 에이전트를 막는 장치는 아니고, 실수를 잡고 무엇을 하려는지 보여 주는 장치입니다.
   - 오래 걸리면 50초 안에 "같은 호출을 다시 하라"고 답하고, 일은 계속됩니다.
   - 비밀번호·API 키가 필요한 도구와 코드를 Claude로 보내는 도구(`label`, `documents`)는 창의 도구에서만 씁니다.
-  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 창에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`도 함께. `lens`를 빼면 입력으로 짐작. `id`를 주면 그 화면을 덮어씀. 그림(카드 24장)이나 글(시작점 8개, 핀 30개까지 코드를 적고 나머지는 이름과 위치만)에서 빠지는 것과 그래프에 없는 코드는 응답의 `warnings`로 알림), `views_update`(이름·메모만 바꿈), `views_delete`(Graph Studio 창에서 사람이 허용한 뒤 지움).
+  - 저장한 화면: `views_list`(모든 프로젝트, `project`로 거르기), `views_read`(id로 마크다운 읽기), `views_open`(id로 창에서 열기, 합친 그래프는 다시 합침), `views_save`(이름·메모와 함께 어떤 탭이든 저장: `node`로 흐름, `features`로 도메인, `lens:'dag'`에 `mode`(ego/blast)·`to`(경로)·`community`·여러 `features`로 Call Flow 그림, `radar`; `pins`, `language`, `folder`, Call Flow 그림의 `columns`(열 맞추기)도 함께. `lens`를 빼면 입력으로 짐작. `id`를 주면 그 화면을 덮어씀. 그림(카드 24장)이나 글(시작점 8개, 핀 30개까지 코드를 적고 나머지는 이름과 위치만)에서 빠지는 것과 그래프에 없는 코드는 응답의 `warnings`로 알림), `views_update`(이름·메모만 바꿈), `views_delete`(Graph Studio 창에서 사람이 허용한 뒤 지움).
+  - 외부 모델: `tables_map`(프로젝트 하나에 `model`(클래스 이름이나 import 경로)과 `table`을 적음, 빈 `table`은 지움, `model` 없이 부르면 목록. `graph_sync` 뒤 반영).
   - 코드 메모: `notes_list`(메모와 코드를 찾지 못한 메모), `notes_set`(`node`에 메모, 빈 글이면 지움), `notes_remove`(못 찾은 메모를 `key`로 지움).
   - 예전 도구(`graphify_focus_node`, `graphify_show_path`, `graphify_show_community`, `graphify_get_context`)도 그대로 있습니다.
 

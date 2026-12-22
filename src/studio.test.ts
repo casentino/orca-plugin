@@ -283,17 +283,25 @@ test('a merged drawing lays out each repository alone, even just one, then puts 
   assert.match(parts[0].graph.layoutOptions['elk.padding'],/top=/)
   const laid=parts.map((p:any,i:number)=>({repo:p.repo,laid:{id:p.repo,width:300+i,height:100+i,children:p.graph.children.map((c:any,k:number)=>({...c,x:18,y:34+k*90}))}}))
   const links=[{fromFile:'fe/a.ts',toFile:'cms/v.py',relation:'calls_api'},{fromFile:'cms/v.py',toFile:'fe/b.ts',relation:'calls'},{fromFile:'fe/b.ts',toFile:'fe/a.ts',relation:'calls'}]
-  const root=repoRoot(laid,links,{'elk.direction':'RIGHT'})
+  const root=repoRoot([...laid,{repo:'DB',laid:{id:'DB',width:300,height:90,children:[]}}],links,{'elk.direction':'RIGHT'})
   const of=(id:string)=>root.children.find((c:any)=>c.id===id)
-  assert.equal(of('repo:fe').layoutOptions['elk.layered.layering.layerConstraint'],'FIRST','what calls an API is drawn first, on the left')
-  assert.equal(of('repo:cms').layoutOptions['elk.layered.layering.layerConstraint'],'LAST')
-  assert.equal(of('repo:api').layoutOptions?.['elk.layered.layering.layerConstraint'],undefined)
+  const column=(id:string)=>of(id).layoutOptions['elk.partitioning.partition']
+  assert.equal(root.layoutOptions['elk.partitioning.activate'],'true')
+  assert.equal(column('repo:fe'),'0','what calls an API is drawn first, on the left')
+  assert.equal(column('repo:api'),'1');assert.equal(column('repo:cms'),'2');assert.equal(column('repo:DB'),'3','the tables every repository uses, last')
   assert.deepEqual([of('repo:cms').width,of('repo:fe').height],[300,101])
   assert.deepEqual(root.edges.map((e:any)=>`${e.sources[0]}>${e.targets[0]}`).sort(),['repo:cms>repo:fe','repo:fe>repo:cms'])
   const {places,boxes}=joinRepos(laid,{id:'root',children:[{id:'repo:fe',x:10,y:20},{id:'repo:cms',x:500,y:0},{id:'repo:api',x:500,y:200}]})
   assert.deepEqual(places.get('fe/b.ts'),{x:28,y:144,height:80})
   assert.deepEqual(places.get('cms/v.py'),{x:518,y:34,height:80})
   assert.deepEqual(boxes.find((b:any)=>b.repo==='fe'),{repo:'fe',x:10,y:20,width:301,height:101})
+})
+
+test('tables stand in the last column; the other cards by layer only when asked',async()=>{
+  const {columnOf}=await import('../studio-ui/src/utils/columns.ts')
+  const card=(layer:string|null,tables=false)=>({id:'x',file:'f',layer,group:null,focus:false,further:null,rows:[],more:[],...(tables&&{tables:true})})
+  assert.deepEqual([columnOf(card('화면'),false),columnOf(card('DB 테이블',true),false)],[0,9])
+  assert.deepEqual(['화면','API 호출','처리','서비스','저장소','모델',null].map(l=>columnOf(card(l),true)),[0,3,4,6,7,8,5])
 })
 
 test('a flow step names its repository where the flow crosses into another one',async()=>{

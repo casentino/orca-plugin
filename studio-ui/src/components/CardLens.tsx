@@ -65,6 +65,7 @@ export function CardLens({
 }: CardLensProps) {
   const [editing, setEditing] = useState<{ id: string; label: string; x: number; y: number } | null>(null);
   const [showComments, setShowComments] = useState(true);
+  const [byLayer, setByLayer] = useState(false);
   // Read for the drawing they belong to; a new drawing waits for its own before it is laid out.
   const [comments, setComments] = useState<{ result: CardsResult; map: CommentMap } | null>(null);
   const [depth, setDepth] = useState<number | null>(null);
@@ -158,7 +159,7 @@ export function CardLens({
   const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
   const viewRef = useRef<CardsViewState | null>(null);
   const noted = (found?.result?.cards ?? []).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id && notes[id]));
-  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], noted };
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, noted };
   useEffect(() => {
     onRegisterView?.(() => viewRef.current!);
     return () => onRegisterView?.(null);
@@ -173,6 +174,7 @@ export function CardLens({
     setEntryIds(state.entryIds);
     setExpanded(state.expanded);
     setOpened(new Set(state.opened));
+    setByLayer(state.columns === true);
   }, [restore]);
 
   useEffect(() => {
@@ -293,7 +295,7 @@ export function CardLens({
     if (!result?.cards.length || !current || !commentsReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, merged, notes, shownComments).then(({ places, boxes }) => {
+    void layoutCards(result, opened, merged, notes, shownComments, byLayer).then(({ places, boxes }) => {
       if (stale) return;
       setBoxes(boxes);
       const placed: CardNode[] = result.cards.map((card) => {
@@ -314,7 +316,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote]);
+  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
@@ -436,6 +438,9 @@ export function CardLens({
         </button>
         <button type="button" className="gs-chip" data-tip={showComments ? '소스 코드의 주석을 카드에 보여 주고 있습니다. 누르면 숨깁니다.' : '소스 코드의 주석을 숨겼습니다. 누르면 카드에 보여 줍니다.'} aria-pressed={showComments} onClick={() => setShowComments((v) => !v)}>
           주석
+        </button>
+        <button type="button" className="gs-chip" data-tip={byLayer ? '카드를 레이어별 열에 세웠습니다: 화면 → API 호출 → 처리 → 서비스 → 저장소 → 모델 → DB 테이블. 누르면 선이 짧아지게 자유롭게 놓습니다.' : '카드를 선이 짧아지게 자유롭게 놓고, DB 테이블만 맨 오른쪽에 둡니다. 누르면 화면부터 DB까지 레이어별 열에 세웁니다.'} aria-pressed={byLayer} onClick={() => setByLayer((v) => !v)}>
+          열 맞추기
         </button>
 
         <div className="gs-depth" style={{ marginInlineStart: 'auto' }}>

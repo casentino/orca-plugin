@@ -17,18 +17,19 @@ export function FileCardNode({ data }: NodeProps) {
   const own = fileNodeOf(card);
   const edit = (id: string, label: string) => (e: React.MouseEvent) => onEditNote(id, label, { x: e.clientX, y: e.clientY });
   const parts = card.file.split('/');
-  const name = parts.pop() ?? card.file;
+  // The tables card is no file: it is named after its database.
+  const name = card.tables ? (parts.length > 1 ? parts.slice(1).join('/') : '데이터베이스 모름') : parts.pop() ?? card.file;
   const color = layerColor(card.layer);
   const owner = ownerOf(card);
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
   return (
     <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color }}>
-      <div className="gs-file-card-head" data-tip={card.file}>
+      <div className="gs-file-card-head" data-tip={card.tables ? '코드가 쓰는 테이블을 데이터베이스마다 한 카드에 모았습니다.' : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
           <span>
             {card.group && <b>{card.group} · </b>}
-            {owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
+            {card.tables ? `테이블 ${card.rows.length + card.more.length}개` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
           </span>
         </div>
         {card.layer && (
@@ -39,9 +40,11 @@ export function FileCardNode({ data }: NodeProps) {
         <button type="button" className="gs-file-card-btn nodrag" data-tip="이 파일을 가운데 두고 앞뒤를 다시 그립니다." aria-label={`${name} 가운데로`} onClick={() => onCenter(card.id)}>
           <LocateFixed size={13} aria-hidden="true" />
         </button>
-        <button type="button" className="gs-file-card-btn nodrag" data-tip="편집기에서 파일을 엽니다." aria-label={`${name} 열기`} onClick={() => onOpenEditor(card.file)}>
-          <FileCode2 size={13} aria-hidden="true" />
-        </button>
+        {!card.tables && (
+          <button type="button" className="gs-file-card-btn nodrag" data-tip="편집기에서 파일을 엽니다." aria-label={`${name} 열기`} onClick={() => onOpenEditor(card.file)}>
+            <FileCode2 size={13} aria-hidden="true" />
+          </button>
+        )}
         {own && (
           <button type="button" className="gs-file-card-btn nodrag" data-tip={notes[own] ? '이 파일의 메모를 고칩니다.' : '이 파일에 메모를 남깁니다. 이 파일이 나오는 모든 그림에 보입니다.'} aria-label={`${name} 메모`} onClick={edit(own, name)}>
             <StickyNote size={13} aria-hidden="true" />

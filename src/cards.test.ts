@@ -68,3 +68,17 @@ test('a page of one project is drawn through shared code to the code of another 
   const unitOf=(f:string)=>f.startsWith('api/')?'pay':f.includes('/pages/')?'/pay':null
   assert.deepEqual(e.linkedTo(['pay'],unitOf),[{unit:'/pay',count:1}]);assert.deepEqual(e.linkedTo(['/pay'],unitOf).map((x:any)=>x.unit),['pay'])
 })
+test('tables the drawn code uses are gathered on a card of their own for each database, past the cards counted',()=>{
+  const g=graph()
+  g.nodes.push({...n('table:shop_order','shop_order','orders/models.py',3),file_type:'table',database:'shop'} as any,{...n('table:audit','audit_log','orders/services.py',2),file_type:'table'} as any)
+  g.links.push(link('order','table:shop_order','stored_in'),link('save','table:audit','queries'),link('load','table:shop_order','queries'))
+  const r=(createEngine(g,{hideTests:true}) as any).cards({nodeId:'service',depth:2})
+  const db=card(r,'DB/shop')
+  assert.equal(db.tables,true);assert.equal(db.layer,'DB 테이블');assert.equal(db.group,null)
+  assert.deepEqual(db.rows.map((x:any)=>x.id),['table:shop_order'])
+  assert.deepEqual(card(r,'DB').rows.map((x:any)=>x.id),['table:audit'],'a table of no known database')
+  assert.ok(r.links.some((l:any)=>l.from==='load'&&l.toFile==='DB/shop'))
+  assert.ok(r.links.some((l:any)=>l.from==='order'&&l.fromFile==='orders/models.py'&&l.toFile==='DB/shop'),'the model and its table are drawn apart')
+  // The model file keeps its own card without the table.
+  assert.equal(card(r,'orders/models.py').rows.some((x:any)=>x.id.startsWith('table:')),false)
+})

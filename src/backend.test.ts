@@ -448,3 +448,31 @@ test('a view with more starts and pins than the text spells out keeps them all, 
   assert.match(markdown,/### 나머지 핀 5개\n\n- f30\(\)[^\n]*\n- f31\(\)[^\n]*\n- f32\(\)[^\n]*\n- f33\(\)[^\n]*\n- gone \(그래프에 없음\)/)
   assert.equal((await h['views.save']({workspaceId:'many',name:'few',memo:'',view:{lens:'flow',dagFocusNodeId:'f0',selectedNodeId:'f0'}})).warnings,undefined)
 })
+
+test('a model from a package outside the project is drawn to the table the person named for it',async()=>{
+  const files={
+    'app/repos.py':'from birdview.audit.models import AuditLog\nfrom birdview.audit import models as audit\nfrom app.local import Local\n\nclass WriteRepository:\n    def save(self, row):\n        AuditLog.objects.create(**row)\n\nclass ReadRepository:\n    def read(self):\n        return audit.AuditLog.objects.all()\n\ndef other():\n    return Local()\n',
+    'app/local.py':'class Local:\n    pass\n'}
+  const root=await mkdtemp(join(home,'p-'))
+  await put(root,{...files,'graph.json':JSON.stringify(graphOf(files)),'map.json':JSON.stringify({'birdview.audit.models.AuditLog':'birdview_standard_audit_log',Local:'not_this_one'})})
+  const run=(...flags:string[])=>{execFileSync('python3',['-I',script,root,join(root,'graph.json'),join(root,'out.json'),...flags]);return JSON.parse(execFileSync('cat',[join(root,'out.json')],{encoding:'utf8'}))}
+  const out=run(`--tables=${join(root,'map.json')}`)
+  const to=(source:string)=>out.links.filter((l:any)=>l.source===source&&l.relation==='queries').map((l:any)=>l.target)
+  assert.deepEqual(to('app/repos.py:save'),['table:birdview_standard_audit_log'])
+  assert.deepEqual(to('app/repos.py:read'),['table:birdview_standard_audit_log'],'through the module it was imported with')
+  assert.deepEqual(to('app/repos.py:other'),[],'a class of the project itself is never taken for an outside one')
+  assert.equal(out.nodes.find((n:any)=>n.id==='table:birdview_standard_audit_log').label,'birdview_standard_audit_log')
+  // Without the pairs, nothing outside is drawn.
+  assert.equal(run().links.some((l:any)=>l.target==='table:birdview_standard_audit_log'),false)
+})
+test('the outside models are kept per project, checked, and removed with an empty table',async()=>{
+  const a=await project('sigma','s'),h=await studioOver([a])
+  assert.deepEqual(await h['tables.map']({workspaceId:'sigma'}),{pairs:{}})
+  assert.deepEqual(await h['tables.map']({workspaceId:'sigma',model:'AuditLog',table:'audit_log'}),{pairs:{AuditLog:'audit_log'}})
+  assert.deepEqual(JSON.parse(await readFile(graphLocation(a.root).tables,'utf8')),{AuditLog:'audit_log'})
+  await assert.rejects(h['tables.map']({workspaceId:'sigma',model:'Audit Log',table:'x'}))
+  await assert.rejects(h['tables.map']({workspaceId:'sigma',model:'AuditLog',table:'drop table; x'}))
+  const {id:merged}=await h['workspaces.merge']({workspaceIds:['sigma']}).catch(()=>({id:'merged:x'}))
+  await assert.rejects(h['tables.map']({workspaceId:merged,model:'A',table:'b'}))
+  assert.deepEqual(await h['tables.map']({workspaceId:'sigma',model:'AuditLog',table:''}),{pairs:{}})
+})

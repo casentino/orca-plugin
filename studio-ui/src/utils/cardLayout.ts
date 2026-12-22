@@ -4,6 +4,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
+import { columnOf } from './columns.js';
 
 export const CARD_WIDTH = 296;
 export const HEAD_HEIGHT = 46;
@@ -39,7 +40,7 @@ const METHOD = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ANY) /;
 
 export const LAYER_COLOR: Record<string, string> = {
   처리: '#0284c7', 화면: '#0284c7', 서비스: '#7c3aed', 유스케이스: '#7c3aed', 상태: '#7c3aed', 훅: '#7c3aed', 모델: '#d97706', 저장소: '#d97706',
-  형식: '#64748b', 작업: '#db2777', 'API 호출': '#059669', '화면 조각': '#0891b2'
+  형식: '#64748b', 작업: '#db2777', 'API 호출': '#059669', '화면 조각': '#0891b2', 'DB 테이블': '#b45309'
 };
 export const layerColor = (layer: string | null): string => (layer && LAYER_COLOR[layer]) || '#94a3b8';
 
@@ -150,8 +151,10 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
 }
 
 /** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
+  // Columns are only kept when there is something to keep apart: tables, or layers asked for.
+  const columns = byLayer || result.cards.some((card) => card.tables);
   const port = (side: string, file: string, id: string) => `${side}|${file}|${id}`;
   const graph: ElkNode = {
     id: 'root',
@@ -161,7 +164,8 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
       'elk.layered.spacing.nodeNodeBetweenLayers': '110',
       'elk.spacing.nodeNode': '26',
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
-      'elk.layered.crossingMinimization.thoroughness': '20'
+      'elk.layered.crossingMinimization.thoroughness': '20',
+      ...(columns && { 'elk.partitioning.activate': 'true' })
     },
     children: result.cards.map((card) => {
       const open = opened.has(card.file);
@@ -170,7 +174,7 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
         id: card.file,
         width: CARD_WIDTH,
         height: heightOf(card, open, notes, comments),
-        layoutOptions: { 'elk.portConstraints': 'FIXED_POS' },
+        layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(columns && { 'elk.partitioning.partition': String(columnOf(card, byLayer)) }) },
         ports: [...middles].flatMap(([id, y]) => {
           return [
             { id: port('in', card.file, id), x: 0, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },

@@ -35,6 +35,7 @@ async function setup(options:any={}){
       'notes.list':async({workspaceId}:any)=>({notes:{only:{text:'kept for '+workspaceId,updatedAt:1}},orphans:[{key:'k',label:'gone()',file:'a.py',text:'old'}]}),
       'notes.set':async(input:any)=>{calls.push({note:input});return {ok:true}},
       'notes.remove':async(input:any)=>{calls.push({removed:input});return {ok:true}},
+      'tables.map':async(input:any)=>{calls.push({tables:input});return {pairs:input.model?{[input.model]:input.table}:{}}},
       'graph.summary':async(input:any)=>({workspaceId:input.workspaceId,loaded:true,stats:{nodes:1},communities:[],gods:[],cycles:[],surprises:[]}),
     }
   }
@@ -245,6 +246,8 @@ test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins a
     assert.equal(v.lens,'flow');assert.deepEqual(v.flow,{up:false,toggled:{},openAll:true})
     v=await saved({nodes:['only','a_fn']})
     assert.equal(v.lens,'dag');assert.equal(v.dagMode,'ego');assert.deepEqual(v.dagStartIds,['only','a_fn']);assert.equal(v.dagFocusNodeId,'only','several starts drawn together')
+    v=await saved({nodes:['only','a_fn'],columns:true})
+    assert.equal(v.cards.columns,true,'cards in columns by layer');assert.equal((await saved({node:'only',mode:'blast'})).cards,null)
     v=await saved({nodes:['a_fn'],mode:'blast'})
     assert.equal(v.dagMode,'blast');assert.deepEqual(v.dagStartIds,['a_fn'])
     for(const bad of [{},{features:['nope']},{lens:'flow'},{lens:'dag',mode:'path',node:'only'},{lens:'features'},{lens:'nowhere',node:'only'},{nodes:['only'],mode:'path'},{nodes:['fn']}]){
@@ -253,6 +256,15 @@ test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins a
   }finally{await rm(dir,{recursive:true})}
 })
 
+test('outside models are listed and set by project, and the answer says a sync draws them',async()=>{
+  const {dir,calls,call}=await setup()
+  try{
+    assert.deepEqual(json(await call('tables_map',{project:'app (main)'})),{pairs:{}})
+    const set=json(await call('tables_map',{project:'app (main)',model:'AuditLog',table:'audit_log'}))
+    assert.deepEqual(set.pairs,{AuditLog:'audit_log'});assert.match(set.next,/graph_sync/)
+    assert.deepEqual(calls.filter((c:any)=>c.tables).map((c:any)=>Object.keys(c.tables).sort()),[['workspaceId'],['model','table','workspaceId']])
+  }finally{await rm(dir,{recursive:true})}
+})
 test('notes on code are read and written by symbol, and a lost one can be removed',async()=>{
   const {dir,calls,call}=await setup()
   try{

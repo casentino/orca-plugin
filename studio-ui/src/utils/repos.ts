@@ -24,6 +24,8 @@ interface LaidNode {
 }
 
 export const repoOf = (file: string): string => file.split('/')[0] ?? '';
+/** The box the tables of every repository share; see TABLES in cards.mjs. */
+export const TABLES_BOX = 'DB';
 const BOX = 'repo:';
 
 export interface CardEdge {
@@ -75,14 +77,12 @@ export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<strin
       answers.add(to);
     }
   }
-  const side = (repo: string) => (calls.has(repo) && !answers.has(repo) ? 'FIRST' : answers.has(repo) && !calls.has(repo) ? 'LAST' : null);
+  // Columns, not first and last layers: a box that only answers can still use the tables, and two last layers cannot be joined.
+  const column = (repo: string) => (repo === TABLES_BOX ? 3 : calls.has(repo) && !answers.has(repo) ? 0 : answers.has(repo) && !calls.has(repo) ? 2 : 1);
   return {
     id: 'root',
-    layoutOptions: options,
-    children: parts.map(({ repo, laid }) => {
-      const constraint = side(repo);
-      return { id: BOX + repo, width: laid.width ?? 0, height: laid.height ?? 0, ...(constraint && { layoutOptions: { 'elk.layered.layering.layerConstraint': constraint } }) };
-    }),
+    layoutOptions: { ...options, 'elk.partitioning.activate': 'true' },
+    children: parts.map(({ repo, laid }) => ({ id: BOX + repo, width: laid.width ?? 0, height: laid.height ?? 0, layoutOptions: { 'elk.partitioning.partition': String(column(repo)) } })),
     edges: [...pairs].map((pair, i) => {
       const [from, to] = pair.split('\n');
       return { id: `r${i}`, sources: [BOX + from], targets: [BOX + to] };

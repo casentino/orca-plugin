@@ -457,6 +457,8 @@ export interface FileCard {
   focus: boolean;
   /** Files one step further on that are not drawn. */
   further: { up?: number; down?: number } | null;
+  /** The tables of one database, gathered from the files that name them. */
+  tables?: boolean;
   rows: CardRow[];
   more: CardRow[];
 }
@@ -810,6 +812,8 @@ export interface CardsViewState {
   entryIds: string[];
   expanded: string[];
   opened: string[];
+  /** Cards stand in columns by layer, from screens on the left to tables on the right. */
+  columns?: boolean;
   /** Drawn code that has a note, so the saved text can carry them. */
   noted?: string[];
 }

@@ -1,5 +1,9 @@
 // The call drawing: a card per file, holding the addresses and methods that tie it to other files. Pure, like the engine.
-import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, layerOf} from './flow.mjs';
+import {INSIDE, RUNS, TEST, HELPER_FILE, isAddress, isTable, layerOf} from './flow.mjs';
+/** Tables are drawn together, one card per database, so they can stand in a column of their own. */
+export const TABLES = 'DB';
+const cardOf = n => isTable(n) ? (n.database ? `${TABLES}/${n.database}` : TABLES) : n.file;
+const isTables = file => file === TABLES || file.startsWith(`${TABLES}/`);
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
 /** The most cards one drawing holds. */
 export const MAX_CARDS = 24;
@@ -31,35 +35,39 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
       add(from, called, {relation, inferred = false, at = null}) {
         const to = answers(called);
         if (isAddress(from) || isAddress(to) || !from.file || !to.file || from === to) return;
-        if (from.file === to.file) { inner.push({from:from.id, to:to.id}); return; }
+        if (cardOf(from) === cardOf(to)) { inner.push({from:from.id, to:to.id}); return; }
         const key = from.id + '\n' + to.id, known = links.get(key);
         if (known) { known.times++; known.inferred &&= inferred; }
         else links.set(key, {from, to, relation, inferred, at, times:1});
       },
       result({picked = [], groupOf = () => null, choose = files => files.slice(0, MAX_CARDS), further = new Map(), extra = {}} = {}) {
         const near = new Map();
-        for (const {from, to} of links.values()) for (const [a, b] of [[from, to], [to, from]]) (near.get(a.file) ?? near.set(a.file, new Set()).get(a.file)).add(b.file);
-        const starts = new Set(picked), focused = new Set(picked.map(n => n.file));
-        for (const n of picked) if (n.file) near.set(n.file, near.get(n.file) ?? new Set());
+        for (const {from, to} of links.values()) for (const [a, b] of [[from, to], [to, from]]) (near.get(cardOf(a)) ?? near.set(cardOf(a), new Set()).get(cardOf(a))).add(cardOf(b));
+        const starts = new Set(picked), focused = new Set(picked.map(cardOf));
+        for (const n of picked) if (n.file) near.set(cardOf(n), near.get(cardOf(n)) ?? new Set());
         const files = [...near.keys()].sort((a, b) => (hop.get(a) ?? 0) - (hop.get(b) ?? 0) || near.get(b).size - near.get(a).size || a.localeCompare(b));
-        const shown = new Set(choose(files, near)), drawn = [...links.values()].filter(l => shown.has(l.from.file) && shown.has(l.to.file));
+        const shown = new Set(choose(files.filter(f => !isTables(f) || focused.has(f)), near));
+        // The tables the drawn code uses come along, past the cards counted.
+        for (const file of files) if (isTables(file) && [...near.get(file)].some(f => shown.has(f))) shown.add(file);
+        const drawn = [...links.values()].filter(l => shown.has(cardOf(l.from)) && shown.has(cardOf(l.to)));
         const parts = new Map([...shown].map(file => [file, new Map()]));
-        for (const {from, to} of drawn) for (const [n, other] of [[from, to], [to, from]]) (parts.get(n.file).get(n) ?? parts.get(n.file).set(n, new Set()).get(n)).add(other);
+        for (const {from, to} of drawn) for (const [n, other] of [[from, to], [to, from]]) (parts.get(cardOf(n)).get(n) ?? parts.get(cardOf(n)).set(n, new Set()).get(n)).add(other);
         // An address whose handler only calls code beside it would otherwise go missing.
-        for (const {from} of inner) { const n = byId.get(from); if (parts.has(n.file) && !parts.get(n.file).has(n) && addresses(n).length) parts.get(n.file).set(n, new Set()); }
+        for (const {from} of inner) { const n = byId.get(from); if (parts.has(cardOf(n)) && !parts.get(cardOf(n)).has(n) && addresses(n).length) parts.get(cardOf(n)).set(n, new Set()); }
         // A class or file is the card itself; its name needs no row of its own.
-        for (const n of picked) if (shown.has(n.file) && !outgoing[n.index].some(l => INSIDE.has(l.relation))) parts.get(n.file).set(n, parts.get(n.file).get(n) ?? new Set());
+        for (const n of picked) if (shown.has(cardOf(n)) && !outgoing[n.index].some(l => INSIDE.has(l.relation))) parts.get(cardOf(n)).set(n, parts.get(cardOf(n)).get(n) ?? new Set());
         const spell = ({n, addresses}) => ({id:n.id, label:n.label, owner:ownerOf(n)?.label ?? null, line:number(n.line), addresses, picked:starts.has(n)});
         const cards = [...parts].filter(([file, found]) => found.size || focused.has(file)).map(([file, found]) => {
           const rows = [...found].map(([n, others]) => ({n, ties:others.size, addresses:addresses(n)}));
           // What the person picked, then addresses, then what the most other code hangs on.
           rows.sort((a, b) => starts.has(b.n) - starts.has(a.n) || b.addresses.length - a.addresses.length || b.ties - a.ties || (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
           const most = focused.has(file) ? FOCUS_ROWS : MAX_ROWS, kept = rows.slice(0, most).sort((a, b) => (number(a.n.line) ?? 0) - (number(b.n.line) ?? 0));
-          return {id:fileNodes.get(file) ?? rows[0]?.n.id ?? picked.find(n => n.file === file).id, file, group:groupOf(file), layer:layerOf({id:'', file}), focus:focused.has(file), further:further.get(file) ?? null,
+          const tables = isTables(file);
+          return {id:(!tables && fileNodes.get(file)) || rows[0]?.n.id || picked.find(n => cardOf(n) === file).id, file, group:tables ? null : groupOf(file), layer:tables ? 'DB 테이블' : layerOf({id:'', file}), focus:focused.has(file), further:further.get(file) ?? null, ...(tables && {tables:true}),
             rows:kept.map(spell), more:rows.slice(most).map(spell)};
         });
-        return {cards, links:drawn.map(({from, to, ...rest}) => ({from:from.id, fromFile:from.file, to:to.id, toFile:to.file, ...rest})),
-          inner:inner.filter(l => shown.has(byId.get(l.from).file) && l.from !== l.to), hidden:files.length - cards.length, ...extra};
+        return {cards, links:drawn.map(({from, to, ...rest}) => ({from:from.id, fromFile:cardOf(from), to:to.id, toFile:cardOf(to), ...rest})),
+          inner:inner.filter(l => shown.has(cardOf(byId.get(l.from))) && l.from !== l.to), hidden:files.length - cards.length, ...extra};
       }
     };
   }
@@ -79,7 +87,7 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
   function around({starts, depth, down, includeInferred, expanded}) {
     const draw = drawing(), open = new Set(expanded), beyond = {up:new Map(), down:new Map()}, further = new Map();
     let cut = false;
-    for (const start of starts) draw.reach(start.file, 0);
+    for (const start of starts) draw.reach(cardOf(start), 0);
     for (const start of starts) for (const side of down ? ['down', 'up'] : ['up']) {
       const tree = flow({nodeId:start.id, up:side === 'up'});
       cut ||= tree.cut;
@@ -89,13 +97,13 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
           const there = byId.get(child.id);
           if (!wanted(there, includeInferred, child)) continue;
           if (isAddress(there) || !there.file) continue;
-          const away = here.file !== there.file && child.relation !== 'contains', next = steps + away;
-          const reach = away && open.has(`${side}:${here.file}`) ? Math.max(limit, next) : limit;
-          if (next > reach) { (beyond[side].get(here.file) ?? beyond[side].set(here.file, new Set()).get(here.file)).add(there.file); continue; }
+          const at = cardOf(here), to = cardOf(there), away = at !== to && child.relation !== 'contains', next = steps + away;
+          const reach = away && open.has(`${side}:${at}`) ? Math.max(limit, next) : limit;
+          if (next > reach) { (beyond[side].get(at) ?? beyond[side].set(at, new Set()).get(at)).add(to); continue; }
           // A caller of a class or file is drawn to the very method it calls.
           if (side === 'up') for (const id of child.into ?? [here.id]) draw.add(there, byId.get(id), child);
           else if (child.relation !== 'contains') draw.add(here, there, child);
-          draw.reach(there.file, next);
+          draw.reach(to, next);
           walk(child, next, reach);
         }
       };
