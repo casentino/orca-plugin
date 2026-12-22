@@ -1,11 +1,11 @@
 // The call drawing. Cards are files; lines run from a method or address in one to what it calls in another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
+import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
-import { ArrowLeft, Maximize2, X } from 'lucide-react';
+import { ArrowLeft, GitCompare, Maximize2, RefreshCw, X } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
-import type { CodeMap } from '../utils/codeView.js';
+import { removedKey, type CodeMap, type CodeView } from '../utils/codeView.js';
 import { NoteEditor } from './NoteEditor.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
@@ -22,6 +22,8 @@ const edgeTypes = { beside: BesideEdge };
 // Below this, rows can no longer be read, so the drawing is moved around instead of shrunk.
 const READABLE = 0.8;
 const NO_COMMENTS: CommentMap = {};
+const STATUS_NAME: Record<string, string> = { A: '새 파일', M: '바뀜', D: '삭제', R: '옮김', C: '복사', T: '종류 바뀜' };
+const isDiff = (view: CodeView | undefined): boolean => Boolean(view && 'diff' in view);
 
 const MODES = [
   ['community', '도메인', '도메인이나 지면 하나에서 중요한 파일들이 서로 어떻게 부르는지 봅니다.'],
@@ -84,6 +86,11 @@ export function CardLens({
   // Code opened under rows, and the card it was opened in, kept where it was on screen while the drawing is laid out again.
   const [code, setCode] = useState<CodeMap>({});
   const anchorRef = useRef<{ file: string; x: number; y: number } | null>(null);
+  // How the drawn code differs from main, read for the drawing it belongs to while the comparison is on.
+  const [compare, setCompare] = useState(false);
+  const [changes, setChanges] = useState<{ result: CardsResult; data: MainChanges | null; error?: string } | null>(null);
+  const [outsideOpen, setOutsideOpen] = useState(false);
+  const forceRef = useRef(false);
   const [hovered, setHovered] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [trail, setTrail] = useState<string[]>([]);
@@ -277,7 +284,7 @@ export function CardLens({
       const keep = () => {
         anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
       };
-      if (codeRef.current[id]) {
+      if (codeRef.current[id] && !isDiff(codeRef.current[id])) {
         keep();
         setCode(({ [id]: _closed, ...rest }) => rest);
         return;
@@ -293,6 +300,50 @@ export function CardLens({
     },
     [bridge, workspaceId]
   );
+
+  // The changed lines of a row against main, opened where its code would be.
+  const changesRef = useRef<MainChanges | null>(null);
+  const toggleDiff = useCallback(
+    (id: string) => {
+      const node = nodesRef.current.find((n) => [...n.data.card.rows, ...n.data.card.more].some((row) => row.id === id));
+      const show = (view: CodeView) => {
+        anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
+        setCode((prev) => ({ ...prev, [id]: view }));
+      };
+      if (isDiff(codeRef.current[id])) {
+        anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
+        setCode(({ [id]: _closed, ...rest }) => rest);
+        return;
+      }
+      const change = changesRef.current?.nodes[id];
+      if (!change) return;
+      if (change.whole || !change.lines.length) {
+        // A file main does not have: all of this code is added.
+        bridge
+          .request('graph.code', { workspaceId, id })
+          .then((view): CodeView => ({ diff: view.lines.map((text, i) => ['+', null, view.start + i, text]), more: view.more, title: `main에 없던 코드 · ${view.start}–${view.start + view.lines.length - 1}번째 줄`, line: view.start }))
+          .catch((error: unknown): CodeView => ({ error: error instanceof Error ? error.message : String(error) }))
+          .then(show);
+        return;
+      }
+      show({
+        diff: change.lines, more: change.more, line: change.lines.find((line) => line[2] !== null && line[0] !== '-')?.[2] ?? null,
+        title: change.status === 'added' ? `main에 없던 코드 · ${change.added}줄` : `main과 비교 · ${change.added}줄 추가 · ${change.removed}줄 삭제`
+      });
+    },
+    [bridge, workspaceId]
+  );
+  const toggleRemoved = useCallback((file: string, name: string) => {
+    const node = nodesRef.current.find((n) => n.id === file);
+    const key = removedKey(file, name);
+    anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
+    if (codeRef.current[key]) {
+      setCode(({ [key]: _closed, ...rest }) => rest);
+      return;
+    }
+    const gone = changesRef.current?.files[file]?.removed.find((r) => r.name === name);
+    if (gone) setCode((prev) => ({ ...prev, [key]: { diff: gone.lines.map((text, i) => ['-', gone.line + i, null, text]), more: gone.more, title: `main에서 지운 코드 · main의 ${gone.line}번째 줄부터`, line: null } }));
+  }, []);
 
   const toggleRows = useCallback((file: string) => {
     setOpened((prev) => {
@@ -326,17 +377,57 @@ export function CardLens({
   const commentsReady = !showComments || comments?.result === result;
 
   useEffect(() => {
-    if (!result?.cards.length || !current || !commentsReady) return;
+    if (!compare || !result?.cards.length || !current || changes?.result === result) return;
+    let stale = false;
+    const ids = [...new Set(result.cards.filter((card) => !card.tables).flatMap((card) => [card.id, ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]))];
+    const force = forceRef.current;
+    forceRef.current = false;
+    bridge
+      .request('graph.diff', { workspaceId, ids, force })
+      .then((data) => !stale && setChanges({ result, data }))
+      .catch((error: unknown) => !stale && setChanges({ result, data: null, error: error instanceof Error ? error.message : String(error) }));
+    return () => {
+      stale = true;
+    };
+  }, [bridge, workspaceId, result, current, compare, changes]);
+  // Laid out once the comparison is there, since what it adds makes cards taller.
+  const shownChanges = compare && changes?.result === result ? changes.data : null;
+  changesRef.current = shownChanges;
+  const changesReady = !compare || changes?.result === result;
+  const turnCompare = () => {
+    if (compare) setCode((prev) => Object.fromEntries(Object.entries(prev).filter(([, view]) => !isDiff(view))));
+    setOutsideOpen(false);
+    setChanges(null);
+    setCompare((v) => !v);
+  };
+  const compareAgain = () => {
+    forceRef.current = true;
+    setCode((prev) => Object.fromEntries(Object.entries(prev).filter(([, view]) => !isDiff(view))));
+    setChanges(null);
+  };
+  const tally = useMemo(() => {
+    if (!shownChanges) return null;
+    const all = Object.values(shownChanges.nodes);
+    return {
+      modified: all.filter((c) => c.status === 'modified').length,
+      added: all.filter((c) => c.status === 'added').length,
+      removed: Object.values(shownChanges.files).reduce((sum, f) => sum + f.removed.length, 0),
+      outside: shownChanges.projects.reduce((sum, p) => sum + (p.outsideCount ?? 0), 0)
+    };
+  }, [shownChanges]);
+
+  useEffect(() => {
+    if (!result?.cards.length || !current || !commentsReady || !changesReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, merged, notes, shownComments, byLayer, code).then(({ places, boxes }) => {
+    void layoutCards(result, opened, merged, notes, shownComments, byLayer, code, shownChanges).then(({ places, boxes }) => {
       if (stale) return;
       setBoxes(boxes);
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
-          id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: widthOf(card, opened.has(card.file), code), height: place.height,
-          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote, code, onToggleCode: toggleCode }
+          id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: widthOf(card, opened.has(card.file), code, shownChanges), height: place.height,
+          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote, code, onToggleCode: toggleCode, changes: shownChanges, onToggleDiff: toggleDiff, onToggleRemoved: toggleRemoved }
         };
       });
       setNodes(placed);
@@ -359,7 +450,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode]);
+  }, [result, current, commentsReady, changesReady, shownComments, shownChanges, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
@@ -378,9 +469,9 @@ export function CardLens({
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments, code), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast, code]);
+  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast, code, shownChanges]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);
@@ -485,6 +576,14 @@ export function CardLens({
         <button type="button" className="gs-chip" data-tip={byLayer ? '카드를 레이어별 열에 세웠습니다: 화면 → API 호출 → 처리 → 서비스 → 저장소 → 모델 → DB 테이블. 누르면 선이 짧아지게 자유롭게 놓습니다.' : '카드를 선이 짧아지게 자유롭게 놓고, DB 테이블만 맨 오른쪽에 둡니다. 누르면 화면부터 DB까지 레이어별 열에 세웁니다.'} aria-pressed={byLayer} onClick={() => setByLayer((v) => !v)}>
           열 맞추기
         </button>
+        <button type="button" className="gs-chip" data-tip={compare ? 'main과 다른 코드를 카드에 표시하고 있습니다. 누르면 끕니다.' : '이 그림의 코드가 main과 어떻게 다른지 봅니다: 새 코드, 바뀐 코드, 지운 코드. origin의 main을 받아 와서, 이 브랜치가 main에서 갈라진 곳과 지금 파일(커밋 안 한 수정 포함)을 비교합니다. PR에 나올 변경과 같습니다.'} aria-pressed={compare} onClick={turnCompare}>
+          <GitCompare size={12} aria-hidden="true" /> main 비교
+        </button>
+        {compare && changes && (
+          <button type="button" className="gs-chip" data-tip="origin의 main을 지금 다시 받아 와서 비교합니다." aria-label="main과 다시 비교" onClick={compareAgain}>
+            <RefreshCw size={12} aria-hidden="true" />
+          </button>
+        )}
 
         <div className="gs-depth" style={{ marginInlineStart: 'auto' }}>
           {(mode !== 'community' || shownCommunity || entry?.length === 1) && (
@@ -554,8 +653,49 @@ export function CardLens({
           <Controls showInteractive={false} />
           {nodes.length > 8 && <MiniMap pannable zoomable style={{ width: 130, height: 90, background: 'var(--gs-surface)', border: '1px solid var(--gs-border)' }} nodeColor={(n) => (n.type === 'repo' ? 'transparent' : layerColor((n as CardNode).data.card.layer))} />}
         </ReactFlow>
+        {compare && outsideOpen && shownChanges && (
+          <div className="gs-diff-panel nowheel" role="dialog" aria-label="그림 밖에서 바뀐 파일">
+            <div className="gs-diff-panel-head">
+              <span>그림 밖에서 main과 다른 파일</span>
+              <button type="button" className="gs-mini-btn" data-tip="목록을 닫습니다." aria-label="닫기" onClick={() => setOutsideOpen(false)}>
+                <X size={11} aria-hidden="true" />
+              </button>
+            </div>
+            <ul>
+              {shownChanges.projects.flatMap((p) => (p.outside ?? []).map((file) => (
+                <li key={`${p.project}|${file.path}`}>
+                  <b className={`gs-diff-status gs-diff-status--${file.status.toLowerCase()}`}>{STATUS_NAME[file.status] ?? file.status}</b>
+                  {file.status === 'D' ? <span>{file.path}</span> : (
+                    <button type="button" data-tip="편집기에서 엽니다." onClick={() => onOpenEditor(file.path)}>
+                      {file.path}
+                    </button>
+                  )}
+                </li>
+              )))}
+            </ul>
+            {shownChanges.projects.some((p) => (p.outsideCount ?? 0) > (p.outside?.length ?? 0)) && <p>앞의 것만 보입니다.</p>}
+          </div>
+        )}
         {result && result.cards.length > 0 && (
           <div className="gs-cards-legend">
+            {compare && (
+              <span className="gs-diff-legend" data-tip={changes?.data ? changes.data.projects.map((p) => (p.error ? `${p.project}: ${p.error}` : `${p.project}: ${p.ref}에서 갈라진 곳(${p.base})과 비교${p.fetched ? ' · 방금 받아 옴' : p.fetchError ? ` · 원격에서 받지 못해 마지막으로 받은 ${p.ref}와 비교 (${p.fetchError})` : ''}`)).join('\n') : undefined}>
+                {!changes ? 'main과 비교하는 중…' : changes.error ? `main과 비교하지 못했습니다: ${changes.error}` : tally && (
+                  <>
+                    {changes.data?.projects.some((p) => p.error) && <em className="gs-diff-warn">{changes.data.projects.find((p) => p.error)?.error}</em>}
+                    {changes.data?.projects.some((p) => p.fetchError) && <em className="gs-diff-warn">원격 main을 받지 못했습니다</em>}
+                    <i className="gs-diff-swatch gs-diff-swatch--modified" />바뀐 코드 {tally.modified}
+                    <i className="gs-diff-swatch gs-diff-swatch--added" />새 코드 {tally.added}
+                    <i className="gs-diff-swatch gs-diff-swatch--removed" />지운 코드 {tally.removed}
+                    {tally.outside > 0 && (
+                      <button type="button" className="gs-diff-outside" data-tip="그림에 카드가 없지만 main과 다른 파일을 봅니다. 누르면 편집기에서 열 수 있습니다." onClick={() => setOutsideOpen((v) => !v)}>
+                        그림 밖 바뀐 파일 {tally.outside}
+                      </button>
+                    )}
+                  </>
+                )}
+              </span>
+            )}
             {layers.map((layer) => (
               <span key={layer}>
                 <i style={{ background: layerColor(layer) }} />

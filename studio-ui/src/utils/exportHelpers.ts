@@ -1,14 +1,15 @@
 import type { Edge } from '@xyflow/react';
 import type { RepoBox } from './repos.js';
-import { COLUMN_HEIGHT, FEW_COLUMNS, HEAD_HEIGHT, MORE, ROW_HEIGHT, columnsShown, columnsTop, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
+import type { MainChanges } from './../protocol';
+import { COLUMN_HEIGHT, FEW_COLUMNS, HEAD_HEIGHT, MORE, ROW_HEIGHT, columnsShown, columnsTop, fileNodeOf, layerColor, middlesOf, ownerOf, removedOf, removedTop, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
 import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
-import { CODE_HEAD, CODE_LINE, CODE_SHOWN, codeHeight, type CodeMap } from './codeView.js';
+import { CODE_HEAD, CODE_LINE, CODE_SHOWN, codeHeight, removedKey, type CodeMap } from './codeView.js';
 
 const escapeXml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}, code: CodeMap = {}): string {
+export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}, code: CodeMap = {}, changes: MainChanges | null = null): string {
   const pad = 40;
-  const wide = (n: CardNode): number => widthOf(n.data.card, n.data.open, code);
+  const wide = (n: CardNode): number => widthOf(n.data.card, n.data.open, code, changes);
   const left = Math.min(...nodes.map((n) => n.position.x), ...boxes.map((b) => b.x)) - pad;
   const top = Math.min(...nodes.map((n) => n.position.y), ...boxes.map((b) => b.y)) - pad;
   const width = Math.max(...nodes.map((n) => n.position.x + wide(n)), ...boxes.map((b) => b.x + b.width)) + pad - left;
@@ -46,9 +47,17 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const codeOf = (top: number, id: string) => {
       const view = code[id];
       if (!view) return '';
+      const at = (i: number) => top + CODE_HEAD + 4 + (i + 1) * CODE_LINE - 5;
+      const fit = (line: string) => escapeXml(line.slice(0, Math.floor((width - 24) / 6.4)));
+      if ('diff' in view) {
+        // A change against main: added lines green, removed lines red, each with its sign.
+        const text = view.diff.slice(0, CODE_SHOWN).map(([kind, old, now, line], i) =>
+          `${kind === '+' || kind === '-' ? `<rect x="0" y="${at(i) - 12}" width="${width}" height="${CODE_LINE}" fill="${kind === '+' ? '#dcfce7' : '#fee2e2'}" />` : ''}<text x="12" y="${at(i)}" font-family="monospace" font-size="10.5" fill="#0f172a" xml:space="preserve">${fit(kind === '…' ? '   ⋯' : `${String((kind === '-' ? old : now) ?? '').padStart(4)} ${kind} ${line}`)}</text>`);
+        return `<rect x="0" y="${top}" width="${width}" height="${codeHeight(view)}" fill="#f1f5f9" /><text x="12" y="${top + 16}" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml(view.title)}</text>${text.join('')}`;
+      }
       const lines = 'error' in view ? [view.error] : view.lines.slice(0, CODE_SHOWN);
       const first = 'error' in view ? null : view.start;
-      const text = lines.map((line, i) => `<text x="12" y="${top + CODE_HEAD + 4 + (i + 1) * CODE_LINE - 5}" font-family="monospace" font-size="10.5" fill="#0f172a" xml:space="preserve">${escapeXml(`${first === null ? '' : `${String(first + i).padStart(4)}  `}${line}`.slice(0, Math.floor((width - 24) / 6.4)))}</text>`);
+      const text = lines.map((line, i) => `<text x="12" y="${at(i)}" font-family="monospace" font-size="10.5" fill="#0f172a" xml:space="preserve">${fit(`${first === null ? '' : `${String(first + i).padStart(4)}  `}${line}`)}</text>`);
       return `<rect x="0" y="${top}" width="${width}" height="${codeHeight(view)}" fill="#f1f5f9" /><text x="12" y="${top + 16}" font-family="sans-serif" font-size="10" fill="#64748b">${first === null ? '' : `${first}–${first + lines.length - 1}번째 줄`}</text>${text.join('')}`;
     };
     const under = (top: number, id: string) =>
@@ -57,7 +66,9 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const rows = rowsOf(card, open).map((row) => {
       const { method, text } = rowText(row, ownerOf(card));
       const middle = middles.get(row.id) ?? 0;
-      return `<text x="12" y="${middle + 4}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, 42))}</text>${under(middle + ROW_HEIGHT / 2, row.id)}`;
+      const change = changes?.nodes[row.id];
+      const mark = change ? `<text x="${width - 12}" y="${middle + 4}" text-anchor="end" font-family="sans-serif" font-size="10" font-weight="600" fill="${change.status === 'added' ? '#15803d' : '#b45309'}">${change.status === 'added' ? '새 코드' : `+${change.added} −${change.removed}`}</text>` : '';
+      return `<text x="12" y="${middle + 4}" font-family="monospace" font-size="11" fill="#0f172a">${escapeXml(`${method ? `${method} ` : ''}${text}`.slice(0, change ? 34 : 42))}</text>${mark}${under(middle + ROW_HEIGHT / 2, row.id)}`;
     });
     if (own) rows.unshift(under(HEAD_HEIGHT, own));
     // A table's columns, under its rows and the line that opens the rest.
@@ -65,8 +76,17 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const columns = (card.columns ?? []).slice(0, columnsShown(card, open)).map((column, i) =>
       `<text x="12" y="${below + 3 + (i + 1) * COLUMN_HEIGHT - 5}" font-family="monospace" font-size="10.5" fill="#0f172a">${escapeXml(`${column.pk ? 'PK ' : column.ref ? 'FK ' : '   '}${column.name}  ${column.ref ? `→ ${column.ref}` : column.type}`.slice(0, Math.floor((width - 24) / 6.4)))}</text>`);
     if ((card.columnCount ?? 0) > FEW_COLUMNS && !open) columns.push(`<text x="12" y="${below + 3 + (columns.length + 1) * COLUMN_HEIGHT - 5}" font-family="sans-serif" font-size="10" fill="#64748b">+ 컬럼 ${(card.columnCount ?? 0) - FEW_COLUMNS}개</text>`);
+    // Code main had that this file lost, at the bottom of the card.
+    let gone = removedTop(card, open, notes, comments, code, changes);
+    const removed = removedOf(card, changes).map((r) => {
+      const y = gone;
+      gone += ROW_HEIGHT + codeHeight(code[removedKey(card.file, r.name)]);
+      return `<text x="12" y="${y + ROW_HEIGHT / 2 + 4}" font-family="monospace" font-size="11" fill="#b91c1c" text-decoration="line-through">${escapeXml(`삭제 ${r.name}`.slice(0, 42))}</text>${codeOf(y + ROW_HEIGHT, removedKey(card.file, r.name))}`;
+    });
+    const status = changes?.files[card.file]?.status;
+    const badge = status ? `<text x="${width - 12}" y="35" text-anchor="end" font-family="sans-serif" font-size="10" font-weight="600" fill="${status === 'added' ? '#15803d' : '#b45309'}">${status === 'added' ? '새 파일' : status === 'renamed' ? '옮김' : '바뀜'}</text>` : '';
     const more = card.more.length && !open ? `<text x="12" y="${(middles.get(MORE) ?? 0) + 4}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
-    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${width}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${width}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${width - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}${columns.join('')}</g>`;
+    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${width}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${width}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${width - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${badge}${rows.join('')}${more}${removed.join('')}${columns.join('')}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#f8fafc" />${repos.join('')}${lines.join('')}${cards.join('')}</svg>`;
 }

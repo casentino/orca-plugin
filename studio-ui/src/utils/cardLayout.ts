@@ -1,11 +1,11 @@
 // Turns the files and calls from the engine into a drawing: where each card sits, and which row a line leaves from.
-import type { CardRow, CardsResult, FileCard } from './../protocol';
+import type { CardRow, CardsResult, FileCard, MainChanges, RemovedCode } from './../protocol';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
 import { columnOf } from './columns.js';
-import { codeHeight, widthWith, type CodeMap } from './codeView.js';
+import { CODE_CARD_WIDTH, codeHeight, removedKey, widthWith, type CodeMap } from './codeView.js';
 
 export const CARD_WIDTH = 296;
 /** A table's columns under its row: one line each, a few until opened, and a line to open the rest. */
@@ -45,6 +45,10 @@ export interface FileCardData extends Record<string, unknown> {
   /** Code opened under rows. */
   code: CodeMap;
   onToggleCode: (id: string) => void;
+  /** How the code differs from main, while that is asked for. */
+  changes: MainChanges | null;
+  onToggleDiff: (id: string) => void;
+  onToggleRemoved: (file: string, name: string) => void;
 }
 export type CardNode = Node<FileCardData>;
 
@@ -92,16 +96,24 @@ export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comment
   const middles = rowMiddles(ids, strips(fileNodeOf(card)), strips, HEAD_HEIGHT, ROW_HEIGHT, (id) => codeHeight(code[id]));
   return new Map(ids.map((id, i) => [id, middles[i]]));
 };
-export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number => {
+/** Code main has in this card's file that the file no longer has: a row each at the bottom of the card, under the other rows. */
+export const removedOf = (card: FileCard, changes: MainChanges | null): RemovedCode[] => changes?.files[card.file]?.removed ?? [];
+export const removedHeight = (card: FileCard, changes: MainChanges | null, code: CodeMap): number =>
+  removedOf(card, changes).reduce((sum, gone) => sum + ROW_HEIGHT + codeHeight(code[removedKey(card.file, gone.name)]), 0);
+export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}, changes: MainChanges | null = null): number => {
   const strips = stripsOf(notes, comments);
   return HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING +
-    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0) + columnsHeight(card, open);
+    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0) + columnsHeight(card, open) + removedHeight(card, changes, code);
 };
+/** Where the removed code starts, from the top of its card. */
+export const removedTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap, changes: MainChanges | null): number =>
+  heightOf(card, open, notes, comments, code, changes) - removedHeight(card, changes, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
 /** Where a table's columns start, from the top of its card: under its rows and what hangs under them. */
 export const columnsTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number =>
   heightOf(card, open, notes, comments, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
 /** A card is wider while code is open in it. */
-export const widthOf = (card: FileCard, open: boolean, code: CodeMap = {}): number => widthWith(rowsOf(card, open), code, CARD_WIDTH);
+export const widthOf = (card: FileCard, open: boolean, code: CodeMap = {}, changes: MainChanges | null = null): number =>
+  removedOf(card, changes).some((gone) => code[removedKey(card.file, gone.name)]) ? CODE_CARD_WIDTH : widthWith(rowsOf(card, open), code, CARD_WIDTH);
 
 /** Everything that leads to a row and everything it leads to, through the code beside it as well. */
 export function wayThrough(result: CardsResult, id: string): Set<string> {
@@ -172,7 +184,7 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
 }
 
 /** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}, changes: MainChanges | null = null): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   // Columns are only kept when there is something to keep apart: tables, or layers asked for.
   const columns = byLayer || result.cards.some((card) => card.tables);
@@ -191,11 +203,11 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
     children: result.cards.map((card) => {
       const open = opened.has(card.file);
       const middles = middlesOf(card, open, notes, comments, code);
-      const width = widthOf(card, open, code);
+      const width = widthOf(card, open, code, changes);
       return {
         id: card.file,
         width,
-        height: heightOf(card, open, notes, comments, code),
+        height: heightOf(card, open, notes, comments, code, changes),
         layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(columns && { 'elk.partitioning.partition': String(columnOf(card, byLayer)) }) },
         ports: [...middles].flatMap(([id, y]) => {
           return [

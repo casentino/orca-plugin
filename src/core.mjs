@@ -11,6 +11,7 @@ import {listSaved,newSavedId,readSaved,removeSaved,writeSaved} from './saved.mjs
 import {readNotes,removeNote,writeNote} from './notes.mjs';
 import {commentAt} from './comments.mjs';
 import {codeAt} from './code.mjs';
+import {compareWithMain,nodeChange,removedFrom} from './changes.mjs';
 import {MAX_CARDS} from './cards.mjs';
 import {mergedTableOf,mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
@@ -865,6 +866,43 @@ export function createStudio({host, log = () => {}}) {
     const code = codeAt(text, node.isFile ? null : node.line, node.file, node.isFile ? null : node.label);
     if (!code) throw fail(`${node.file}에 ${node.line}번째 줄이 없습니다. 그래프를 다시 Sync해 주세요.`);
     return {file:node.file, ...code};
+  });
+
+  // How the drawn code differs from the project's main branch: as a pull request would show it, uncommitted edits included.
+  const MAX_DIFF_IDS = 1500, MOST_OUTSIDE = 60;
+  handle('graph.diff', async ({workspaceId, ids, fetch = true, force = false}) => {
+    const places = await noteRoots(workspaceId), wanted = new Map();
+    for (const id of (Array.isArray(ids) ? ids : []).slice(0, MAX_DIFF_IDS).map(String)) {
+      const place = places.find(p => id.startsWith(p.prefix));
+      if (!place) continue;
+      if (!wanted.has(place)) wanted.set(place, []);
+      wanted.get(place).push(id);
+    }
+    const projects = [], nodes = {}, files = {};
+    for (const [place, list] of wanted) {
+      const project = place.prefix ? place.prefix.slice(0, -2) : path.basename(place.root), shown = file => place.prefix ? `${project}/${file}` : file;
+      const engine = (await engineFor(place.root).catch(() => null))?.engine;
+      const found = list.map(id => ({id, node:engine?.node(id.slice(place.prefix.length))})).filter(({node}) => node?.file && !node.table);
+      const drawn = [...new Set(found.map(({node}) => node.file))];
+      let compared;
+      try { compared = await compareWithMain(place.root, drawn, {fetch:fetch !== false, force:force === true}); }
+      catch (error) { projects.push({project, error:error.code === 'action_failed' ? error.message : `Git으로 비교하지 못했습니다: ${String(error.stderr || error.message).trim().split('\n').at(-1)}`}); continue; }
+      const texts = new Map();
+      for (const file of drawn) {
+        const entry = compared.files.get(file), status = compared.changed.find(c => c.path === file)?.status;
+        if (!entry && !status) continue;
+        const lines = await sourceLines(place.root, file).catch(() => null);
+        texts.set(file, lines);
+        files[shown(file)] = {status:status === 'A' || entry?.status === 'A' ? 'added' : status === 'R' ? 'renamed' : 'modified', ...(entry?.old && entry.old !== file && {old:entry.old}), removed:entry && lines ? removedFrom(entry, lines) : []};
+      }
+      for (const {id, node} of found) {
+        const change = nodeChange(compared.files.get(node.file), texts.get(node.file), node);
+        if (change) nodes[id] = change;
+      }
+      const outside = compared.changed.filter(c => !drawn.includes(c.path));
+      projects.push({project, ref:compared.ref, base:compared.base, fetched:compared.fetched, ...(compared.fetchError && {fetchError:compared.fetchError}), total:compared.total, outside:outside.slice(0, MOST_OUTSIDE).map(c => ({path:shown(c.path), status:c.status})), outsideCount:outside.length + (compared.more ? compared.total - compared.changed.length : 0)});
+    }
+    return {projects, nodes, files};
   });
 
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.

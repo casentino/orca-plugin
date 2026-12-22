@@ -96,6 +96,17 @@ function bracketEnd(lines, at) {
   return lines.length - 1;
 }
 
+/** Where the code at `line` (1-based) is: `{start, end, at}`, 1-based and inclusive, from its decorators to the end of its body; `at` is its own line. */
+export function codeSpan(lines, line, file, label) {
+  if (label) line = declared(lines, line, label);
+  const at = line - 1;
+  if (at < 0 || at >= lines.length) return null;
+  let start = at;
+  while (start > 0 && /^\s*@/.test(lines[start - 1])) start--;
+  const end = PYTHON.test(file ?? '') ? pythonEnd(lines, at) : bracketEnd(lines, at);
+  return {start:start + 1, end:end + 1, at:at + 1};
+}
+
 /** The code at `line` (1-based) of a file split into lines: `{start, lines, more}`, `start` 1-based. With `label`, a line that moved is found again. Without a line, the top of the file. */
 export function codeAt(lines, line, file, label) {
   if (!lines.length) return null;
@@ -104,12 +115,9 @@ export function codeAt(lines, line, file, label) {
     while (shown.length && blank(shown.at(-1))) shown.pop();
     return {start:1, lines:shown, more:lines.length > MOST_CODE_LINES};
   }
-  if (label) line = declared(lines, line, label);
-  const at = line - 1;
-  if (at < 0 || at >= lines.length) return null;
-  let start = at;
-  while (start > 0 && /^\s*@/.test(lines[start - 1])) start--;
-  const end = PYTHON.test(file ?? '') ? pythonEnd(lines, at) : bracketEnd(lines, at);
+  const span = codeSpan(lines, line, file, label);
+  if (!span) return null;
+  const start = span.start - 1, end = span.end - 1;
   const last = Math.min(end, start + MOST_CODE_LINES - 1);
   const shown = lines.slice(start, last + 1);
   // The indent of its first line goes, so a method inside a class reads from the left edge. A line less indented (a docstring) stays as written.

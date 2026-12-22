@@ -447,6 +447,50 @@ export interface CardRow {
   addresses: string[];
   picked?: boolean;
 }
+/** One line of a change: unchanged, added, removed, or a gap between parts; with its line in main and in the file now. */
+export type DiffLine = [kind: ' ' | '+' | '-' | '…', old: number | null, now: number | null, text: string];
+/** How one node differs from main. `whole`: its file is new, so all of it is added. */
+export interface NodeChange {
+  status: 'added' | 'modified';
+  added: number;
+  removed: number;
+  lines: DiffLine[];
+  more: boolean;
+  whole?: boolean;
+}
+/** Code main has in a drawn file that the file no longer has. `line` is where it was in main. */
+export interface RemovedCode {
+  name: string;
+  line: number;
+  lines: string[];
+  more: boolean;
+}
+export interface FileChange {
+  status: 'added' | 'modified' | 'renamed';
+  old?: string;
+  removed: RemovedCode[];
+}
+/** What was compared in one project: main's name and where the branch left it, or why it could not be. */
+export interface ProjectChanges {
+  project: string;
+  ref?: string;
+  base?: string;
+  fetched?: boolean;
+  fetchError?: string;
+  error?: string;
+  total?: number;
+  /** Changed files with no card in the drawing. */
+  outside?: { path: string; status: string }[];
+  outsideCount?: number;
+}
+export interface MainChanges {
+  projects: ProjectChanges[];
+  /** By node id; code that did not change is left out. */
+  nodes: Record<string, NodeChange>;
+  /** By card file; files that did not change are left out. */
+  files: Record<string, FileChange>;
+}
+
 export interface TableColumn {
   name: string;
   type: string;
@@ -698,6 +742,11 @@ export interface GraphifyRpcMap {
   'graph.comments': {
     input: { workspaceId: string; ids: string[] };
     output: Record<string, string>;
+  };
+  /** How the drawn code differs from the project's main branch, as a pull request would show it. Origin's main is fetched first, at most once a minute unless `force`. */
+  'graph.diff': {
+    input: { workspaceId: string; ids: string[]; fetch?: boolean; force?: boolean };
+    output: MainChanges;
   };
   /** The code of one node, from its decorators to the end of its body; a file node, the top of the file. */
   'graph.code': {

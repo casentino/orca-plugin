@@ -1739,3 +1739,163 @@ span.gs-flow-fold {
 .gs-table-column--more:hover {
   background: var(--gs-surface-2);
 }
+
+/* How drawn code differs from main. Green is code main did not have, amber code that changed, red code main had that is gone. */
+.gs-file-card--added { box-shadow: 0 0 0 2px color-mix(in srgb, #16a34a 55%, transparent); }
+.gs-file-card--modified,
+.gs-file-card--renamed { box-shadow: 0 0 0 2px color-mix(in srgb, #d97706 45%, transparent); }
+.gs-file-status {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.gs-file-status--added { color: #15803d; background: color-mix(in srgb, #16a34a 16%, transparent); }
+.gs-file-status--modified,
+.gs-file-status--renamed { color: #b45309; background: color-mix(in srgb, #d97706 16%, transparent); }
+.gs-file-card-row--changed > button:first-of-type { padding-inline-end: 112px; }
+.gs-file-card-row > button.gs-diff-badge {
+  position: absolute;
+  inset-inline-end: 52px;
+  inset-block-start: 4px;
+  inline-size: auto;
+  block-size: 18px;
+  padding: 0 6px;
+}
+.gs-diff-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 4px;
+  font-family: var(--gs-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-style: normal;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gs-diff-badge--added,
+.gs-file-card-row > button.gs-diff-badge--added,
+.gs-file-card-row > button.gs-diff-badge--added:hover { color: #15803d; background: color-mix(in srgb, #16a34a 16%, var(--gs-surface)); }
+.gs-diff-badge--modified,
+.gs-file-card-row > button.gs-diff-badge--modified,
+.gs-file-card-row > button.gs-diff-badge--modified:hover { color: #b45309; background: color-mix(in srgb, #d97706 16%, var(--gs-surface)); }
+.gs-diff-badge--removed { padding: 1px 5px; color: #b91c1c; background: color-mix(in srgb, #dc2626 14%, var(--gs-surface)); }
+.gs-diff-badge--on { outline: 1px solid currentColor; }
+.gs-file-card-row.gs-removed-row > button > span {
+  color: #b91c1c;
+  text-decoration: line-through;
+}
+.gs-diff-line > b {
+  display: inline-block;
+  inline-size: 12px;
+  font-weight: 400;
+  color: var(--gs-muted);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gs-diff-line--add { background: color-mix(in srgb, #16a34a 14%, transparent); }
+.gs-diff-line--add > b { color: #15803d; }
+.gs-diff-line--del { background: color-mix(in srgb, #dc2626 13%, transparent); }
+.gs-diff-line--del > b { color: #b91c1c; }
+.gs-diff-line--gap { color: var(--gs-muted); }
+.gs-diff-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.gs-diff-swatch {
+  display: inline-block;
+  inline-size: 9px;
+  block-size: 9px;
+  margin-inline-start: 6px;
+  border-radius: 2px;
+}
+.gs-diff-swatch--modified { background: #d97706; }
+.gs-diff-swatch--added { background: #16a34a; }
+.gs-diff-swatch--removed { background: #dc2626; }
+.gs-diff-warn {
+  font-style: normal;
+  color: #b45309;
+}
+.gs-diff-outside {
+  margin-inline-start: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--gs-border);
+  border-radius: 4px;
+  font: inherit;
+  color: var(--gs-accent);
+  background: transparent;
+  cursor: pointer;
+}
+.gs-diff-panel {
+  position: absolute;
+  inset-block-end: 48px;
+  inset-inline-start: 54px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(460px, calc(100% - 80px));
+  max-block-size: 50%;
+  border: 1px solid var(--gs-border);
+  border-radius: 8px;
+  background: var(--gs-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  font-size: 12px;
+}
+.gs-diff-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  border-block-end: 1px solid var(--gs-border);
+  font-weight: 600;
+}
+.gs-diff-panel ul {
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+}
+.gs-diff-panel li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px;
+}
+.gs-diff-panel li > button,
+.gs-diff-panel li > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  font-family: var(--gs-font-mono);
+  font-size: 11.5px;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--gs-fg);
+  background: none;
+}
+.gs-diff-panel li > button { cursor: pointer; }
+.gs-diff-panel li > button:hover { color: var(--gs-accent); text-decoration: underline; }
+.gs-diff-panel p {
+  margin: 0;
+  padding: 4px 12px 8px;
+  color: var(--gs-muted);
+}
+.gs-diff-status {
+  flex: none;
+  inline-size: 52px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.gs-diff-status--a { color: #15803d; }
+.gs-diff-status--m,
+.gs-diff-status--r,
+.gs-diff-status--c,
+.gs-diff-status--t { color: #b45309; }
+.gs-diff-status--d { color: #b91c1c; }

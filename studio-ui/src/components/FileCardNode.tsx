@@ -1,8 +1,9 @@
 // Written for this plugin: one file in the call drawing, with a connection point on every row.
 import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
 import { ArrowLeft, ArrowRight, Braces, ChevronUp, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
-import { FEW_COLUMNS, MORE, columnsShown, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
-import { codeHeight, type CodeView } from '../utils/codeView.js';
+import { FEW_COLUMNS, MORE, columnsShown, fileNodeOf, layerColor, ownerOf, removedOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
+import { codeHeight, removedKey, type CodeView } from '../utils/codeView.js';
+import type { NodeChange } from './../protocol';
 import { CommentStrip, NoteStrip } from './NoteEditor.js';
 
 const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
@@ -13,14 +14,17 @@ const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> 
   </>
 );
 
-/** The code of a row, under it: where it is, then its lines, which scroll inside when there are many. */
+const DIFF_CLASS: Record<string, string> = { '+': ' gs-diff-line--add', '-': ' gs-diff-line--del', '…': ' gs-diff-line--gap' };
+
+/** The code of a row, under it: where it is, then its lines, which scroll inside when there are many. A change against main marks its lines. */
 function CodeBlock({ view, onOpen, onClose }: { view: CodeView; onOpen: (line: number) => void; onClose: () => void }) {
+  const line = 'error' in view ? null : 'diff' in view ? view.line : view.start;
   return (
-    <div className="gs-code nodrag nopan" style={{ blockSize: codeHeight(view) }}>
+    <div className={`gs-code nodrag nopan${'diff' in view ? ' gs-code--diff' : ''}`} style={{ blockSize: codeHeight(view) }}>
       <div className="gs-code-head">
-        <span>{'error' in view ? '코드를 읽지 못했습니다' : `${view.start}–${view.start + view.lines.length - 1}번째 줄${view.more ? ' · 앞부분만' : ''}`}</span>
-        {!('error' in view) && (
-          <button type="button" className="gs-mini-btn" data-tip="편집기에서 이 줄을 엽니다." onClick={() => onOpen(view.start)}>
+        <span>{'error' in view ? '코드를 읽지 못했습니다' : 'diff' in view ? `${view.title}${view.more ? ' · 앞부분만' : ''}` : `${view.start}–${view.start + view.lines.length - 1}번째 줄${view.more ? ' · 앞부분만' : ''}`}</span>
+        {line !== null && (
+          <button type="button" className="gs-mini-btn" data-tip="편집기에서 이 줄을 엽니다." onClick={() => onOpen(line)}>
             <FileCode2 size={11} aria-hidden="true" /> 편집기
           </button>
         )}
@@ -32,6 +36,14 @@ function CodeBlock({ view, onOpen, onClose }: { view: CodeView; onOpen: (line: n
       <pre className="gs-code-body nowheel">
         {'error' in view ? (
           <span className="gs-code-error">{view.error}</span>
+        ) : 'diff' in view ? (
+          view.diff.map(([kind, old, now, text], i) => (
+            <span key={i} className={`gs-code-line gs-diff-line${DIFF_CLASS[kind] ?? ''}`}>
+              <i>{kind === '…' ? '' : kind === '-' ? old : now}</i>
+              <b>{kind === '…' ? '⋯' : kind}</b>
+              {kind === '…' ? '' : text || ' '}
+            </span>
+          ))
         ) : (
           view.lines.map((text, i) => (
             <span key={i} className="gs-code-line">
@@ -45,8 +57,28 @@ function CodeBlock({ view, onOpen, onClose }: { view: CodeView; onOpen: (line: n
   );
 }
 
+/** How a row differs from main, as a button that opens the changed lines. */
+function DiffBadge({ change, open, onToggle }: { change: NodeChange; open: boolean; onToggle: () => void }) {
+  const added = change.status === 'added';
+  return (
+    <button
+      type="button"
+      className={`gs-diff-badge nodrag gs-diff-badge--${change.status}${open ? ' gs-diff-badge--on' : ''}`}
+      data-tip={`${added ? 'main에 없던 코드입니다.' : 'main과 다릅니다.'} ${change.added}줄 추가${change.removed ? `, ${change.removed}줄 삭제` : ''}.\n${open ? '바뀐 줄을 접습니다.' : '눌러서 바뀐 줄을 카드 안에서 봅니다.'}`}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      {added ? '새 코드' : `+${change.added} −${change.removed}`}
+    </button>
+  );
+}
+
+const FILE_STATUS = { added: ['새 파일', 'main에 없던 파일입니다.'], modified: ['바뀜', 'main과 다른 파일입니다.'], renamed: ['옮김', 'main에서 이름이나 자리가 바뀐 파일입니다.'] } as const;
+
 export function FileCardNode({ data }: NodeProps) {
-  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote, code, onToggleCode } = data as FileCardData;
+  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote, code, onToggleCode, changes, onToggleDiff, onToggleRemoved } = data as FileCardData;
+  const fileChange = changes?.files[card.file] ?? null;
+  const removed = removedOf(card, changes);
   const own = fileNodeOf(card);
   const edit = (id: string, label: string) => (e: React.MouseEvent) => onEditNote(id, label, { x: e.clientX, y: e.clientY });
   const parts = card.file.split('/');
@@ -57,7 +89,7 @@ export function FileCardNode({ data }: NodeProps) {
   const owner = ownerOf(card);
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
   return (
-    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code) }}>
+    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}${fileChange ? ` gs-file-card--${fileChange.status}` : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code, changes) }}>
       <div className="gs-file-card-head" data-tip={card.tables ? `테이블 ${name}${database ? ` · DB ${database}` : ''}\n${card.columnsFrom === 'db' ? '컬럼은 DB에서 읽었습니다.' : card.columnsFrom === 'code' ? '컬럼은 코드의 모델에서 읽었습니다. 실제 DB와 다를 수 있습니다.' : '컬럼을 알 수 없습니다. 모델이 프로젝트 밖에 있으면 DB 구조를 읽으면(db_schema) 보입니다.'}` : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
@@ -66,6 +98,11 @@ export function FileCardNode({ data }: NodeProps) {
             {card.tables ? `${database ? `DB ${database}` : card.columnsFrom === 'code' ? '모델 기준' : 'DB 모름'}${card.columnCount ? ` · 컬럼 ${card.columnCount}개` : ''}` : owner ? `${owner} · ${parts.slice(-2).join('/')}` : parts.slice(-3).join('/')}
           </span>
         </div>
+        {fileChange && (
+          <span className={`gs-file-status gs-file-status--${fileChange.status}`} data-tip={`${FILE_STATUS[fileChange.status][1]}${fileChange.old ? `\nmain에서는 ${fileChange.old}` : ''}${fileChange.removed.length ? `\n지운 코드 ${fileChange.removed.length}개는 카드 아래에 있습니다.` : ''}`}>
+            {FILE_STATUS[fileChange.status][0]}
+          </span>
+        )}
         {card.layer && (
           <span className="gs-file-card-layer" style={{ color }}>
             {card.layer}
@@ -90,17 +127,19 @@ export function FileCardNode({ data }: NodeProps) {
       {rowsOf(card, open).map((row) => {
         const { method, text, full } = rowText(row, owner);
         const note = notes[row.id];
+        const change = changes?.nodes[row.id];
         return (
           <div key={row.id} className="gs-file-card-group">
-          <div className="gs-file-card-row" onMouseEnter={() => onHover(row.id)} onMouseLeave={() => onHover(null)}>
+          <div className={`gs-file-card-row${change ? ' gs-file-card-row--changed' : ''}`} onMouseEnter={() => onHover(row.id)} onMouseLeave={() => onHover(null)}>
             <Ends id={row.id} file={card.file} ends={ends} />
             <button type="button" className={`nodrag${row.picked ? ' gs-file-card-picked' : ''}${lit && !lit.has(row.id) ? ' gs-file-card-dim' : ''}`} data-tip={`${full}${row.line ? `\n${row.line}번째 줄` : ''}\n눌러서 상세를 엽니다.`} onClick={() => onPick(row.id)}>
               {method && <b className={`gs-method gs-method--${method.toLowerCase()}`}>{method}</b>}
               <span>{text}</span>
               {row.addresses.length > 1 && <em>+{row.addresses.length - 1}</em>}
             </button>
+            {change && <DiffBadge change={change} open={Boolean(code[row.id] && 'diff' in code[row.id])} onToggle={() => onToggleDiff(row.id)} />}
             {!card.tables && (
-              <button type="button" className={`gs-code-toggle nodrag${code[row.id] ? ' gs-code-toggle--on' : ''}${note ? ' gs-code-toggle--alone' : ''}`} data-tip={code[row.id] ? '코드를 접습니다.' : '이 코드를 카드 안에 펼쳐 봅니다.'} aria-label={`${text} 코드 ${code[row.id] ? '접기' : '펼치기'}`} aria-expanded={Boolean(code[row.id])} onClick={() => onToggleCode(row.id)}>
+              <button type="button" className={`gs-code-toggle nodrag${code[row.id] && !('diff' in code[row.id]) ? ' gs-code-toggle--on' : ''}${note ? ' gs-code-toggle--alone' : ''}`} data-tip={code[row.id] ? '코드를 접습니다.' : '이 코드를 카드 안에 펼쳐 봅니다.'} aria-label={`${text} 코드 ${code[row.id] ? '접기' : '펼치기'}`} aria-expanded={Boolean(code[row.id])} onClick={() => onToggleCode(row.id)}>
                 <Braces size={12} aria-hidden="true" />
               </button>
             )}
@@ -124,6 +163,20 @@ export function FileCardNode({ data }: NodeProps) {
           </button>
         </div>
       )}
+      {removed.map((gone) => {
+        const key = removedKey(card.file, gone.name);
+        return (
+          <div key={key} className="gs-file-card-group">
+            <div className="gs-file-card-row gs-removed-row">
+              <button type="button" className="nodrag" aria-expanded={Boolean(code[key])} data-tip={`main의 ${gone.line}번째 줄에 있던 ${gone.name}이(가) 이 파일에서 없어졌습니다.\n${code[key] ? '지운 줄을 접습니다.' : '눌러서 지운 줄을 봅니다.'}`} onClick={() => onToggleRemoved(card.file, gone.name)}>
+                <b className="gs-diff-badge gs-diff-badge--removed">삭제</b>
+                <span>{gone.name}</span>
+              </button>
+            </div>
+            {code[key] && <CodeBlock view={code[key]} onOpen={(line) => onOpenEditor(card.file, line)} onClose={() => onToggleRemoved(card.file, gone.name)} />}
+          </div>
+        );
+      })}
       {card.columns && card.columns.length > 0 && (
         <div className="gs-table-columns">
           {card.columns.slice(0, columnsShown(card, open)).map((column) => (
