@@ -685,6 +685,11 @@ export interface GraphifyRpcMap {
     input: { workspaceId: string; ids: string[] };
     output: Record<string, string>;
   };
+  /** The code of one node, from its decorators to the end of its body; a file node, the top of the file. */
+  'graph.code': {
+    input: { workspaceId: string; id: string };
+    output: { file: string; start: number; lines: string[]; more: boolean };
+  };
   'notes.remove': {
     input: { key: string };
     output: { ok: boolean };

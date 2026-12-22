@@ -1,7 +1,8 @@
 // Written for this plugin: one file in the call drawing, with a connection point on every row.
 import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
-import { ArrowLeft, ArrowRight, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
-import { MORE, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, type FileCardData } from '../utils/cardLayout.js';
+import { ArrowLeft, ArrowRight, Braces, ChevronUp, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
+import { MORE, fileNodeOf, layerColor, ownerOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
+import { codeHeight, type CodeView } from '../utils/codeView.js';
 import { CommentStrip, NoteStrip } from './NoteEditor.js';
 
 const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
@@ -12,8 +13,40 @@ const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> 
   </>
 );
 
+/** The code of a row, under it: where it is, then its lines, which scroll inside when there are many. */
+function CodeBlock({ view, onOpen, onClose }: { view: CodeView; onOpen: (line: number) => void; onClose: () => void }) {
+  return (
+    <div className="gs-code nodrag nopan" style={{ blockSize: codeHeight(view) }}>
+      <div className="gs-code-head">
+        <span>{'error' in view ? '코드를 읽지 못했습니다' : `${view.start}–${view.start + view.lines.length - 1}번째 줄${view.more ? ' · 앞부분만' : ''}`}</span>
+        {!('error' in view) && (
+          <button type="button" className="gs-mini-btn" data-tip="편집기에서 이 줄을 엽니다." onClick={() => onOpen(view.start)}>
+            <FileCode2 size={11} aria-hidden="true" /> 편집기
+          </button>
+        )}
+        <button type="button" className="gs-mini-btn" data-tip="코드를 접습니다." aria-label="코드 접기" onClick={onClose}>
+          <ChevronUp size={11} aria-hidden="true" />
+        </button>
+      </div>
+      {/* Wheel scrolls the code, not the drawing. */}
+      <pre className="gs-code-body nowheel">
+        {'error' in view ? (
+          <span className="gs-code-error">{view.error}</span>
+        ) : (
+          view.lines.map((text, i) => (
+            <span key={i} className="gs-code-line">
+              <i>{view.start + i}</i>
+              {text || ' '}
+            </span>
+          ))
+        )}
+      </pre>
+    </div>
+  );
+}
+
 export function FileCardNode({ data }: NodeProps) {
-  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote } = data as FileCardData;
+  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote, code, onToggleCode } = data as FileCardData;
   const own = fileNodeOf(card);
   const edit = (id: string, label: string) => (e: React.MouseEvent) => onEditNote(id, label, { x: e.clientX, y: e.clientY });
   const parts = card.file.split('/');
@@ -23,7 +56,7 @@ export function FileCardNode({ data }: NodeProps) {
   const owner = ownerOf(card);
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
   return (
-    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color }}>
+    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code) }}>
       <div className="gs-file-card-head" data-tip={card.tables ? '코드가 쓰는 테이블을 데이터베이스마다 한 카드에 모았습니다.' : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
@@ -65,12 +98,18 @@ export function FileCardNode({ data }: NodeProps) {
               <span>{text}</span>
               {row.addresses.length > 1 && <em>+{row.addresses.length - 1}</em>}
             </button>
+            {!card.tables && (
+              <button type="button" className={`gs-code-toggle nodrag${code[row.id] ? ' gs-code-toggle--on' : ''}${note ? ' gs-code-toggle--alone' : ''}`} data-tip={code[row.id] ? '코드를 접습니다.' : '이 코드를 카드 안에 펼쳐 봅니다.'} aria-label={`${text} 코드 ${code[row.id] ? '접기' : '펼치기'}`} aria-expanded={Boolean(code[row.id])} onClick={() => onToggleCode(row.id)}>
+                <Braces size={12} aria-hidden="true" />
+              </button>
+            )}
             {!note && (
               <button type="button" className="gs-note-add nodrag" data-tip="이 코드에 메모를 남깁니다. 이 코드가 나오는 모든 그림에 보입니다." aria-label={`${text} 메모`} onClick={edit(row.id, `${method ? `${method} ` : ''}${text}`)}>
                 <StickyNote size={12} aria-hidden="true" />
               </button>
             )}
           </div>
+          {code[row.id] && <CodeBlock view={code[row.id]} onOpen={(line) => onOpenEditor(card.file, line)} onClose={() => onToggleCode(row.id)} />}
           {comments[row.id] && <CommentStrip text={comments[row.id]} />}
           {note && <NoteStrip text={note.text} onEdit={edit(row.id, `${method ? `${method} ` : ''}${text}`)} />}
           </div>

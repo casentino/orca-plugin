@@ -1510,3 +1510,96 @@ span.gs-flow-fold {
 }
 .gs-answer-input:focus { outline: 1px solid var(--gs-accent); }
 .gs-answer-send { flex: none; block-size: 30px; }
+
+/* The code of a row, opened under it in its card. Heights match codeView.ts, so lines still leave from the right rows. */
+.gs-file-card-row > button.gs-code-toggle {
+  position: absolute;
+  inset-inline-end: 28px;
+  inset-block-start: 3px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--gs-muted);
+  background: var(--gs-surface);
+}
+.gs-file-card-row > button.gs-code-toggle--alone {
+  inset-inline-end: 6px;
+}
+.gs-file-card-row:hover > button.gs-code-toggle,
+.gs-file-card-row > button.gs-code-toggle--on,
+.gs-file-card-row > button.gs-code-toggle:focus-visible {
+  display: flex;
+}
+.gs-file-card-row > button.gs-code-toggle--on {
+  color: var(--gs-accent);
+}
+.gs-code {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-block: 1px solid var(--gs-border);
+  background: var(--gs-surface-2);
+  cursor: auto;
+}
+.gs-code-head {
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  block-size: 24px;
+  padding-inline: 10px 6px;
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-code-head > span {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-code-body {
+  box-sizing: border-box;
+  flex: 1;
+  min-block-size: 0;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  font-family: var(--gs-font-mono);
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--gs-fg);
+  background: var(--gs-surface);
+  user-select: text;
+  -webkit-user-select: text;
+  tab-size: 4;
+}
+.gs-code-line {
+  display: block;
+  padding-inline-end: 12px;
+  white-space: pre;
+}
+.gs-code-line > i {
+  display: inline-block;
+  inline-size: 38px;
+  margin-inline-end: 10px;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid var(--gs-border);
+  font-style: normal;
+  text-align: end;
+  color: var(--gs-muted);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gs-code-error {
+  display: block;
+  padding-inline: 10px;
+  white-space: pre-wrap;
+  color: var(--gs-danger, #dc2626);
+}

@@ -5,6 +5,7 @@ import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
 import { columnOf } from './columns.js';
+import { codeHeight, widthWith, type CodeMap } from './codeView.js';
 
 export const CARD_WIDTH = 296;
 export const HEAD_HEIGHT = 46;
@@ -32,6 +33,9 @@ export interface FileCardData extends Record<string, unknown> {
   comments: CommentMap;
   /** Opens the note editor for a node, beside the place that was clicked. */
   onEditNote: (id: string, label: string, at: { x: number; y: number }) => void;
+  /** Code opened under rows. */
+  code: CodeMap;
+  onToggleCode: (id: string) => void;
 }
 export type CardNode = Node<FileCardData>;
 
@@ -73,17 +77,19 @@ export const pointsOf = (card: FileCard, open: boolean): string[] => [...rowsOf(
 /** A comment and a note each take a strip under the head or row they are on. */
 const stripsOf = (notes: NoteMap, comments: CommentMap) => (id: string | null): number => (id ? (notes[id] ? 1 : 0) + (comments[id] ? 1 : 0) : 0);
 /** The middle of each connection point from the top of the card, the strips under rows included. */
-export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap = {}): Map<string, number> => {
+export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap = {}, code: CodeMap = {}): Map<string, number> => {
   const ids = pointsOf(card, open);
   const strips = stripsOf(notes, comments);
-  const middles = rowMiddles(ids, strips(fileNodeOf(card)), strips, HEAD_HEIGHT, ROW_HEIGHT);
+  const middles = rowMiddles(ids, strips(fileNodeOf(card)), strips, HEAD_HEIGHT, ROW_HEIGHT, (id) => codeHeight(code[id]));
   return new Map(ids.map((id, i) => [id, middles[i]]));
 };
-const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap): number => {
+export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number => {
   const strips = stripsOf(notes, comments);
   return HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING +
-    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips);
+    notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0);
 };
+/** A card is wider while code is open in it. */
+export const widthOf = (card: FileCard, open: boolean, code: CodeMap = {}): number => widthWith(rowsOf(card, open), code, CARD_WIDTH);
 
 /** Everything that leads to a row and everything it leads to, through the code beside it as well. */
 export function wayThrough(result: CardsResult, id: string): Set<string> {
@@ -151,7 +157,7 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
 }
 
 /** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   // Columns are only kept when there is something to keep apart: tables, or layers asked for.
   const columns = byLayer || result.cards.some((card) => card.tables);
@@ -169,16 +175,17 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
     },
     children: result.cards.map((card) => {
       const open = opened.has(card.file);
-      const middles = middlesOf(card, open, notes, comments);
+      const middles = middlesOf(card, open, notes, comments, code);
+      const width = widthOf(card, open, code);
       return {
         id: card.file,
-        width: CARD_WIDTH,
-        height: heightOf(card, open, notes, comments),
+        width,
+        height: heightOf(card, open, notes, comments, code),
         layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(columns && { 'elk.partitioning.partition': String(columnOf(card, byLayer)) }) },
         ports: [...middles].flatMap(([id, y]) => {
           return [
             { id: port('in', card.file, id), x: 0, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },
-            { id: port('out', card.file, id), x: CARD_WIDTH, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } }
+            { id: port('out', card.file, id), x: width, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } }
           ];
         })
       };

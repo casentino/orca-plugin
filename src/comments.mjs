@@ -48,7 +48,7 @@ function above(lines, at, hash) {
 const DECLARES = name => new RegExp(`^\\s*(export\\s+)?(default\\s+)?(async\\s+)?(def|class|function\\*?|const|let|var|interface|type|fun|func)\\s+${name.replace(/[$]/g, '\\$')}\\b|^\\s*(async\\s+)?${name.replace(/[$]/g, '\\$')}\\s*\\(`);
 
 /** The line (1-based) that declares `label` nearest to `line`, for a graph made before the file last changed. */
-function declared(lines, line, label) {
+export function declared(lines, line, label) {
   const name = /[\w$]+/.exec(String(label ?? '').replace(/^\./, ''))?.[0];
   if (!name) return line;
   const says = DECLARES(name);

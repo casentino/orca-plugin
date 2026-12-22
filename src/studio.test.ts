@@ -377,3 +377,18 @@ test('in the whole summary every address of the list counts as drawn, and untick
   assert.deepEqual(entryToggle(['a'],all,'a'),[],'the last one unticked is the summary again')
   assert.deepEqual(entryToggle([],['a'],'a'),[],'a list of one stays the summary')
 })
+
+test('code opened under a row pushes the rows below it down, and widens its card',async()=>{
+  const {CODE_CARD_WIDTH,CODE_HEAD,CODE_LINE,CODE_SHOWN,codeHeight,widthWith}=await import('../studio-ui/src/utils/codeView.ts')
+  const {rowMiddles}=await import('../studio-ui/src/utils/notes.ts')
+  const view={file:'a.py',start:3,lines:['def a():','    pass'],more:false}
+  const tall=codeHeight(view)
+  assert.equal(tall,CODE_HEAD+10+2*CODE_LINE)
+  assert.equal(codeHeight({...view,lines:Array(CODE_SHOWN+40).fill('x')}),CODE_HEAD+10+CODE_SHOWN*CODE_LINE,'many lines scroll inside')
+  assert.equal(codeHeight({error:'gone'}),CODE_HEAD+10+CODE_LINE)
+  assert.equal(codeHeight(undefined),0)
+  const middles=rowMiddles(['a','b'],0,()=>0,46,26,(id:string)=>(id==='a'?tall:0))
+  assert.deepEqual(middles,[46+13,46+26+tall+13])
+  const rows=[{id:'a'},{id:'b'}] as any
+  assert.equal(widthWith(rows,{a:view},296),CODE_CARD_WIDTH);assert.equal(widthWith(rows,{},296),296)
+})

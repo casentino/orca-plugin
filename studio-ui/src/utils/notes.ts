@@ -16,12 +16,12 @@ export interface OrphanNote {
   updatedAt: number;
 }
 
-/** The middle of each row from the top of its card, with `strips(id)` strips (a comment, a note) under each row and `fileStrips` under the head. */
-export function rowMiddles(ids: string[], fileStrips: number, strips: (id: string) => number, head: number, row: number): number[] {
+/** The middle of each row from the top of its card, with `strips(id)` strips (a comment, a note) under each row and `fileStrips` under the head. `below(id)` is anything else under a row, in pixels: its opened code. */
+export function rowMiddles(ids: string[], fileStrips: number, strips: (id: string) => number, head: number, row: number, below: (id: string) => number = () => 0): number[] {
   let y = head + fileStrips * NOTE_HEIGHT;
   return ids.map((id) => {
     const middle = y + row / 2;
-    y += row + strips(id) * NOTE_HEIGHT;
+    y += row + strips(id) * NOTE_HEIGHT + below(id);
     return middle;
   });
 }

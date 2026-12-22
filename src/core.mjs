@@ -10,6 +10,7 @@ import {withLock} from './lock.mjs';
 import {listSaved,newSavedId,readSaved,removeSaved,writeSaved} from './saved.mjs';
 import {readNotes,removeNote,writeNote} from './notes.mjs';
 import {commentAt} from './comments.mjs';
+import {codeAt} from './code.mjs';
 import {MAX_CARDS} from './cards.mjs';
 import {mergedTableOf,mergeGraphs,projectNames,withBackend} from './combine.mjs';
 import {createEngine} from './engine.mjs';
@@ -795,17 +796,18 @@ export function createStudio({host, log = () => {}}) {
   });
   // The comments the authors wrote on code, read from its source. Only files inside the project are read.
   const MAX_COMMENT_IDS = 600, MAX_SOURCE_BYTES = 2_000_000;
+  const sourceLines = async (root, file) => {
+    const at = await realpath(path.join(root, file)).catch(() => null);
+    const info = at && at.startsWith(root + path.sep) ? await stat(at) : null;
+    // Only plain files: a pipe would never finish reading.
+    if (!info?.isFile() || info.size > MAX_SOURCE_BYTES) return null;
+    return (await readFile(at, 'utf8')).split(/\r?\n/);
+  };
   handle('graph.comments', async ({workspaceId, ids}) => {
     const places = await noteRoots(workspaceId), found = {}, sources = new Map(), graphs = new Map();
     const lines = async (root, file) => {
       const key = `${root}\n${file}`;
-      if (!sources.has(key)) sources.set(key, (async () => {
-        const at = await realpath(path.join(root, file)).catch(() => null);
-        const info = at && at.startsWith(root + path.sep) ? await stat(at) : null;
-        // Only plain files: a pipe would never finish reading.
-        if (!info?.isFile() || info.size > MAX_SOURCE_BYTES) return null;
-        return (await readFile(at, 'utf8')).split(/\r?\n/);
-      })().catch(() => null));
+      if (!sources.has(key)) sources.set(key, sourceLines(root, file).catch(() => null));
       return sources.get(key);
     };
     let schema;
@@ -823,6 +825,17 @@ export function createStudio({host, log = () => {}}) {
       if (comment) found[id] = comment;
     }
     return found;
+  });
+  // The code of one node, to read in the drawing. Only files inside the project are read.
+  handle('graph.code', async ({workspaceId, id}) => {
+    const value = String(id ?? ''), place = (await noteRoots(workspaceId)).find(p => value.startsWith(p.prefix));
+    const node = place && (await engineFor(place.root).catch(() => null))?.engine.node(value.slice(place.prefix.length));
+    if (!node?.file || node.table) throw fail('이 코드는 소스 파일에서 찾을 수 없습니다.');
+    const text = await sourceLines(place.root, node.file).catch(() => null);
+    if (!text) throw fail(`${node.file}을(를) 읽을 수 없습니다. 지워졌거나 너무 큰 파일입니다.`);
+    const code = codeAt(text, node.isFile ? null : node.line, node.file, node.isFile ? null : node.label);
+    if (!code) throw fail(`${node.file}에 ${node.line}번째 줄이 없습니다. 그래프를 다시 Sync해 주세요.`);
+    return {file:node.file, ...code};
   });
 
   // Where a file of the graph is on disk, and which workspace holds it. Only files inside it.

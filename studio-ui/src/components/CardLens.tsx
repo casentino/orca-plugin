@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, Maximize2, X } from 'lucide-react';
-import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, type CardNode } from '../utils/cardLayout.js';
+import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
+import type { CodeMap } from '../utils/codeView.js';
 import { NoteEditor } from './NoteEditor.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
@@ -80,6 +81,9 @@ export function CardLens({
   const [boxes, setBoxes] = useState<RepoBox[]>([]);
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<string[]>([]);
+  // Code opened under rows, and the card it was opened in, kept where it was on screen while the drawing is laid out again.
+  const [code, setCode] = useState<CodeMap>({});
+  const anchorRef = useRef<{ file: string; x: number; y: number } | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [trail, setTrail] = useState<string[]>([]);
@@ -231,7 +235,7 @@ export function CardLens({
     const { clientWidth: width, clientHeight: height } = stage;
     const left = Math.min(...placed.map((n) => n.position.x));
     const top = Math.min(...placed.map((n) => n.position.y));
-    const right = Math.max(...placed.map((n) => n.position.x + CARD_WIDTH));
+    const right = Math.max(...placed.map((n) => n.position.x + (n.width ?? CARD_WIDTH)));
     const bottom = Math.max(...placed.map((n) => n.position.y + (n.height ?? 0)));
     const fit = Math.min(1, (width - 48) / (right - left), (height - 48) / (bottom - top));
     if (whole || fit >= READABLE) {
@@ -260,6 +264,35 @@ export function CardLens({
       y: along(top, bottom, height, start?.y ?? null)
     });
   }, []);
+
+  useEffect(() => setCode({}), [workspaceId]);
+  // Read through refs: the cards get this once, and a new one each time would lay the drawing out again.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const codeRef = useRef(code);
+  codeRef.current = code;
+  const toggleCode = useCallback(
+    (id: string) => {
+      const node = nodesRef.current.find((n) => [...n.data.card.rows, ...n.data.card.more].some((row) => row.id === id));
+      const keep = () => {
+        anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
+      };
+      if (codeRef.current[id]) {
+        keep();
+        setCode(({ [id]: _closed, ...rest }) => rest);
+        return;
+      }
+      bridge
+        .request('graph.code', { workspaceId, id })
+        .then((view) => view)
+        .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+        .then((view) => {
+          keep();
+          setCode((prev) => ({ ...prev, [id]: view }));
+        });
+    },
+    [bridge, workspaceId]
+  );
 
   const toggleRows = useCallback((file: string) => {
     setOpened((prev) => {
@@ -295,17 +328,26 @@ export function CardLens({
     if (!result?.cards.length || !current || !commentsReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, merged, notes, shownComments, byLayer).then(({ places, boxes }) => {
+    void layoutCards(result, opened, merged, notes, shownComments, byLayer, code).then(({ places, boxes }) => {
       if (stale) return;
       setBoxes(boxes);
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
-          id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: CARD_WIDTH, height: place.height,
-          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote }
+          id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: widthOf(card, opened.has(card.file), code), height: place.height,
+          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote, code, onToggleCode: toggleCode }
         };
       });
       setNodes(placed);
+      // The card whose code was opened or closed stays where it was on screen.
+      const anchor = anchorRef.current;
+      anchorRef.current = null;
+      const moved = anchor && placed.find((n) => n.id === anchor.file);
+      const flow = flowRef.current;
+      if (moved && flow) {
+        const { x, y, zoom } = flow.getViewport();
+        void flow.setViewport({ zoom, x: x - (moved.position.x - anchor.x) * zoom, y: y - (moved.position.y - anchor.y) * zoom });
+      }
       // The list beside it takes room away, so the view is set again once it is there.
       if (framedRef.current !== `${drawing}|${listed}`) {
         framedRef.current = `${drawing}|${listed}`;
@@ -316,7 +358,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer]);
+  }, [result, current, commentsReady, shownComments, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
@@ -335,9 +377,9 @@ export function CardLens({
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments, code), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast]);
+  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast, code]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);

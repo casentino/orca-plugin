@@ -1,28 +1,30 @@
 import type { Edge } from '@xyflow/react';
 import type { RepoBox } from './repos.js';
-import { CARD_WIDTH, HEAD_HEIGHT, MORE, ROW_HEIGHT, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, type CardNode } from './cardLayout.js';
+import { HEAD_HEIGHT, MORE, ROW_HEIGHT, fileNodeOf, layerColor, middlesOf, ownerOf, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
 import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
+import { CODE_HEAD, CODE_LINE, CODE_SHOWN, codeHeight, type CodeMap } from './codeView.js';
 
 const escapeXml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}): string {
+export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}, code: CodeMap = {}): string {
   const pad = 40;
+  const wide = (n: CardNode): number => widthOf(n.data.card, n.data.open, code);
   const left = Math.min(...nodes.map((n) => n.position.x), ...boxes.map((b) => b.x)) - pad;
   const top = Math.min(...nodes.map((n) => n.position.y), ...boxes.map((b) => b.y)) - pad;
-  const width = Math.max(...nodes.map((n) => n.position.x + CARD_WIDTH), ...boxes.map((b) => b.x + b.width)) + pad - left;
+  const width = Math.max(...nodes.map((n) => n.position.x + wide(n)), ...boxes.map((b) => b.x + b.width)) + pad - left;
   const height = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0)), ...boxes.map((b) => b.y + b.height)) + pad - top;
   const repos = boxes.map((b) => `<g transform="translate(${b.x} ${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="#eef2ff" fill-opacity="0.55" stroke="#a5b4fc" stroke-dasharray="6 4" /><text x="14" y="22" font-family="sans-serif" font-size="13" font-weight="700" fill="#4338ca">${escapeXml(b.repo)}</text></g>`);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const rowY = (n: CardNode, handle: string): number => {
     const id = handle.slice(handle.indexOf(':') + 1);
-    return n.position.y + (middlesOf(n.data.card, n.data.open, notes, comments).get(id) ?? HEAD_HEIGHT + ROW_HEIGHT / 2);
+    return n.position.y + (middlesOf(n.data.card, n.data.open, notes, comments, code).get(id) ?? HEAD_HEIGHT + ROW_HEIGHT / 2);
   };
   const lines = edges.map((e) => {
     const from = byId.get(e.source);
     const to = byId.get(e.target);
     if (!from || !to) return '';
     const beside = e.type === 'beside';
-    const x1 = from.position.x + CARD_WIDTH;
+    const x1 = from.position.x + wide(from);
     const y1 = rowY(from, e.sourceHandle ?? '');
     const x2 = beside ? x1 : to.position.x;
     const y2 = rowY(to, e.targetHandle ?? '');
@@ -35,12 +37,22 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const parts = card.file.split('/');
     const name = parts.pop() ?? card.file;
     const color = layerColor(card.layer);
-    const middles = middlesOf(card, open, notes, comments);
+    const middles = middlesOf(card, open, notes, comments, code);
+    const width = wide(n);
     const strip = (top: number, text: string, comment = false) =>
-      `<rect x="6" y="${top + 2}" width="${CARD_WIDTH - 12}" height="${NOTE_HEIGHT - 4}" rx="4" fill="${comment ? '#f1f5f9' : '#fef3c7'}" /><text x="14" y="${top + 22}" font-family="sans-serif" font-size="11" fill="${comment ? '#475569' : '#78350f'}">${escapeXml(text.replace(/\s+/g, ' ').slice(0, 44))}</text>`;
+      `<rect x="6" y="${top + 2}" width="${width - 12}" height="${NOTE_HEIGHT - 4}" rx="4" fill="${comment ? '#f1f5f9' : '#fef3c7'}" /><text x="14" y="${top + 22}" font-family="sans-serif" font-size="11" fill="${comment ? '#475569' : '#78350f'}">${escapeXml(text.replace(/\s+/g, ' ').slice(0, 44))}</text>`;
     // Under a head or row: its comment, then its note.
+    // Opened code: the lines seen on screen, cut at the card's edge.
+    const codeOf = (top: number, id: string) => {
+      const view = code[id];
+      if (!view) return '';
+      const lines = 'error' in view ? [view.error] : view.lines.slice(0, CODE_SHOWN);
+      const first = 'error' in view ? null : view.start;
+      const text = lines.map((line, i) => `<text x="12" y="${top + CODE_HEAD + 4 + (i + 1) * CODE_LINE - 5}" font-family="monospace" font-size="10.5" fill="#0f172a" xml:space="preserve">${escapeXml(`${first === null ? '' : `${String(first + i).padStart(4)}  `}${line}`.slice(0, Math.floor((width - 24) / 6.4)))}</text>`);
+      return `<rect x="0" y="${top}" width="${width}" height="${codeHeight(view)}" fill="#f1f5f9" /><text x="12" y="${top + 16}" font-family="sans-serif" font-size="10" fill="#64748b">${first === null ? '' : `${first}–${first + lines.length - 1}번째 줄`}</text>${text.join('')}`;
+    };
     const under = (top: number, id: string) =>
-      (comments[id] ? strip(top, comments[id], true) : '') + (notes[id] ? strip(top + (comments[id] ? NOTE_HEIGHT : 0), notes[id].text) : '');
+      codeOf(top, id) + (comments[id] ? strip(top + codeHeight(code[id]), comments[id], true) : '') + (notes[id] ? strip(top + codeHeight(code[id]) + (comments[id] ? NOTE_HEIGHT : 0), notes[id].text) : '');
     const own = fileNodeOf(card);
     const rows = rowsOf(card, open).map((row) => {
       const { method, text } = rowText(row, ownerOf(card));
@@ -49,7 +61,7 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     });
     if (own) rows.unshift(under(HEAD_HEIGHT, own));
     const more = card.more.length && !open ? `<text x="12" y="${(middles.get(MORE) ?? 0) + 4}" font-family="sans-serif" font-size="11" fill="#64748b">+ ${card.more.length}개</text>` : '';
-    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${CARD_WIDTH}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${CARD_WIDTH}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${CARD_WIDTH - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}</g>`;
+    return `<g transform="translate(${n.position.x} ${n.position.y})"><rect width="${width}" height="${n.height ?? 0}" rx="8" fill="#ffffff" stroke="${card.focus ? '#0284c7' : '#cbd5e1'}" stroke-width="${card.focus ? 2 : 1}" /><rect width="${width}" height="3" fill="${color}" /><text x="12" y="20" font-family="sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(name)}</text><text x="12" y="35" font-family="sans-serif" font-size="10" fill="#64748b">${escapeXml([ownerOf(card), parts.slice(-2).join('/')].filter(Boolean).join(' · '))}</text><text x="${width - 12}" y="20" text-anchor="end" font-family="sans-serif" font-size="10" fill="${color}">${escapeXml(card.layer ?? '')}</text>${rows.join('')}${more}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#f8fafc" />${repos.join('')}${lines.join('')}${cards.join('')}</svg>`;
 }
