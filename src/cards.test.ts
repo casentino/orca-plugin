@@ -82,3 +82,19 @@ test('tables the drawn code uses are gathered on a card of their own for each da
   // The model file keeps its own card without the table.
   assert.equal(card(r,'orders/models.py').rows.some((x:any)=>x.id.startsWith('table:')),false)
 })
+
+test('every table the drawn code uses is drawn, through code left out too, and a domain drawing has them as well',()=>{
+  const e:any=createEngine({nodes:[n('view','get()','api/views.py'),n('svc','load()','api/services.py'),n('repo','fetch()','api/repos.py'),n('util','fmt()','api/util.py'),
+    {...n('table:t','shop_order','api/models.py'),file_type:'table',database:'shop'} as any,{...n('table:far','far_away','api/models.py'),file_type:'table'} as any],
+    links:[link('view','svc'),link('svc','repo'),link('repo','table:t','queries'),link('view','util'),link('util','table:far','queries')]})
+  const r=e.cards({mode:'community',groups:[{name:'api',files:new Set(['api/views.py','api/services.py'])}]})
+  assert.ok(card(r,'DB/shop'),'a domain drawing has its tables')
+  const way=r.links.find((l:any)=>l.from==='svc'&&l.to==='table:t')
+  assert.equal(way.inferred,true,'through code not drawn: a dashed line')
+  assert.ok(r.links.some((l:any)=>l.from==='view'&&l.to==='table:far'))
+  const near=e.cards({nodeId:'view',depth:1})
+  assert.deepEqual(near.cards.map((c:any)=>c.file).filter((f:string)=>f.startsWith('DB')).sort(),['DB','DB/shop'],'past the depth asked for')
+  const direct=e.cards({nodeId:'repo',depth:1}).links.find((l:any)=>l.to==='table:t')
+  assert.equal(direct.inferred,false);assert.equal(direct.times,1,'a direct line is not counted twice')
+  assert.equal(r.links.filter((l:any)=>l.to==='table:t').length,1,'one line to a table reached through code left out, from the nearest')
+})

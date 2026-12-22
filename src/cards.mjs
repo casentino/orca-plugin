@@ -7,6 +7,8 @@ const isTables = file => file === TABLES || file.startsWith(`${TABLES}/`);
 // `EASY` is how many cards can be taken in at once: without a depth, the drawing goes as deep as that allows.
 /** The most cards one drawing holds. */
 export const MAX_CARDS = 24;
+// A table is drawn from drawn code up to this many calls away, through code left out of the drawing.
+const TABLE_HOPS = 5, TABLE_SEARCH = 4000;
 const MAX_ROWS = 5, FOCUS_ROWS = 12, EASY = 10, UNIT_CARDS = 12, EACH_MORE = 4, MAX_DEPTH = 3, MAX_BETWEEN = 5, TIED = 12;
 const ENTRANCE = new Set(['처리', '화면']);
 const number = line => Number(/\d+/.exec(line)?.[0]) || null;
@@ -25,6 +27,24 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
 
   const answers = n => isAddress(n) ? outgoing[n.index].find(l => l.relation === 'routes_to')?.to ?? n : n;
 
+  /** The tables code ends up using, through calls in its own project: each with how many calls away and whether the way was only guessed. */
+  function tablesFrom(start) {
+    const found = new Map(), seen = new Map([[start, {hops:0, inferred:false}]]), queue = [start];
+    for (let i = 0; i < queue.length && seen.size < TABLE_SEARCH; i++) {
+      const here = queue[i], {hops, inferred} = seen.get(here);
+      if (hops >= TABLE_HOPS) continue;
+      for (const link of outgoing[here.index]) {
+        if (!RUNS.has(link.relation) || link.relation === 'calls_api' || link.relation === 'routes_to') continue;
+        const there = link.to, way = {hops:hops + 1, inferred:inferred || Boolean(link.inferred)};
+        if (isTable(there)) { const known = found.get(there); if (!known || known.hops > way.hops) found.set(there, {...way, relation:link.relation}); continue; }
+        if (seen.has(there) || isAddress(there) || !there.file || TEST.test(there.file)) continue;
+        seen.set(there, way);
+        queue.push(there);
+      }
+    }
+    return found;
+  }
+
   /** Collects calls between files; `card` is made of what they touch. */
   function drawing() {
     const links = new Map(), hop = new Map(), inner = [];
@@ -41,14 +61,30 @@ export function createCards({nodes, byId, outgoing, incoming, flow}) {
         else links.set(key, {from, to, relation, inferred, at, times:1});
       },
       result({picked = [], groupOf = () => null, choose = files => files.slice(0, MAX_CARDS), further = new Map(), extra = {}} = {}) {
-        const near = new Map();
-        for (const {from, to} of links.values()) for (const [a, b] of [[from, to], [to, from]]) (near.get(cardOf(a)) ?? near.set(cardOf(a), new Set()).get(cardOf(a))).add(cardOf(b));
+        const near = new Map(), nearBy = () => {
+          near.clear();
+          for (const {from, to} of links.values()) for (const [a, b] of [[from, to], [to, from]]) (near.get(cardOf(a)) ?? near.set(cardOf(a), new Set()).get(cardOf(a))).add(cardOf(b));
+          for (const n of picked) if (n.file) near.set(cardOf(n), near.get(cardOf(n)) ?? new Set());
+        };
+        nearBy();
         const starts = new Set(picked), focused = new Set(picked.map(cardOf));
-        for (const n of picked) if (n.file) near.set(cardOf(n), near.get(cardOf(n)) ?? new Set());
         const files = [...near.keys()].sort((a, b) => (hop.get(a) ?? 0) - (hop.get(b) ?? 0) || near.get(b).size - near.get(a).size || a.localeCompare(b));
         const shown = new Set(choose(files.filter(f => !isTables(f) || focused.has(f)), near));
-        // The tables the drawn code uses come along, past the cards counted.
-        for (const file of files) if (isTables(file) && [...near.get(file)].some(f => shown.has(f))) shown.add(file);
+        // Every table the drawn code uses is drawn, also through code left out: that line is dashed, as a way not drawn in full.
+        const onCards = new Set(picked.filter(n => shown.has(cardOf(n))));
+        for (const {from, to} of links.values()) for (const n of [from, to]) if (shown.has(cardOf(from)) && shown.has(cardOf(to)) && !isTable(n)) onCards.add(n);
+        for (const {from} of inner) { const n = byId.get(from); if (shown.has(cardOf(n))) onCards.add(n); }
+        // A table reached only through code left out gets one line, from the drawn code nearest to it.
+        const through = new Map();
+        for (const n of onCards) for (const [table, way] of tablesFrom(n)) {
+          if (way.hops === 1) { if (!links.has(n.id + '\n' + table.id)) this.add(n, table, way); continue; }
+          const known = through.get(table);
+          if (!known || known.way.hops > way.hops) through.set(table, {n, way});
+        }
+        for (const [table, {n, way}] of through) if (![...links.values()].some(l => l.to === table && onCards.has(l.from))) this.add(n, table, {relation:way.relation, inferred:true});
+        nearBy();
+        // The tables come along, past the cards counted.
+        for (const file of near.keys()) if (isTables(file) && [...near.get(file)].some(f => shown.has(f))) shown.add(file);
         const drawn = [...links.values()].filter(l => shown.has(cardOf(l.from)) && shown.has(cardOf(l.to)));
         const parts = new Map([...shown].map(file => [file, new Map()]));
         for (const {from, to} of drawn) for (const [n, other] of [[from, to], [to, from]]) (parts.get(cardOf(n)).get(n) ?? parts.get(cardOf(n)).set(n, new Set()).get(n)).add(other);
