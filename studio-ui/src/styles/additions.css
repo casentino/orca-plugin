@@ -1603,3 +1603,38 @@ span.gs-flow-fold {
   white-space: pre-wrap;
   color: var(--gs-danger, #dc2626);
 }
+
+/* Which saved view is on screen: on the save button, and at the top of its window. */
+.gs-save-btn--current {
+  color: var(--gs-accent);
+}
+.gs-save-current {
+  max-inline-size: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--gs-border);
+  color: var(--gs-fg);
+  font-weight: 600;
+}
+.gs-save-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gs-accent) 12%, transparent);
+  font-size: 12px;
+}
+.gs-save-open > span {
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-save-open > strong {
+  overflow-wrap: anywhere;
+}
+.gs-save-open--none {
+  background: var(--gs-surface-2);
+  color: var(--gs-muted);
+}

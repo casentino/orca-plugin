@@ -81,17 +81,30 @@ export function SaveMenu({ bridge, workspaceId, isCompact, current, defaultName,
     <div className="gs-chat-menu-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={`gs-btn${open ? ' gs-btn--active' : ''}`}
+        className={`gs-btn${open ? ' gs-btn--active' : ''}${current ? ' gs-save-btn--current' : ''}`}
         onClick={toggleOpen}
         aria-expanded={open}
-        data-tip="지금 화면을 이름과 메모를 붙여 저장하고, 저장한 화면을 다시 엽니다."
-        aria-label="저장"
+        data-tip={
+          current
+            ? `저장한 "${current.name}"을 보고 있습니다. 눌러서 덮어쓰거나 새로 저장합니다.`
+            : '지금 화면을 이름과 메모를 붙여 저장하고, 저장한 화면을 다시 엽니다.'
+        }
+        aria-label={current ? `저장: ${current.name} 보는 중` : '저장'}
       >
-        <Bookmark size={13} aria-hidden="true" />
+        <Bookmark size={13} aria-hidden="true" fill={current ? 'currentColor' : 'none'} />
         {!isCompact && <span>저장</span>}
+        {!isCompact && current && <span className="gs-save-current">{current.name}</span>}
       </button>
       {open && (
         <div ref={menuRef} className="gs-chat-popover gs-save-popover" role="dialog" aria-label="화면 저장">
+          {current ? (
+            <div className="gs-save-open">
+              <span>보고 있는 저장</span>
+              <strong>{current.name}</strong>
+            </div>
+          ) : (
+            <div className="gs-save-open gs-save-open--none">저장하지 않은 화면입니다</div>
+          )}
           <div className="gs-chat-label">지금 화면 저장</div>
           <input className="gs-save-name" value={name} maxLength={200} placeholder="이름" aria-label="이름" onChange={(e) => setName(e.target.value)} />
           <textarea className="gs-save-memo" value={memo} rows={4} placeholder="파악한 내용 메모" aria-label="메모" onChange={(e) => setMemo(e.target.value)} />
@@ -104,7 +117,7 @@ export function SaveMenu({ bridge, workspaceId, isCompact, current, defaultName,
                 data-tip={`열어 둔 "${current.name}"을 지금 화면과 메모로 바꿉니다.`}
                 onClick={() => void save(true)}
               >
-                덮어쓰기
+                이 저장에 덮어쓰기
               </button>
             )}
             <button
