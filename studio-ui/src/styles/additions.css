@@ -1899,3 +1899,7 @@ span.gs-flow-fold {
 .gs-diff-status--c,
 .gs-diff-status--t { color: #b45309; }
 .gs-diff-status--d { color: #b91c1c; }
+.gs-diff-where {
+  font-family: var(--gs-font-mono);
+  color: var(--gs-fg);
+}

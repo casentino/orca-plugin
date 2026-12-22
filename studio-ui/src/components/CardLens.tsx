@@ -1,6 +1,6 @@
 // The call drawing. Cards are files; lines run from a method or address in one to what it calls in another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, SubgraphMode } from './../protocol';
+import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, ProjectChanges, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, GitCompare, Maximize2, RefreshCw, X } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
@@ -24,6 +24,18 @@ const READABLE = 0.8;
 const NO_COMMENTS: CommentMap = {};
 const STATUS_NAME: Record<string, string> = { A: '새 파일', M: '바뀜', D: '삭제', R: '옮김', C: '복사', T: '종류 바뀜' };
 const isDiff = (view: CodeView | undefined): boolean => Boolean(view && 'diff' in view);
+/** The branch against main in a few words: `feature ↔ origin/main (앞 3 · 뒤 1)`. */
+const whereText = (p: ProjectChanges): string =>
+  `${p.branch ?? '(브랜치 없음)'} ↔ ${p.ref}${p.ahead || p.behind ? ` (${[p.ahead ? `앞 ${p.ahead}` : '', p.behind ? `뒤 ${p.behind}` : ''].filter(Boolean).join(' · ')})` : ''}`;
+const compareTip = (p: ProjectChanges): string =>
+  p.error
+    ? `${p.project}: ${p.error}`
+    : [
+        `${p.project}: 지금 ${p.branch ?? '브랜치 없는 커밋'}을(를) ${p.ref}에서 갈라진 곳(${p.base})과 비교합니다. 커밋 안 한 수정과 새 파일도 들어갑니다.`,
+        p.ahead ? `이 브랜치에만 있는 커밋 ${p.ahead}개가 비교에 들어갑니다.` : '이 브랜치에만 있는 커밋은 없습니다.',
+        p.behind ? `${p.ref}에만 있는 커밋 ${p.behind}개는 PR처럼 비교에 들지 않습니다. 받아 오려면 pull이나 rebase를 하세요.` : '',
+        p.fetched ? `${p.ref}는 방금 원격에서 받아 왔습니다.` : p.fetchError ? `원격에서 받지 못해 마지막으로 받은 ${p.ref}와 비교했습니다 (${p.fetchError}).` : ''
+      ].filter(Boolean).join('\n');
 
 const MODES = [
   ['community', '도메인', '도메인이나 지면 하나에서 중요한 파일들이 서로 어떻게 부르는지 봅니다.'],
@@ -679,14 +691,22 @@ export function CardLens({
         {result && result.cards.length > 0 && (
           <div className="gs-cards-legend">
             {compare && (
-              <span className="gs-diff-legend" data-tip={changes?.data ? changes.data.projects.map((p) => (p.error ? `${p.project}: ${p.error}` : `${p.project}: ${p.ref}에서 갈라진 곳(${p.base})과 비교${p.fetched ? ' · 방금 받아 옴' : p.fetchError ? ` · 원격에서 받지 못해 마지막으로 받은 ${p.ref}와 비교 (${p.fetchError})` : ''}`)).join('\n') : undefined}>
+              <span className="gs-diff-legend" data-tip={changes?.data ? changes.data.projects.map(compareTip).join('\n') : undefined}>
                 {!changes ? 'main과 비교하는 중…' : changes.error ? `main과 비교하지 못했습니다: ${changes.error}` : tally && (
                   <>
                     {changes.data?.projects.some((p) => p.error) && <em className="gs-diff-warn">{changes.data.projects.find((p) => p.error)?.error}</em>}
                     {changes.data?.projects.some((p) => p.fetchError) && <em className="gs-diff-warn">원격 main을 받지 못했습니다</em>}
+                    <span className="gs-diff-where">{changes.data?.projects.filter((p) => !p.error).map(whereText).join(' · ')}</span>
+                    {changes.data?.projects.some((p) => (p.behind ?? 0) > 0) && <em className="gs-diff-warn">main에만 있는 커밋은 비교에 들지 않습니다</em>}
+                    {!tally.modified && !tally.added && !tally.removed ? (
+                      <span>· 그린 코드는 main과 같습니다</span>
+                    ) : (
+                      <>
                     <i className="gs-diff-swatch gs-diff-swatch--modified" />바뀐 코드 {tally.modified}
                     <i className="gs-diff-swatch gs-diff-swatch--added" />새 코드 {tally.added}
                     <i className="gs-diff-swatch gs-diff-swatch--removed" />지운 코드 {tally.removed}
+                      </>
+                    )}
                     {tally.outside > 0 && (
                       <button type="button" className="gs-diff-outside" data-tip="그림에 카드가 없지만 main과 다른 파일을 봅니다. 누르면 편집기에서 열 수 있습니다." onClick={() => setOutsideOpen((v) => !v)}>
                         그림 밖 바뀐 파일 {tally.outside}

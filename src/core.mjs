@@ -900,7 +900,7 @@ export function createStudio({host, log = () => {}}) {
         if (change) nodes[id] = change;
       }
       const outside = compared.changed.filter(c => !drawn.includes(c.path));
-      projects.push({project, ref:compared.ref, base:compared.base, fetched:compared.fetched, ...(compared.fetchError && {fetchError:compared.fetchError}), total:compared.total, outside:outside.slice(0, MOST_OUTSIDE).map(c => ({path:shown(c.path), status:c.status})), outsideCount:outside.length + (compared.more ? compared.total - compared.changed.length : 0)});
+      projects.push({project, ref:compared.ref, base:compared.base, branch:compared.branch, ahead:compared.ahead, behind:compared.behind, fetched:compared.fetched, ...(compared.fetchError && {fetchError:compared.fetchError}), total:compared.total, outside:outside.slice(0, MOST_OUTSIDE).map(c => ({path:shown(c.path), status:c.status})), outsideCount:outside.length + (compared.more ? compared.total - compared.changed.length : 0)});
     }
     return {projects, nodes, files};
   });

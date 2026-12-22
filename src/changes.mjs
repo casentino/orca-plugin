@@ -142,10 +142,13 @@ export async function compareWithMain(root, files, {fetch = false, force = false
   const remote = fetch ? await fetchMain(root, ref, force) : {fetched:false};
   const base = await git(root, ['merge-base', 'HEAD', ref]).then(text => text.trim()).catch(() => '') || (await git(root, ['rev-parse', ref])).trim();
   // --relative: a project in a folder of a larger repository names its files from that folder, and only those.
-  const [names, untracked, text] = await Promise.all([
+  const [names, untracked, text, branch, counts] = await Promise.all([
     git(root, ['diff', '--name-status', '-z', '-M', '--relative', base]),
     git(root, ['ls-files', '-z', '--others', '--exclude-standard']),
-    files.length ? git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', '-M', '--relative', base, '--', ...files]) : Promise.resolve('')
+    files.length ? git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', '-M', '--relative', base, '--', ...files]) : Promise.resolve(''),
+    git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).then(text => text.trim(), () => ''),
+    // How far the branch is behind main and ahead of it, in commits.
+    git(root, ['rev-list', '--left-right', '--count', `${ref}...HEAD`]).then(text => text.trim().split(/\s+/).map(Number), () => [])
   ]);
   const changed = [], parts = names.split('\0');
   for (let i = 0; i < parts.length - 1;) {
@@ -157,7 +160,7 @@ export async function compareWithMain(root, files, {fetch = false, force = false
   const parsed = new Map(parseDiff(text).filter(f => f.path || f.old).map(f => [f.path ?? f.old, f]));
   // A new file Git does not know yet is all added.
   for (const path of files) if (!parsed.has(path) && changed.some(c => c.path === path && c.status === 'A')) parsed.set(path, {status:'A', path, old:null, hunks:[], binary:false});
-  return {ref, base:base.slice(0, 10), ...remote, files:parsed, changed:changed.slice(0, MOST_CHANGED_FILES), more:changed.length > MOST_CHANGED_FILES, total:changed.length};
+  return {ref, base:base.slice(0, 10), branch:branch === 'HEAD' ? null : branch || null, behind:counts[0] ?? null, ahead:counts[1] ?? null, ...remote, files:parsed, changed:changed.slice(0, MOST_CHANGED_FILES), more:changed.length > MOST_CHANGED_FILES, total:changed.length};
 }
 
 /** The change in one node of a file, given the file's lines now. A file node is the whole file. */

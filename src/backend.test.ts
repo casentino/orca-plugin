@@ -368,6 +368,7 @@ test('drawn code is compared with main as a pull request shows it, in a merge to
   await h['graph.reload']({workspaceId:'df'})
   const d=await h['graph.diff']({workspaceId:'df',ids:['file','keep','change','fresh','made']})
   assert.equal(d.projects[0].ref,'origin/main');assert.equal(d.projects[0].fetched,true)
+  assert.deepEqual([d.projects[0].branch,d.projects[0].ahead,d.projects[0].behind],['work',1,0],'the branch and how far it is from main')
   assert.equal(d.nodes.keep,undefined,'code that did not change is left out')
   assert.equal(d.nodes.change.status,'modified')
   assert.deepEqual(d.nodes.change.lines.filter((l:any)=>l[0]!==' ').map((l:any)=>l[0]+l[3]),['-    y = x + 1','+    y = x + 2'])

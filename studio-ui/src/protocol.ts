@@ -475,6 +475,11 @@ export interface ProjectChanges {
   project: string;
   ref?: string;
   base?: string;
+  /** The branch checked out, null when no branch is (a detached HEAD). */
+  branch?: string | null;
+  /** Commits on the branch main does not have, and on main the branch does not have. */
+  ahead?: number | null;
+  behind?: number | null;
   fetched?: boolean;
   fetchError?: string;
   error?: string;
