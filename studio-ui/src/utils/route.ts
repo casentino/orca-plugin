@@ -6,14 +6,17 @@ export type Rect = { x: number; y: number; width: number; height: number };
 /** A line from the right side of one card to the left side of another. */
 export type Wire = { id: string; from: Point; to: Point };
 
-/** How far a line keeps from a card. */
-export const CLEARANCE = 14;
+/** How far a line keeps from a card; where there is no room for that, closer. */
+export const CLEARANCE = 18;
+const TIGHT = 6;
 /** A bend costs as much as this much more length: fewer bends read better than a slightly shorter line. */
 const BEND = 70;
 /** Lines sharing a lane stand this far apart, closer when many share it. */
 const SPREAD = 6;
-/** The most lines spread across one lane can take, so none is pushed into a card. */
-const MOST_SPREAD = 2 * (CLEARANCE - 3);
+/** What a unit of run along a row shared with other lines costs more. */
+const SHARED = 0.6;
+/** How near a spread line may come to a card. */
+const KEEP = 6;
 
 const DX = [1, 0, -1, 0];
 const DY = [0, 1, 0, -1];
@@ -69,9 +72,9 @@ function lowest(list: number[], v: number): number {
 }
 
 /** The lanes: every edge of every card kept clear of, and every line's own height. */
-function gridOf(rects: Rect[], wires: Wire[]) {
-  const boxes = rects.map((r) => ({ left: r.x - CLEARANCE, top: r.y - CLEARANCE, right: r.x + r.width + CLEARANCE, bottom: r.y + r.height + CLEARANCE }));
-  const xs = sorted([...boxes.flatMap((b) => [b.left, b.right]), ...wires.flatMap((w) => [w.from.x + CLEARANCE, w.to.x - CLEARANCE])]);
+function gridOf(rects: Rect[], wires: Wire[], clearance: number) {
+  const boxes = rects.map((r) => ({ left: r.x - clearance, top: r.y - clearance, right: r.x + r.width + clearance, bottom: r.y + r.height + clearance }));
+  const xs = sorted([...boxes.flatMap((b) => [b.left, b.right]), ...wires.flatMap((w) => [w.from.x + clearance, w.to.x - clearance])]);
   const ys = sorted([...boxes.flatMap((b) => [b.top, b.bottom]), ...wires.flatMap((w) => [w.from.y, w.to.y])]);
   const W = xs.length;
   const H = ys.length;
@@ -99,8 +102,10 @@ function gridOf(rects: Rect[], wires: Wire[]) {
 
 type Grid = ReturnType<typeof gridOf>;
 
-/** The best way from one lane point to another, leaving rightwards, or null when there is none. */
-function search(grid: Grid, from: number, to: number): number[] | null {
+/** The best way from one lane point to another, leaving rightwards, or null when there is none.
+ * A run along the row it leaves from costs `leave` more for each unit, one along the row it ends on `meet` more:
+ * so lines from one row part soon after leaving it, and lines to one row join only just before it. */
+function search(grid: Grid, from: number, to: number, leave = 0, meet = 0): number[] | null {
   const { xs, ys, W, H, point, across, down } = grid;
   const size = W * H * 4;
   const cost = new Float64Array(size).fill(Infinity);
@@ -108,6 +113,8 @@ function search(grid: Grid, from: number, to: number): number[] | null {
   const heap = new Heap();
   const tx = xs[to % W];
   const ty = ys[Math.floor(to / W)];
+  const fromRow = Math.floor(from / W);
+  const toRow = Math.floor(to / W);
   const guess = (p: number) => Math.abs(xs[p % W] - tx) + Math.abs(ys[Math.floor(p / W)] - ty);
   cost[from * 4] = 0;
   heap.push(guess(from), from * 4);
@@ -133,7 +140,10 @@ function search(grid: Grid, from: number, to: number): number[] | null {
       if (d === 2 && across[nj * W + ni]) continue;
       if (d === 1 && down[j * W + i]) continue;
       if (d === 3 && down[nj * W + ni]) continue;
-      const next = cost[state] + Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (d === dir ? 0 : BEND);
+      const run = Math.abs(xs[ni] - xs[i]);
+      const along = run && j === fromRow ? leave * run : run && j === toRow ? meet * run : 0;
+      // Arriving other than rightwards, it still has to turn into the card.
+      const next = cost[state] + run + Math.abs(ys[nj] - ys[j]) + along + (d === dir ? 0 : BEND) + (q === to && d !== 0 ? BEND : 0);
       const s = q * 4 + d;
       if (next >= cost[s]) continue;
       cost[s] = next;
@@ -158,9 +168,9 @@ function corners(points: Point[]): Point[] {
 }
 
 /** Lines in one lane over the same stretch stand apart; the first and last runs stay on the card's row. */
-function spread(routes: Point[][], vertical: boolean) {
-  const runs: Array<{ route: Point[]; at: number; lane: number; low: number; high: number; order: number }> = [];
-  for (const route of routes) {
+function spread(routes: Array<{ route: Point[]; room: number }>, vertical: boolean) {
+  const runs: Array<{ route: Point[]; at: number; lane: number; low: number; high: number; order: number; room: number }> = [];
+  for (const { route, room } of routes) {
     // Not the first run or the last: they leave and meet a card's row.
     for (let k = 1; k <= route.length - 3; k++) {
       const a = route[k];
@@ -168,7 +178,7 @@ function spread(routes: Point[][], vertical: boolean) {
       if (vertical ? a.x !== b.x : a.y !== b.y) continue;
       const lane = vertical ? a.x : a.y;
       const [low, high] = vertical ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)];
-      runs.push({ route, at: k, lane, low, high, order: vertical ? a.y : a.x });
+      runs.push({ route, at: k, lane, low, high, order: vertical ? a.y : a.x, room });
     }
   }
   const lanes = new Map<number, typeof runs>();
@@ -181,7 +191,9 @@ function spread(routes: Point[][], vertical: boolean) {
       let h = g + 1;
       while (h < lane.length && lane[h].low < end) end = Math.max(end, lane[h++].high);
       const group = lane.slice(g, h).sort((a, b) => a.order - b.order);
-      const step = group.length > 1 ? Math.min(SPREAD, MOST_SPREAD / (group.length - 1)) : 0;
+      // As wide as the lane allows: a line found close to a card has little room to move.
+      const room = Math.max(0, Math.min(...group.map((run) => run.room)) - KEEP);
+      const step = group.length > 1 ? Math.min(SPREAD, (2 * room) / (group.length - 1)) : 0;
       group.forEach((run, n) => {
         const shift = (n - (group.length - 1) / 2) * step;
         const a = run.route[run.at];
@@ -199,23 +211,41 @@ function spread(routes: Point[][], vertical: boolean) {
   }
 }
 
-/** Each line's corners, around the cards. A line with no way around is left out, to be drawn as before. */
-export function routeWires(rects: Rect[], wires: Wire[]): Map<string, Point[]> {
-  const routes = new Map<string, Point[]>();
-  if (!wires.length) return routes;
-  const grid = gridOf(rects, wires);
+/** The lines a grid kept `clearance` from the cards finds a way for, each as its corners. */
+function routeOn(rects: Rect[], wires: Wire[], clearance: number, found: Map<string, { route: Point[]; room: number }>) {
+  if (!wires.length) return;
+  const grid = gridOf(rects, wires, clearance);
   const at = (p: Point) => lowest(grid.ys, Math.round(p.y)) * grid.W + lowest(grid.xs, Math.round(p.x));
+  const key = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
+  const count = (list: string[]) => list.reduce((map, k) => map.set(k, (map.get(k) ?? 0) + 1), new Map<string, number>());
+  const leaving = count(wires.map((w) => key(w.from)));
+  const meeting = count(wires.map((w) => key(w.to)));
   for (const wire of wires) {
-    const start = { x: Math.round(wire.from.x + CLEARANCE), y: Math.round(wire.from.y) };
-    const end = { x: Math.round(wire.to.x - CLEARANCE), y: Math.round(wire.to.y) };
-    const path = search(grid, at(start), at(end));
+    const start = { x: Math.round(wire.from.x + clearance), y: Math.round(wire.from.y) };
+    const end = { x: Math.round(wire.to.x - clearance), y: Math.round(wire.to.y) };
+    const path = search(grid, at(start), at(end), leaving.get(key(wire.from))! > 1 ? SHARED : 0, meeting.get(key(wire.to))! > 1 ? SHARED : 0);
     if (!path) continue;
     const points = path.map((p) => ({ x: grid.xs[p % grid.W], y: grid.ys[Math.floor(p / grid.W)] }));
-    routes.set(wire.id, corners([{ ...wire.from }, ...points, { ...wire.to }]));
+    found.set(wire.id, { route: corners([{ ...wire.from }, ...points, { ...wire.to }]), room: clearance });
   }
-  spread([...routes.values()], true);
-  spread([...routes.values()], false);
-  return routes;
+}
+
+/** Each line's corners, around the cards. Where cards stand too close for the usual room, a line keeps closer to them;
+ * where its own end is under another card, that card is no obstacle for it. A line with no way at all is left out. */
+export function routeWires(rects: Rect[], wires: Wire[]): Map<string, Point[]> {
+  const found = new Map<string, { route: Point[]; room: number }>();
+  const left = () => wires.filter((wire) => !found.has(wire.id));
+  routeOn(rects, wires, CLEARANCE, found);
+  routeOn(rects, left(), TIGHT, found);
+  for (const wire of left()) {
+    const covers = (r: Rect, p: Point) => p.x > r.x - TIGHT && p.x < r.x + r.width + TIGHT && p.y > r.y - TIGHT && p.y < r.y + r.height + TIGHT;
+    const ends = [{ x: wire.from.x + TIGHT, y: wire.from.y }, { x: wire.to.x - TIGHT, y: wire.to.y }];
+    routeOn(rects.filter((r) => !ends.some((p) => covers(r, p))), [wire], TIGHT, found);
+  }
+  const routes = [...found.values()];
+  spread(routes, true);
+  spread(routes, false);
+  return new Map([...found].map(([id, { route }]) => [id, route]));
 }
 
 /** A line through its corners, rounded at each. */

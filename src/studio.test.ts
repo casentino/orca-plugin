@@ -334,6 +334,10 @@ test('a line goes around a card in its way, not under it, and lines sharing a la
   assert.ok(CLEARANCE>0)
   assert.match(roundedPath([{x:0,y:0},{x:50,y:0},{x:50,y:50}]),/^M 0 0 L 40 0 Q 50 0 50 10 L 50 50$/)
   assert.equal(routeWires([{x:0,y:0,width:10,height:10}],[]).size,0)
+  // Cards too close for the usual room, and a card lying over another's row: still a way, not the old curve through them.
+  const tight=[{x:0,y:0,width:100,height:100},{x:300,y:0,width:100,height:100},{x:300,y:110,width:100,height:100},{x:290,y:180,width:100,height:100}]
+  const close=routeWires(tight,[{id:'gap',from:{x:100,y:50},to:{x:300,y:160}},{id:'under',from:{x:100,y:60},to:{x:290,y:200}}])
+  assert.deepEqual([...close.keys()].sort(),['gap','under'])
 })
 test('moves read back from a saved view keep only places',async()=>{
   const {cleanMoves}=await import('../studio-ui/src/utils/moves.ts')
