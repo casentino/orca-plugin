@@ -587,7 +587,7 @@ export function CardLens({
         <button type="button" className="gs-chip" data-tip={showComments ? '소스 코드의 주석을 카드에 보여 주고 있습니다. 누르면 숨깁니다.' : '소스 코드의 주석을 숨겼습니다. 누르면 카드에 보여 줍니다.'} aria-pressed={showComments} onClick={() => setShowComments((v) => !v)}>
           주석
         </button>
-        <button type="button" className="gs-chip" data-tip={byLayer ? '카드를 레이어별 열에 세웠습니다: 화면 → API 호출 → 처리 → 서비스 → 저장소 → 모델 → DB 테이블. 누르면 선이 짧아지게 자유롭게 놓습니다.' : '카드를 선이 짧아지게 자유롭게 놓고, DB 테이블만 맨 오른쪽에 둡니다. 누르면 화면부터 DB까지 레이어별 열에 세웁니다.'} aria-pressed={byLayer} onClick={() => setByLayer((v) => !v)}>
+        <button type="button" className="gs-chip" data-tip={byLayer ? '카드를 레이어별 열에 세웠습니다: 화면 → API 호출 → 처리 → 서비스 → 저장소 → 모델 → DB 테이블. 레이어를 모르는 파일은 이어진 파일 옆에 섭니다. 누르면 선이 짧아지게 자유롭게 놓습니다.' : '카드를 선이 짧아지게 자유롭게 놓고, DB 테이블만 맨 오른쪽에 둡니다. 누르면 화면부터 DB까지 레이어별 열에 세웁니다.'} aria-pressed={byLayer} onClick={() => setByLayer((v) => !v)}>
           열 맞추기
         </button>
         <button type="button" className="gs-chip" data-tip={compare ? 'main과 다른 코드를 카드에 표시하고 있습니다. 누르면 끕니다.' : '이 그림의 코드가 main과 어떻게 다른지 봅니다: 새 코드, 바뀐 코드, 지운 코드. origin의 main을 받아 와서, 이 브랜치가 main에서 갈라진 곳과 지금 파일(커밋 안 한 수정 포함)을 비교합니다. PR에 나올 변경과 같습니다.'} aria-pressed={compare} onClick={turnCompare}>

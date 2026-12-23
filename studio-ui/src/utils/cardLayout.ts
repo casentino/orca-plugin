@@ -4,7 +4,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
-import { columnOf } from './columns.js';
+import { columnsOf } from './columns.js';
 import { CODE_CARD_WIDTH, codeHeight, removedKey, widthWith, type CodeMap } from './codeView.js';
 
 export const CARD_WIDTH = 296;
@@ -188,6 +188,7 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
   const handle = handles(result, opened);
   // Columns are only kept when there is something to keep apart: tables, or layers asked for.
   const columns = byLayer || result.cards.some((card) => card.tables);
+  const column = columns ? columnsOf(result.cards, result.links, byLayer) : null;
   const port = (side: string, file: string, id: string) => `${side}|${file}|${id}`;
   const graph: ElkNode = {
     id: 'root',
@@ -208,7 +209,7 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
         id: card.file,
         width,
         height: heightOf(card, open, notes, comments, code, changes),
-        layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(columns && { 'elk.partitioning.partition': String(columnOf(card, byLayer)) }) },
+        layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(column && { 'elk.partitioning.partition': String(column.get(card.file)) }) },
         ports: [...middles].flatMap(([id, y]) => {
           return [
             { id: port('in', card.file, id), x: 0, y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },

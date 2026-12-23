@@ -303,6 +303,15 @@ test('tables stand in the last column; the other cards by layer only when asked'
   assert.deepEqual([columnOf(card('화면'),false),columnOf(card('DB 테이블',true),false)],[0,9])
   assert.deepEqual(['화면','API 호출','처리','서비스','저장소','모델',null].map(l=>columnOf(card(l),true)),[0,3,4,6,7,8,5])
 })
+test('by layer, a card of no known layer stands by the cards it is joined to, not in the middle',async()=>{
+  const {columnsOf}=await import('../studio-ui/src/utils/columns.ts')
+  const card=(file:string,layer:string|null,tables=false)=>({id:file,file,layer,group:null,focus:false,further:null,rows:[],more:[],...(tables&&{tables:true})}) as any
+  const cards=[card('modal.tsx',null),card('dialog.tsx',null),card('upload.tsx','화면 조각'),card('alone.ts',null),card('save.ts',null),card('t',null,true),card('api.ts','API 호출')]
+  const link=(fromFile:string,toFile:string)=>({fromFile,toFile})
+  const column=columnsOf(cards,[link('modal.tsx','upload.tsx'),link('dialog.tsx','modal.tsx'),link('api.ts','save.ts'),link('save.ts','t')],true)
+  assert.deepEqual(['modal.tsx','dialog.tsx','upload.tsx','alone.ts','save.ts','t'].map(f=>column.get(f)),[1,1,1,5,3,9],'a caller of a piece stands with it, so does its own caller; the rest as before')
+  assert.equal(columnsOf(cards,[],false).get('modal.tsx'),0)
+})
 
 test('a flow step names its repository where the flow crosses into another one',async()=>{
   const {repoChange}=await import('../studio-ui/src/utils/repos.ts')
