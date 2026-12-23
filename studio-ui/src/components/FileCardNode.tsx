@@ -139,7 +139,7 @@ export function FileCardNode({ data }: NodeProps) {
             </button>
             {change && <DiffBadge change={change} open={Boolean(code[row.id] && 'diff' in code[row.id])} onToggle={() => onToggleDiff(row.id)} />}
             {!card.tables && (
-              <button type="button" className={`gs-code-toggle nodrag${code[row.id] && !('diff' in code[row.id]) ? ' gs-code-toggle--on' : ''}${note ? ' gs-code-toggle--alone' : ''}`} data-tip={code[row.id] ? '코드를 접습니다.' : '이 코드를 카드 안에 펼쳐 봅니다.'} aria-label={`${text} 코드 ${code[row.id] ? '접기' : '펼치기'}`} aria-expanded={Boolean(code[row.id])} onClick={() => onToggleCode(row.id)}>
+              <button type="button" className={`gs-code-toggle nodrag${code[row.id] && (change || !('diff' in code[row.id])) ? ' gs-code-toggle--on' : ''}${note ? ' gs-code-toggle--alone' : ''}`} data-tip={code[row.id] ? '코드를 접습니다.' : change ? '이 코드를 카드 안에 펼쳐 봅니다.\nmain과 다른 줄은 초록(추가)·빨강(삭제)으로 보입니다.' : '이 코드를 카드 안에 펼쳐 봅니다.'} aria-label={`${text} 코드 ${code[row.id] ? '접기' : '펼치기'}`} aria-expanded={Boolean(code[row.id])} onClick={() => (change ? onToggleDiff(row.id) : onToggleCode(row.id))}>
                 <Braces size={12} aria-hidden="true" />
               </button>
             )}

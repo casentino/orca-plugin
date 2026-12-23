@@ -338,9 +338,11 @@ export function CardLens({
           .then(show);
         return;
       }
+      const now = change.lines.filter((line) => line[0] === '+' || line[0] === ' ').map((line) => line[2] as number);
+      const where = now.length ? `${now[0]}–${now[now.length - 1]}번째 줄 · ` : '';
       show({
-        diff: change.lines, more: change.more, line: change.lines.find((line) => line[2] !== null && line[0] !== '-')?.[2] ?? null,
-        title: change.status === 'added' ? `main에 없던 코드 · ${change.added}줄` : `main과 비교 · ${change.added}줄 추가 · ${change.removed}줄 삭제`
+        diff: change.lines, more: change.more, line: now[0] ?? null,
+        title: change.status === 'added' ? `${where}main에 없던 코드` : `${where}main과 비교 · ${change.added}줄 추가 · ${change.removed}줄 삭제`
       });
     },
     [bridge, workspaceId]

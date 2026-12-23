@@ -80,8 +80,9 @@ export function parseDiff(text) {
 
 /** The change inside lines `start`–`end` (1-based) of a file's new text: `{status, added, removed, lines, more}`, or null when none of it changed.
  * Lines removed just after its last line count when they were indented under its first, as the end of a Python body is.
- * With `edge`, so do lines removed just before its first: what it replaced. */
-export function changeIn(file, start, end, indent = 0, edge = false) {
+ * With `edge`, so do lines removed just before its first: what it replaced.
+ * Given its text now, `now`, the lines are all of it, the unchanged ones too, with the removed ones where they were. */
+export function changeIn(file, start, end, indent = 0, edge = false, now = null) {
   const shown = [], gap = ['…', null, null, ''];
   let added = 0, removed = 0, kept = 0, last = null;
   for (const hunk of file.hunks) {
@@ -100,6 +101,20 @@ export function changeIn(file, start, end, indent = 0, edge = false) {
   if (!added && !removed) return null;
   // Every line of it new, and nothing of it there before: code that was added.
   const status = added === end - start + 1 && !removed && !kept ? 'added' : 'modified';
+  if (now && end - start + 1 + removed <= MOST_DIFF_LINES) {
+    // The whole of it, as the diff of a pull request reads when every line around a change is unfolded.
+    const before = new Map(), marked = new Map();
+    for (const line of shown) {
+      if (line[0] === '-') before.set(line[2], [...(before.get(line[2]) ?? []), line]);
+      else if (line[0] !== '…') marked.set(line[2], line);
+    }
+    const whole = [];
+    for (let at = start; at <= end + 1; at++) {
+      whole.push(...(before.get(at) ?? []));
+      if (at <= end) whole.push(marked.get(at) ?? [' ', null, at, now[at - 1] ?? '']);
+    }
+    return {status, added, removed, lines:whole, more:false};
+  }
   return {status, added, removed, lines:shown.slice(0, MOST_DIFF_LINES), more:shown.length > MOST_DIFF_LINES};
 }
 
@@ -171,10 +186,10 @@ export function nodeChange(entry, lines, node) {
   if (node.isFile) return changeIn(entry, 0, lines.length + 1);
   const span = codeSpan(lines, node.line, node.file, node.label);
   if (!span) return null;
-  const indent = indentOf(lines[span.at - 1] ?? ''), change = changeIn(entry, span.start, span.end, indent);
+  const indent = indentOf(lines[span.at - 1] ?? ''), change = changeIn(entry, span.start, span.end, indent, false, lines);
   if (change?.status !== 'added') return change;
   // All of its lines are new, but main had code by its name right there: it was rewritten, not added.
   const name = /[\w$]+/.exec(String(node.label ?? '').replace(/^\./, ''))?.[0];
   const rewritten = name && entry.hunks.some(hunk => hunk.some(([kind, , at, text]) => kind === '-' && at >= span.start && at <= span.end + 1 && definedName(text) === name));
-  return rewritten ? changeIn(entry, span.start, span.end, indent, true) : change;
+  return rewritten ? changeIn(entry, span.start, span.end, indent, true, lines) : change;
 }
