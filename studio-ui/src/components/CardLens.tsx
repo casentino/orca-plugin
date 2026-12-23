@@ -3,14 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, ProjectChanges, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type NodeChange as FlowChange, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, GitCompare, Maximize2, RefreshCw, RotateCcw, X } from 'lucide-react';
-import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
+import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, middlesOf, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
 import { removedKey, type CodeMap, type CodeView } from '../utils/codeView.js';
 import { NoteEditor } from './NoteEditor.js';
 import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
-import { BesideEdge, FileCardNode, RepoBoxNode } from './FileCardNode.js';
+import { BesideEdge, FileCardNode, RepoBoxNode, RoutedEdge } from './FileCardNode.js';
+import { routeWires, type Point, type Wire } from '../utils/route.js';
 import type { RepoBox } from '../utils/repos.js';
 import { BOX_NODE, boxAround, cleanMoves, dragTo, movedTo, type Moves } from '../utils/moves.js';
 import { UnitPicker } from './UnitPicker.js';
@@ -19,7 +20,7 @@ import { ALL_UNITS, shownUnitIds } from '../utils/units.js';
 const MAX_ENTRY_UNITS = 40;
 
 const nodeTypes = { file: FileCardNode, repo: RepoBoxNode };
-const edgeTypes = { beside: BesideEdge };
+const edgeTypes = { beside: BesideEdge, routed: RoutedEdge };
 // Below this, rows can no longer be read, so the drawing is moved around instead of shrunk.
 const READABLE = 0.8;
 const NO_COMMENTS: CommentMap = {};
@@ -483,7 +484,28 @@ export function CardLens({
     return boxes.map((box) => boxAround(box, moves, cards));
   }, [boxes, moves, placedNodes]);
   const shownNodes = useMemo(() => placedNodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [placedNodes, lit]);
-  const edges = useMemo(() => (result && nodes.length ? edgesOf(result, opened, lit) : []), [result, nodes.length, opened, lit]);
+  // Each line around the cards in its way, found again when cards move but not while one is being dragged.
+  const [dragging, setDragging] = useState(false);
+  const routes = useMemo(() => {
+    if (!result || !placedNodes.length || dragging) return new Map<string, Point[]>();
+    const byId = new Map(placedNodes.map((n) => [n.id, n]));
+    const middles = new Map(placedNodes.map((n) => [n.id, middlesOf(n.data.card, n.data.open, n.data.notes, n.data.comments, n.data.code)]));
+    const wires: Wire[] = [];
+    for (const e of edgesOf(result, opened, null)) {
+      const from = byId.get(e.source);
+      const to = byId.get(e.target);
+      if (e.type === 'beside' || !from || !to) continue;
+      const fromY = middles.get(from.id)?.get(String(e.sourceHandle).slice('out:'.length));
+      const toY = middles.get(to.id)?.get(String(e.targetHandle).slice('in:'.length));
+      if (fromY === undefined || toY === undefined) continue;
+      wires.push({ id: e.id, from: { x: from.position.x + (from.width ?? 0), y: from.position.y + fromY }, to: { x: to.position.x, y: to.position.y + toY } });
+    }
+    return routeWires(placedNodes.map((n) => ({ x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 })), wires);
+  }, [result, placedNodes, opened, dragging]);
+  const edges = useMemo(
+    () => (result && nodes.length ? edgesOf(result, opened, lit).map((e) => (e.type === 'beside' ? e : { ...e, type: 'routed', data: { points: routes.get(e.id) } })) : []),
+    [result, nodes.length, opened, lit, routes]
+  );
   // Behind the cards: one box per repository, when the drawing reaches into more than one.
   const drawn = useMemo<Node[]>(
     () => [
@@ -509,8 +531,10 @@ export function CardLens({
       if (change.type !== 'position') continue;
       if (!change.dragging) {
         dragRef.current = null;
+        setDragging(false);
         continue;
       }
+      setDragging(true);
       if (!change.position) continue;
       if (dragRef.current?.id !== change.id) {
         const from = drawnRef.current.find((n) => n.id === change.id)?.position;
@@ -524,9 +548,9 @@ export function CardLens({
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(placedNodes, edgesOf(result, opened, null), shownBoxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(placedNodes, edgesOf(result, opened, null).map((e) => ({ ...e, data: { points: routes.get(e.id) } })), shownBoxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, placedNodes, shownBoxes, notes, shownComments, result, opened, onToast, code, shownChanges]);
+  }, [bridge, mode, placedNodes, shownBoxes, notes, shownComments, result, opened, onToast, code, shownChanges, routes]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);

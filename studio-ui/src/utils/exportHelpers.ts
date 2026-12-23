@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { RepoBox } from './repos.js';
+import { roundedPath, type Point } from './route.js';
 import type { MainChanges } from './../protocol';
 import { COLUMN_HEIGHT, FEW_COLUMNS, HEAD_HEIGHT, MORE, ROW_HEIGHT, columnsShown, columnsTop, fileNodeOf, layerColor, middlesOf, ownerOf, removedOf, removedTop, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
 import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
@@ -31,7 +32,9 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const y2 = rowY(to, e.targetHandle ?? '');
     const bend = beside ? 24 : Math.max(40, Math.abs(x2 - x1) / 2);
     const dash = e.style?.strokeDasharray ? ' stroke-dasharray="5 4"' : '';
-    return `<path d="M ${x1} ${y1} C ${x1 + bend} ${y1}, ${beside ? x2 + bend : x2 - bend} ${y2}, ${x2} ${y2}" fill="none" stroke="${dash ? '#d97706' : '#64748b'}" stroke-width="1.4"${dash}${beside ? '' : ' marker-end="url(#a)"'} />`;
+    // A line routed around the cards is drawn as it is on screen.
+    const points = (e.data as { points?: Point[] } | undefined)?.points;
+    return `<path d="${points ? roundedPath(points) : `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${beside ? x2 + bend : x2 - bend} ${y2}, ${x2} ${y2}`}" fill="none" stroke="${dash ? '#d97706' : '#64748b'}" stroke-width="1.4"${dash}${beside ? '' : ' marker-end="url(#a)"'} />`;
   });
   const cards = nodes.map((n) => {
     const { card, open } = n.data;

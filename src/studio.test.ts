@@ -316,6 +316,25 @@ test('a card dragged moves alone, a box dragged takes its cards, and a box grows
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:20,y:40,width:100,height:50}]),box)
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:400,y:40,width:100,height:50},{id:'api/c.py',x:900,y:900,width:10,height:10}]),{repo:'fe',x:0,y:0,width:518,height:200})
 })
+test('a line goes around a card in its way, not under it, and lines sharing a lane stand apart',async()=>{
+  const {routeWires,roundedPath,CLEARANCE}=await import('../studio-ui/src/utils/route.ts')
+  const cards=[{x:0,y:0,width:100,height:200},{x:300,y:50,width:100,height:100},{x:600,y:0,width:100,height:200}]
+  const wires=[{id:'a',from:{x:100,y:100},to:{x:600,y:100}},{id:'b',from:{x:100,y:120},to:{x:600,y:120}}]
+  const routes=routeWires(cards,wires)
+  const inside=(p:any,r:any)=>p.x>r.x&&p.x<r.x+r.width&&p.y>r.y&&p.y<r.y+r.height
+  for(const id of ['a','b']){
+    const pts=routes.get(id)!
+    assert.deepEqual([pts[0],pts[pts.length-1]],[wires.find(w=>w.id===id)!.from,wires.find(w=>w.id===id)!.to])
+    // Every stretch of it, sampled, keeps out of the middle card.
+    for(let k=1;k<pts.length;k++)for(let t=0;t<=20;t++){const p={x:pts[k-1].x+(pts[k].x-pts[k-1].x)*t/20,y:pts[k-1].y+(pts[k].y-pts[k-1].y)*t/20};assert.ok(!inside(p,cards[1]),`${id} runs through the card at ${p.x},${p.y}`)}
+    assert.ok(pts.every((p,k)=>k===0||p.x===pts[k-1].x||p.y===pts[k-1].y),'straight runs only')
+  }
+  const lanes=(id:string)=>routes.get(id)!.slice(1,-1).map(p=>p.y)
+  assert.ok(lanes('a').some((y,k)=>y!==lanes('b')[k])||routes.get('a')!.length!==routes.get('b')!.length,'two lines are not drawn on top of each other')
+  assert.ok(CLEARANCE>0)
+  assert.match(roundedPath([{x:0,y:0},{x:50,y:0},{x:50,y:50}]),/^M 0 0 L 40 0 Q 50 0 50 10 L 50 50$/)
+  assert.equal(routeWires([{x:0,y:0,width:10,height:10}],[]).size,0)
+})
 test('moves read back from a saved view keep only places',async()=>{
   const {cleanMoves}=await import('../studio-ui/src/utils/moves.ts')
   assert.deepEqual(cleanMoves({'fe/a.ts':{x:10.4,y:-3},'repo:fe':{x:0,y:0},bad:{x:'1',y:2},worse:null,inf:{x:Infinity,y:1}}),{'fe/a.ts':{x:10,y:-3}})

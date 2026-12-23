@@ -1,10 +1,11 @@
 // Written for this plugin: one file in the call drawing, with a connection point on every row.
-import { Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react';
+import { BaseEdge, Handle, Position, getBezierPath, type EdgeProps, type NodeProps } from '@xyflow/react';
 import { ArrowLeft, ArrowRight, Braces, ChevronUp, FileCode2, LocateFixed, StickyNote } from 'lucide-react';
 import { FEW_COLUMNS, MORE, columnsShown, fileNodeOf, layerColor, ownerOf, removedOf, rowText, rowsOf, widthOf, type FileCardData } from '../utils/cardLayout.js';
 import { codeHeight, removedKey, type CodeView } from '../utils/codeView.js';
 import type { NodeChange } from './../protocol';
 import { CommentStrip, NoteStrip } from './NoteEditor.js';
+import { roundedPath, type Point } from '../utils/route.js';
 
 const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
   <>
@@ -218,6 +219,23 @@ export function FileCardNode({ data }: NodeProps) {
 export function BesideEdge({ id, sourceX, sourceY, targetX, targetY, style }: EdgeProps) {
   const bend = 14 + Math.min(20, Math.abs(targetY - sourceY) / 5);
   return <path id={id} className="react-flow__edge-path" style={style} fill="none" d={`M ${sourceX} ${sourceY} C ${sourceX + bend} ${sourceY}, ${targetX + bend} ${targetY}, ${targetX} ${targetY}`} />;
+}
+
+/** A line between two cards, around the cards in its way when a route was found for it; else the usual curve. */
+export function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, data }: EdgeProps) {
+  const points = (data as { points?: Point[] } | undefined)?.points;
+  if (points && points.length > 1) {
+    // Its ends where React Flow put the handles, the runs that leave and meet them kept level.
+    const ends = points.map((p) => ({ ...p }));
+    const last = ends.length - 1;
+    if (last > 1 && ends[1].y === ends[0].y) ends[1].y = sourceY;
+    if (last > 1 && ends[last - 1].y === ends[last].y) ends[last - 1].y = targetY;
+    ends[0] = { x: sourceX, y: sourceY };
+    ends[last] = { x: targetX, y: targetY };
+    return <BaseEdge id={id} path={roundedPath(ends)} style={style} markerEnd={markerEnd} />;
+  }
+  const [path] = getBezierPath({ sourceX, sourceY, sourcePosition: Position.Right, targetX, targetY, targetPosition: Position.Left });
+  return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
 }
 
 /** The box around one repository's cards in a merged drawing. It sits behind the cards and lines. */
