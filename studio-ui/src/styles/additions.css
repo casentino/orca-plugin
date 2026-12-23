@@ -1903,3 +1903,21 @@ span.gs-flow-fold {
   font-family: var(--gs-font-mono);
   color: var(--gs-fg);
 }
+
+/* A box is dragged by its name, a card by any part of it that is not a button or code. */
+.gs-repo-box-name {
+  pointer-events: auto;
+  cursor: grab;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.gs-repo-box-name:hover {
+  background: color-mix(in srgb, #6366f1 18%, transparent);
+}
+.react-flow__node-file.draggable {
+  cursor: grab;
+}
+.react-flow__node.dragging,
+.react-flow__node.dragging .gs-repo-box-name {
+  cursor: grabbing;
+}

@@ -303,6 +303,19 @@ test('tables stand in the last column; the other cards by layer only when asked'
   assert.deepEqual([columnOf(card('화면'),false),columnOf(card('DB 테이블',true),false)],[0,9])
   assert.deepEqual(['화면','API 호출','처리','서비스','저장소','모델',null].map(l=>columnOf(card(l),true)),[0,3,4,6,7,8,5])
 })
+test('a card dragged moves alone, a box dragged takes its cards, and a box grows to hold a card taken out of it',async()=>{
+  const {dragTo,boxAround,movedTo}=await import('../studio-ui/src/utils/moves.ts')
+  const files=['fe/a.ts','fe/b.ts','api/c.py']
+  let moves=dragTo({},'fe/a.ts',{x:10,y:10},{x:40,y:15},files)
+  assert.deepEqual(moves,{'fe/a.ts':{x:30,y:5}})
+  moves=dragTo(moves,'repo:fe',{x:0,y:0},{x:100,y:0},files)
+  assert.deepEqual(moves,{'fe/a.ts':{x:130,y:5},'repo:fe':{x:100,y:0},'fe/b.ts':{x:100,y:0}},'the other repository stays')
+  assert.deepEqual(movedTo({x:10,y:10},moves,'fe/a.ts'),{x:140,y:15})
+  assert.equal(dragTo(moves,'fe/b.ts',{x:3,y:3},{x:3,y:3},files),moves,'a click is no move')
+  const box={repo:'fe',x:0,y:0,width:300,height:200}
+  assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:20,y:40,width:100,height:50}]),box)
+  assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:400,y:40,width:100,height:50},{id:'api/c.py',x:900,y:900,width:10,height:10}]),{repo:'fe',x:0,y:0,width:518,height:200})
+})
 test('by layer, a card of no known layer stands by the cards it is joined to, not in the middle',async()=>{
   const {columnsOf}=await import('../studio-ui/src/utils/columns.ts')
   const card=(file:string,layer:string|null,tables=false)=>({id:file,file,layer,group:null,focus:false,further:null,rows:[],more:[],...(tables&&{tables:true})}) as any

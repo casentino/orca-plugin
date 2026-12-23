@@ -3,7 +3,7 @@ import type { FlowStep } from './../protocol';
 
 /** The space a box keeps above its cards for its name, and around them. */
 export const BOX_TOP = 34;
-const BOX_SIDE = 18;
+export const BOX_SIDE = 18;
 
 export interface RepoBox {
   repo: string;

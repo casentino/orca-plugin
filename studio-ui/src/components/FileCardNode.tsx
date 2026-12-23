@@ -225,7 +225,7 @@ export function RepoBoxNode({ data }: NodeProps) {
   const { repo } = data as { repo: string };
   return (
     <div className="gs-repo-box">
-      <span className="gs-repo-box-name">{repo}</span>
+      <span className="gs-repo-box-name" data-tip="끌면 이 레포의 카드가 함께 옮겨집니다.">{repo}</span>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 // The call drawing. Cards are files; lines run from a method or address in one to what it calls in another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, ProjectChanges, SubgraphMode } from './../protocol';
-import { Background, Controls, MiniMap, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react';
-import { ArrowLeft, GitCompare, Maximize2, RefreshCw, X } from 'lucide-react';
+import { Background, Controls, MiniMap, ReactFlow, type Node, type NodeChange as FlowChange, type ReactFlowInstance } from '@xyflow/react';
+import { ArrowLeft, GitCompare, Maximize2, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
 import { removedKey, type CodeMap, type CodeView } from '../utils/codeView.js';
@@ -12,6 +12,7 @@ import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
 import { BesideEdge, FileCardNode, RepoBoxNode } from './FileCardNode.js';
 import type { RepoBox } from '../utils/repos.js';
+import { BOX_NODE, boxAround, dragTo, movedTo, type Moves } from '../utils/moves.js';
 import { UnitPicker } from './UnitPicker.js';
 import { ALL_UNITS, shownUnitIds } from '../utils/units.js';
 
@@ -93,6 +94,8 @@ export function CardLens({
   const [found, setFound] = useState<{ drawing: string; result: CardsResult | null } | null>(null);
   const [nodes, setNodes] = useState<CardNode[]>([]);
   const [boxes, setBoxes] = useState<RepoBox[]>([]);
+  // Cards and boxes dragged by hand, kept through the drawing laid out again until it is another drawing.
+  const [moves, setMoves] = useState<Moves>({});
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<string[]>([]);
   // Code opened under rows, and the card it was opened in, kept where it was on screen while the drawing is laid out again.
@@ -160,6 +163,7 @@ export function CardLens({
   const result = found?.result ?? null;
   // The last drawing stays up until the next one is ready, but is not laid out as if it were that one.
   const current = found?.drawing === drawing;
+  useEffect(() => setMoves({}), [drawing, byLayer]);
 
   useEffect(() => {
     if (mode !== 'community' || !shownUnits.length) {
@@ -467,25 +471,57 @@ export function CardLens({
   }, [result, current, commentsReady, changesReady, shownComments, shownChanges, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
-  const shownNodes = useMemo(() => nodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [nodes, lit]);
+  const placedNodes = useMemo(() => nodes.map((n) => (moves[n.id] ? { ...n, position: movedTo(n.position, moves, n.id) } : n)), [nodes, moves]);
+  const shownBoxes = useMemo(() => {
+    if (!Object.keys(moves).length) return boxes;
+    const cards = placedNodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 }));
+    return boxes.map((box) => boxAround(box, moves, cards));
+  }, [boxes, moves, placedNodes]);
+  const shownNodes = useMemo(() => placedNodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [placedNodes, lit]);
   const edges = useMemo(() => (result && nodes.length ? edgesOf(result, opened, lit) : []), [result, nodes.length, opened, lit]);
   // Behind the cards: one box per repository, when the drawing reaches into more than one.
   const drawn = useMemo<Node[]>(
     () => [
-      ...boxes.map((box) => ({
-        id: `repo:${box.repo}`, type: 'repo', position: { x: box.x, y: box.y }, width: box.width, height: box.height, zIndex: -1,
-        draggable: false, selectable: false, focusable: false, data: { repo: box.repo }
+      // Dragged by its name; the rest of it lets the drawing be panned through it.
+      ...shownBoxes.map((box) => ({
+        id: `${BOX_NODE}${box.repo}`, type: 'repo', position: { x: box.x, y: box.y }, width: box.width, height: box.height, zIndex: -1,
+        dragHandle: '.gs-repo-box-name', style: { pointerEvents: 'none' as const }, selectable: false, focusable: false, data: { repo: box.repo },
+        measured: { width: box.width, height: box.height }
       })),
-      ...shownNodes
+      // Their size is known before they are drawn; React Flow needs it to drag them.
+      ...shownNodes.map((n) => ({ ...n, measured: { width: n.width, height: n.height } }))
     ],
-    [boxes, shownNodes]
+    [shownBoxes, shownNodes]
   );
+  const drawnRef = useRef(drawn);
+  drawnRef.current = drawn;
+  // A card dragged goes alone; a box dragged takes its cards along. Each step is counted from where the drag began.
+  const dragRef = useRef<{ id: string; from: { x: number; y: number }; moves: Moves } | null>(null);
+  const movesRef = useRef(moves);
+  movesRef.current = moves;
+  const onNodesChange = useCallback((changes: FlowChange[]) => {
+    for (const change of changes) {
+      if (change.type !== 'position') continue;
+      if (!change.dragging) {
+        dragRef.current = null;
+        continue;
+      }
+      if (!change.position) continue;
+      if (dragRef.current?.id !== change.id) {
+        const from = drawnRef.current.find((n) => n.id === change.id)?.position;
+        if (!from) continue;
+        dragRef.current = { id: change.id, from, moves: movesRef.current };
+      }
+      const { id, from, moves: before } = dragRef.current;
+      setMoves(dragTo(before, id, from, change.position, nodesRef.current.map((n) => n.id)));
+    }
+  }, []);
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(nodes, edgesOf(result, opened, null), boxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(placedNodes, edgesOf(result, opened, null), shownBoxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, nodes, boxes, notes, shownComments, result, opened, onToast, code, shownChanges]);
+  }, [bridge, mode, placedNodes, shownBoxes, notes, shownComments, result, opened, onToast, code, shownChanges]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);
@@ -598,6 +634,11 @@ export function CardLens({
             <RefreshCw size={12} aria-hidden="true" />
           </button>
         )}
+        {Object.keys(moves).length > 0 && (
+          <button type="button" className="gs-chip" data-tip="끌어서 옮긴 카드와 레포 상자를 처음 놓인 자리로 되돌립니다." onClick={() => setMoves({})}>
+            <RotateCcw size={12} aria-hidden="true" /> 배치 되돌리기
+          </button>
+        )}
 
         <div className="gs-depth" style={{ marginInlineStart: 'auto' }}>
           {(mode !== 'community' || shownCommunity || entry?.length === 1) && (
@@ -612,7 +653,7 @@ export function CardLens({
               onToast={onToast}
             />
           )}
-          <button type="button" className="gs-btn" data-tip="그림 전체가 보이게 크기를 맞춥니다." onClick={() => frame(nodes, true)}>
+          <button type="button" className="gs-btn" data-tip="그림 전체가 보이게 크기를 맞춥니다." onClick={() => frame(placedNodes, true)}>
             <Maximize2 size={13} aria-hidden="true" />
             <span>전체 보기</span>
           </button>
@@ -654,7 +695,9 @@ export function CardLens({
           onInit={(instance) => {
             flowRef.current = instance;
           }}
-          nodesDraggable={false}
+          onNodesChange={onNodesChange}
+          nodesDraggable
+          nodeDragThreshold={4}
           nodesConnectable={false}
           elementsSelectable={false}
           panOnScroll
