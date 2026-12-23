@@ -889,6 +889,8 @@ export interface CardsViewState {
   columns?: boolean;
   /** Drawn code that has a note, so the saved text can carry them. */
   noted?: string[];
+  /** Cards and repository boxes (`repo:<name>`) dragged by hand: how far each is from where the layout put it. */
+  moves?: Record<string, { x: number; y: number }>;
 }
 /** A screen as it was saved: the app's picks, and each lens's own. */
 export interface SavedView {

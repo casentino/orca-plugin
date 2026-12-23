@@ -316,6 +316,11 @@ test('a card dragged moves alone, a box dragged takes its cards, and a box grows
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:20,y:40,width:100,height:50}]),box)
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:400,y:40,width:100,height:50},{id:'api/c.py',x:900,y:900,width:10,height:10}]),{repo:'fe',x:0,y:0,width:518,height:200})
 })
+test('moves read back from a saved view keep only places',async()=>{
+  const {cleanMoves}=await import('../studio-ui/src/utils/moves.ts')
+  assert.deepEqual(cleanMoves({'fe/a.ts':{x:10.4,y:-3},'repo:fe':{x:0,y:0},bad:{x:'1',y:2},worse:null,inf:{x:Infinity,y:1}}),{'fe/a.ts':{x:10,y:-3}})
+  assert.deepEqual([cleanMoves(undefined),cleanMoves('x')],[{},{}])
+})
 test('by layer, a card of no known layer stands by the cards it is joined to, not in the middle',async()=>{
   const {columnsOf}=await import('../studio-ui/src/utils/columns.ts')
   const card=(file:string,layer:string|null,tables=false)=>({id:file,file,layer,group:null,focus:false,further:null,rows:[],more:[],...(tables&&{tables:true})}) as any

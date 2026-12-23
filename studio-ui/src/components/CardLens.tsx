@@ -12,7 +12,7 @@ import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
 import { BesideEdge, FileCardNode, RepoBoxNode } from './FileCardNode.js';
 import type { RepoBox } from '../utils/repos.js';
-import { BOX_NODE, boxAround, dragTo, movedTo, type Moves } from '../utils/moves.js';
+import { BOX_NODE, boxAround, cleanMoves, dragTo, movedTo, type Moves } from '../utils/moves.js';
 import { UnitPicker } from './UnitPicker.js';
 import { ALL_UNITS, shownUnitIds } from '../utils/units.js';
 
@@ -163,7 +163,11 @@ export function CardLens({
   const result = found?.result ?? null;
   // The last drawing stays up until the next one is ready, but is not laid out as if it were that one.
   const current = found?.drawing === drawing;
-  useEffect(() => setMoves({}), [drawing, byLayer]);
+  // A saved view's moves come back with its drawing; any other drawing starts where the layout puts it.
+  useEffect(() => {
+    const saved = pendingRef.current;
+    setMoves(saved && Date.now() - saved.at < 5000 ? cleanMoves(saved.state.moves) : {});
+  }, [drawing, byLayer]);
 
   useEffect(() => {
     if (mode !== 'community' || !shownUnits.length) {
@@ -186,7 +190,7 @@ export function CardLens({
   const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
   const viewRef = useRef<CardsViewState | null>(null);
   const noted = (found?.result?.cards ?? []).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id && notes[id]));
-  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, noted };
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, noted, ...(Object.keys(moves).length > 0 && { moves }) };
   useEffect(() => {
     onRegisterView?.(() => viewRef.current!);
     return () => onRegisterView?.(null);
@@ -202,6 +206,7 @@ export function CardLens({
     setExpanded(state.expanded);
     setOpened(new Set(state.opened));
     setByLayer(state.columns === true);
+    setMoves(cleanMoves(state.moves));
   }, [restore]);
 
   useEffect(() => {

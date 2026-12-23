@@ -38,3 +38,14 @@ export function boxAround(box: RepoBox, moves: Moves, cards: Array<{ id: string;
   }
   return { repo: box.repo, x: left, y: top, width: right - left, height: bottom - top };
 }
+
+/** Moves as a saved view holds them, kept only where each is a place: anything else is left out. */
+export function cleanMoves(saved: unknown): Moves {
+  if (!saved || typeof saved !== 'object') return {};
+  const moves: Moves = {};
+  for (const [id, at] of Object.entries(saved as Record<string, unknown>).slice(0, 2000)) {
+    const { x, y } = (at ?? {}) as { x?: unknown; y?: unknown };
+    if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) && (x || y)) moves[id] = { x: Math.round(x), y: Math.round(y) };
+  }
+  return moves;
+}
