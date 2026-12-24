@@ -104,3 +104,41 @@ test('a createAPI call leads to the server address it names, past the file it is
   const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
   assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`),['web::file > api::endpoint:POST /operation_user/user/sign_in/'])
 })
+test('an address kept in a table by key reaches the server from the code that asks for it by that key',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'web-'));await mkdir(path.join(root,'src/pages'),{recursive:true})
+  await writeFile(path.join(root,'src/enums.ts'),"export enum API_NAME { ORDERS = 'orders', PAY_STATUS = 'pay-status', POINTS = 'points', QUEUE = 'pay-queue' }\n")
+  await writeFile(path.join(root,'src/api-client.ts'),[
+    "const serviceAPIBaseURL = `${API_HOST}/${API_VERSION}/service`;",
+    "const axiosInstance = axios.create({ baseURL: serviceAPIBaseURL });",
+    "const API_URLS: Record<API_NAME, (p: any) => AxiosRequestConfig> = {",
+    "  [API_NAME.PAY_STATUS]: ({ orderCode }): AxiosRequestConfig => ({",
+    "    url: `/${API_NAME.ORDERS}/${orderCode}/${API_NAME.PAY_STATUS}`,",
+    "  }),",
+    "  [API_NAME.POINTS]: ({ body }) => ({ url: `/points`, method: 'POST', baseURL: mainAPIBaseURL, data: body }),",
+    "  [API_NAME.QUEUE]: () => ({ timeout: 10 }),",
+    "};",
+    "export function generateRequestConfig<T>(apiName: API_NAME, param?: T) { return API_URLS[apiName](param); }",''].join('\n'))
+  await writeFile(path.join(root,'src/pages/PayPage.tsx'),[
+    "export function PayPage() {",
+    "  async function checkPay(orderCode) {",
+    "    const config = generateRequestConfig(API_NAME.PAY_STATUS, { orderCode });",
+    "    await check(config);",
+    "  }",
+    "  const save = (body) => apiClient(generateRequestConfig<Body>(API_NAME.POINTS, { body }));",
+    "  const key = useQuery([API_NAME.PAY_STATUS]); invalidate(API_NAME.POINTS); generateRequestConfig(API_NAME.QUEUE);",
+    "}",''].join('\n'))
+  const n=(id:string,label:string,file:string,line=1)=>({id,label,source_file:file,source_location:'L'+line})
+  const raw={nodes:[n('e','enums.ts','src/enums.ts'),n('t','api-client.ts','src/api-client.ts'),n('g','generateRequestConfig()','src/api-client.ts',10),n('page','PayPage()','src/pages/PayPage.tsx'),n('check','checkPay()','src/pages/PayPage.tsx',2),n('save','save()','src/pages/PayPage.tsx',6)],links:[]}
+  const calls=await webCalls(root,raw)
+  assert.deepEqual(calls.map((c:any)=>[c.source,c.method,c.path,c.source_location]),[['check','GET','/orders/{}/pay-status','L3'],['save','POST','/points','L6']],
+    'the enum is spelled out in the address; a key passed anywhere else, or one with no address, is no call')
+  const end=(label:string)=>({id:'endpoint:'+label,label,source_file:'views.py',_origin:'backend'}),nodes=[end('GET /v1/service/orders/{order_code}/pay-status/'),end('POST /v1/points/')]
+  const api={name:'api',root:'/a',labels:{},raw:{nodes:[n('v','V','views.py')],links:[]},backend:{nodes,links:nodes.map(e=>({source:e.id,target:'v',relation:'routes_to'})),calls:[],tasks:{}}}
+  const g=mergeGraphs([{name:'web',root,raw,labels:{},backend:null,calls},api]).raw.links.filter((l:any)=>l.relation==='calls_api')
+  assert.deepEqual(g.map((l:any)=>`${l.source} > ${l.target}`).sort(),['web::check > api::endpoint:GET /v1/service/orders/{order_code}/pay-status/','web::save > api::endpoint:POST /v1/points/'],'the end of the address finds the server, whatever base is put before it')
+})
+test('string enums and objects of strings are read as names; an object of anything else is not',async()=>{
+  const {enumsIn}:any=await import('./web.mjs')
+  const names=enumsIn("export enum A { X = 'x', Y = \"y\" }\nexport const enum B { Z = `z` }\nexport const C = { P: 'p', 'q-r': 'q' } as const;\nconst D = { a: 1, b: 'b' };\n")
+  assert.deepEqual([...names].sort(),[['A.X','x'],['A.Y','y'],['B.Z','z'],['C.P','p'],['C.q-r','q']])
+})

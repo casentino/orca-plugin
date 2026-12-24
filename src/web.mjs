@@ -3,7 +3,7 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 6;
+export const WEB_VERSION = 7;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
 const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=|\.setEndpoint\s*\(/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
@@ -148,9 +148,85 @@ function tagMethod(text, item) {
   return said ? said[1].toUpperCase() : 'GET';
 }
 
-export function callsIn(original) {
-  const calls = [], text = spelled(original);
+// Addresses kept in a table by key, as `{[API_NAME.PAY_STATUS]: ({id}) => ({url: `/${API_NAME.ORDERS}/${id}`, method: 'POST'})}`,
+// and asked for by the key through the function that reads the table: `generateRequestConfig(API_NAME.PAY_STATUS, {id})`.
+const ENUM = /\benum\s+([\w$]+)\s*\{([^{}]*)\}/g, ENUM_OBJECT = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;{]+)?=\s*\{([^{}]*)\}\s*(?:as\s+const\b)?/g;
+const ENTRY_KEY = /\[\s*([\w$]+)\.([\w$]+)\s*\]\s*:/g;
+
+/** The string enums of a file, and objects of strings used like them: `API_NAME.ORDERS` → `orders`. */
+export function enumsIn(text, into = new Map()) {
+  for (const [whole, name, body] of [...text.matchAll(ENUM), ...text.matchAll(ENUM_OBJECT)]) {
+    const members = body.split(',').map(part => part.trim()).filter(Boolean);
+    const object = !whole.includes('enum'), pair = object ? /^([\w$]+|'[^']*'|"[^"]*")\s*:\s*(['"`])([^'"`]*)\2$/ : /^([\w$]+)\s*=\s*(['"`])([^'"`]*)\2$/;
+    const read = members.map(part => pair.exec(part.replace(/\/\/.*$|\/\*.*?\*\//g, '').trim()));
+    // An object is taken only when every member is a string: anything else is not used as names.
+    if (!read.length || (object && read.some(r => !r))) continue;
+    for (const r of read) if (r) into.set(`${name}.${r[1].replace(/^['"]|['"]$/g, '')}`, r[3]);
+  }
+  return into;
+}
+
+/** To the comma or bracket that ends the value starting at `start`, past what is quoted and bracketed. */
+function valueEnd(text, start) {
+  for (let i = start, deep = 0; i < text.length; i++) {
+    const c = text[i];
+    if ('\'"`'.includes(c)) { const end = text.indexOf(c, i + 1); if (end < 0) return text.length; i = end; }
+    else if ('([{'.includes(c)) deep++;
+    else if (')]}'.includes(c)) { if (deep-- === 0) return i; }
+    else if (c === ',' && deep === 0) return i;
+  }
+  return text.length;
+}
+
+/** The keyed addresses a file holds, by `ENUM.KEY`, and the names that read them: the table's and the functions that index it. */
+export function keyedIn(text, names) {
+  const addresses = new Map(), readers = new Set(), spans = [];
+  const entries = [...text.matchAll(ENTRY_KEY)];
+  if (!entries.length) return {addresses, readers, spans};
+  const strings = literals(text), tables = new Set();
+  for (const entry of entries) {
+    const start = entry.index + entry[0].length, end = valueEnd(text, start), span = text.slice(start, end);
+    const url = strings.find(item => item.at > start && item.at < end && /\burl\s*:\s*$/.test(text.slice(Math.max(0, item.at - 40), item.at)));
+    if (!url) continue;
+    let n = 0;
+    const path = url.value.trim().replace(/\{\}/g, () => { const filled = (url.filled[n++] ?? '').trim(); return names.get(filled) ?? '{}'; }).replace(/[?#].*$/, '');
+    const address = path.startsWith('/') ? path : `/${path}`;
+    if (!/\/[\w-]/.test(address)) continue;
+    const said = /\bmethod\s*:\s*['"`](get|post|put|patch|delete)['"`]/i.exec(span);
+    addresses.set(`${entry[1]}.${entry[2]}`, {path:address, method:said ? said[1].toUpperCase() : 'GET'});
+    spans.push([start, end]);
+    const table = [...text.slice(Math.max(0, entry.index - 4000), entry.index).matchAll(/(?:const|let|var)\s+([\w$]+)\s*(?::[^;{]+?)?=\s*\{/g)].at(-1);
+    if (table) tables.add(table[1]);
+  }
+  for (const table of tables) {
+    readers.add(table);
+    const used = new RegExp(`(?<![\\w$])${escape(table)}\\s*\\[\\s*([\\w$]+)\\s*\\]`, 'g');
+    for (const use of text.matchAll(used)) {
+      // The function around `TABLE[param]` that takes `param` first reads the table by key.
+      const before = text.slice(Math.max(0, use.index - 2000), use.index);
+      const made = [...before.matchAll(/(?:function\s*\*?\s*([\w$]+)\s*(?:<[^()]*>)?\s*\(\s*([\w$]+)|(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]+)?=\s*(?:async\s*)?(?:<[^()]*>)?\s*\(\s*([\w$]+))/g)].at(-1);
+      if (made && (made[2] ?? made[4]) === use[1]) readers.add(made[1] ?? made[3]);
+    }
+  }
+  return {addresses, readers, spans};
+}
+
+/** Each key handed to a reader of a keyed table, written in its place as the request it stands for, so it is read like any other.
+ * Lines stay where they were. */
+export function keyedWritten(text, keyed) {
+  if (!keyed?.addresses.size || !keyed.readers.size) return text;
+  const readers = [...keyed.readers].map(escape).join('|');
+  return text.replace(new RegExp(`((?<![\\w$.])(?:${readers})\\s*(?:<[^()]*>)?\\s*[([]\\s*)([\\w$]+\\.[\\w$]+)\\b`, 'g'), (whole, call, key) => {
+    const found = keyed.addresses.get(key);
+    return found ? `${call}{url: '${found.path.replace(/'/g, '')}', method: '${found.method}'}` : whole;
+  });
+}
+
+/** `table`: where a file's keyed addresses are written; they are called where they are asked for by key, not there. */
+export function callsIn(original, keyed = null, table = []) {
+  const calls = [], text = spelled(keyedWritten(original, keyed));
   for (const item of literals(text)) {
+    if (table.some(([start, end]) => item.at > start && item.at < end)) continue;
     let value = item.value.trim();
     const before = text.slice(Math.max(0, item.at - 200), item.at), prop = PROP.test(before), entry = ENTRY.test(before), chain = CHAIN.test(before);
     // A prop, a makeEndpoint list or a createAPI chain can leave out the first slash.
@@ -177,7 +253,34 @@ export async function webCalls(root, raw) {
     if (!file || !CODE.test(file) || SKIPPED.test(file) || TEST.test(file)) continue;
     (files.get(file) ?? files.set(file, []).get(file)).push(n);
   }
-  const calls = [], bases = new Map(), queue = [...files.keys()], real = await realpath(root), packages = new Map();
+  const calls = [], bases = new Map(), real = await realpath(root), packages = new Map();
+  const read = async file => {
+    try {
+      const at = await realpath(path.join(real, file));
+      if (!at.startsWith(real + path.sep)) return null;
+      const text = await readFile(at, 'utf8');
+      return text.length > MAX_CHARS ? null : text;
+    } catch { return null; }
+  };
+  // First the string enums and the keyed address tables, which the calls in any file can use.
+  const names = new Map(), tableTexts = [];
+  let queue = [...files.keys()];
+  await Promise.all(Array.from({length:AT_ONCE}, async () => {
+    for (let file; (file = queue.pop()) !== undefined;) {
+      const text = await read(file);
+      if (!text) continue;
+      if (/\benum\s|\bas\s+const\b/.test(text)) enumsIn(text, names);
+      if (/\[\s*[\w$]+\.[\w$]+\s*\]\s*:/.test(text) && /\burl\s*:/.test(text)) tableTexts.push([file, text]);
+    }
+  }));
+  const keyed = {addresses:new Map(), readers:new Set()}, tables = new Map();
+  for (const [file, text] of tableTexts) {
+    const found = keyedIn(text, names);
+    if (found.spans.length) tables.set(file, found.spans);
+    for (const [key, address] of found.addresses) keyed.addresses.set(key, address);
+    if (found.addresses.size) for (const reader of found.readers) keyed.readers.add(reader);
+  }
+  queue = [...files.keys()];
   // The folder of the nearest package.json: in a monorepo each app has its own server and its own base.
   const packageOf = file => {
     const folder = path.dirname(file);
@@ -186,13 +289,9 @@ export async function webCalls(root, raw) {
   };
   await Promise.all(Array.from({length:AT_ONCE}, async () => {
     for (let file; (file = queue.pop()) !== undefined;) {
-      let text;
-      try {
-        const at = await realpath(path.join(real, file));
-        if (!at.startsWith(real + path.sep)) continue;
-        text = await readFile(at, 'utf8');
-      } catch { continue; }
-      if (text.length > MAX_CHARS) continue;
+      const original = await read(file);
+      if (!original) continue;
+      const text = keyedWritten(original, keyed);
       // `https://api.example.com/v2`: where this package's shorter addresses start.
       const found = [...text.matchAll(/["'`]https?:\/\/[^/"'`\s]+(\/v\d+)\/?["'`]/g)], worth = WORTH.test(text);
       if (!found.length && !worth) continue;
@@ -200,7 +299,7 @@ export async function webCalls(root, raw) {
       for (const [, base] of found) counted.set(base, (counted.get(base) ?? 0) + 1);
       if (!worth) continue;
       const nodes = files.get(file), whole = nodes.find(n => n.label === path.basename(file));
-      for (const call of callsIn(text)) {
+      for (const call of callsIn(text, null, tables.get(file))) {
         const line = n => Number(/\d+/.exec(n.source_location)?.[0]) || 0;
         const named = name => String(name).replace(/^\./, '').replace(/\(\)$/, '');
         const maker = call.names.toReversed().map(name => nodes.filter(n => named(n.label) === name && line(n) <= call.line).sort((a, b) => line(b) - line(a))[0]).find(Boolean);
