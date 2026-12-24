@@ -441,7 +441,7 @@ test('a table shows the columns of its database where code shows comments, in a 
   await writeFile(SCHEMA_FILE,JSON.stringify({version:1,databases:{shop:{tables:{shop_order:[['id','bigint','PRI']],shop_item:[['id','bigint','PRI']]},references:[]},ops:{tables:{shop_order:[['id','int','PRI']]},references:[]}}}))
   try{
     const table=(name:string)=>({id:'table:'+name,label:name,file_type:'table',source_file:'src/a.py',source_location:'L1',community:0,_origin:'table'})
-    const made=async(name:string,label:string)=>{const p=await project(name,label);await writeFile(graphLocation(p.root).backend,JSON.stringify({version:2,nodes:[table('shop_order'),table('shop_item')],links:[{source:label,target:'table:shop_order',relation:'stored_in'},{source:label,target:'table:shop_item',relation:'stored_in'}],calls:[],tasks:{}}));return p}
+    const made=async(name:string,label:string)=>{const p=await project(name,label);await writeFile(graphLocation(p.root).backend,JSON.stringify({version:3,nodes:[table('shop_order'),table('shop_item')],links:[{source:label,target:'table:shop_order',relation:'stored_in'},{source:label,target:'table:shop_item',relation:'stored_in'}],calls:[],tasks:{}}));return p}
     const a=await made('pi','p'),h=await studioOver([a])
     assert.deepEqual(await h['graph.comments']({workspaceId:'pi',ids:['table:shop_order']}),{'table:shop_order':'DB shop · 컬럼 1개\nid bigint (PK)'},'the database holding most of its tables')
     const drawn=await h['graph.cards']({workspaceId:'pi',nodeId:'p',mode:'ego',depth:1})
@@ -546,6 +546,19 @@ test('a table has the columns its model declares, and its foreign keys point to 
   assert.equal(r.links.find((l:any)=>l.relation==='references').context,'buyer → id')
   assert.deepEqual(table('ledger_entry').columns,[['id','Integer',true,null],['order_code','String',false,'shop_order.code']])
 })
+test('a model on a base from a package outside the project is still a table: by its db_table or its Django fields, not a form or serializer',async()=>{
+  const r=await analyse({
+    'pay/models.py':['from django.db import models','from company.db import CommonModel','class OrderRecord(CommonModel):','    code = models.CharField(max_length=8)','    class Meta:','        managed = False','        db_table = "order_record"',
+      'class Ledger(CommonModel):','    amount = models.IntegerField()','class Abstract(CommonModel):','    note = models.TextField()','    class Meta:','        abstract = True',
+      'class Kept(Abstract):','    pass','class Named(CommonModel):','    class Meta:','        db_table = "named_only"',''].join('\n'),
+    'pay/forms.py':['from django import forms','from company.forms import BaseForm','class PayForm(BaseForm):','    code = forms.CharField()',''].join('\n'),
+    'pay/serializers.py':['from rest_framework import serializers','class PaySerializer(serializers.Serializer):','    code = serializers.CharField()','    class Meta:','        fields = ["code"]',''].join('\n'),
+    'pay/other.py':['from company.base import Thing','from company import models','class Mine(Thing):','    x = models.CharField()',''].join('\n')})
+  const tables=r.nodes.filter((x:any)=>x.file_type==='table').map((x:any)=>x.label).sort()
+  assert.deepEqual(tables,['named_only','order_record','pay_kept','pay_ledger'],'abstract left out; forms, serializers and another package\'s models are not tables')
+  assert.ok(r.links.some((l:any)=>l.relation==='stored_in'&&l.target==='table:order_record'))
+  assert.deepEqual(r.nodes.find((x:any)=>x.label==='order_record').columns.map((c:any)=>c[0]),['id','code'])
+})
 test('a backend file from an older version is written again once, so table cards get their columns',async()=>{
   const p=await project('sigma','s'),location=graphLocation(p.root)
   const files={'shop/models.py':'from django.db import models\nclass Order(models.Model):\n    code = models.CharField(max_length=8)\n','shop/views.py':'from shop.models import Order\ndef s():\n    Order.objects.all()\n'}
@@ -557,5 +570,5 @@ test('a backend file from an older version is written again once, so table cards
   const drawn=await h['graph.cards']({workspaceId:'sigma',nodeId:'shop/views.py:s',mode:'ego',depth:2})
   const order=drawn.cards.find((c:any)=>c.file==='DB/shop_order')
   assert.equal(order.columnsFrom,'code');assert.deepEqual(order.columns.map((c:any)=>c.name),['id','code'])
-  assert.match(await readFile(location.backend,'utf8'),/^\{"version": 2/)
+  assert.match(await readFile(location.backend,'utf8'),/^\{"version": 3/)
 })

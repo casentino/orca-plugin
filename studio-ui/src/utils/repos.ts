@@ -39,6 +39,8 @@ export type Role = 'FE' | 'BE';
 export interface BoxPlan {
   keyOf: KeyOf;
   roles?: Map<string, Role>;
+  /** The repository's name to show for a box, when it is not the key (a worktree's folder name). */
+  names?: Record<string, string>;
 }
 
 /** The tables in one box; the rest by repository, or all in the one project's box (`single`, its name). */
@@ -65,10 +67,11 @@ export function rolesOf(areas: Array<{ project: string; kind: string }>): Map<st
 }
 
 /** The name on a box: 「DB」, 「BE · api」, or the repository's name alone when its role is not known. */
-export const boxLabel = (repo: string, roles?: Map<string, Role>): string => {
+export const boxLabel = (repo: string, roles?: Map<string, Role>, names?: Record<string, string>): string => {
   if (repo === TABLES_BOX) return TABLES_BOX;
   const role = roles?.get(repo);
-  return role ? `${role} · ${repo}` : repo;
+  const name = names?.[repo] || repo;
+  return role ? `${role} · ${name}` : name;
 };
 
 export interface CardEdge {
@@ -130,7 +133,8 @@ export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<strin
   };
   return {
     id: 'root',
-    layoutOptions: { ...options, 'elk.partitioning.activate': 'true' },
+    // Boxes no line joins would each be laid out alone and stacked, a FE box above its BE: kept as one drawing, they stand in their columns.
+    layoutOptions: { ...options, 'elk.partitioning.activate': 'true', 'elk.separateConnectedComponents': 'false' },
     children: parts.map(({ repo, laid }) => ({ id: BOX + repo, width: laid.width ?? 0, height: laid.height ?? 0, layoutOptions: { 'elk.partitioning.partition': String(column(repo)) } })),
     edges: [...pairs].map((pair, i) => {
       const [from, to] = pair.split('\n');

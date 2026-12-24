@@ -287,6 +287,7 @@ test('a merged drawing lays out each repository alone, even just one, then puts 
   const of=(id:string)=>root.children.find((c:any)=>c.id===id)
   const column=(id:string)=>of(id).layoutOptions['elk.partitioning.partition']
   assert.equal(root.layoutOptions['elk.partitioning.activate'],'true')
+  assert.equal(root.layoutOptions['elk.separateConnectedComponents'],'false','boxes no line joins still stand in their columns, not stacked')
   assert.equal(column('repo:fe'),'0','what calls an API is drawn first, on the left')
   assert.equal(column('repo:api'),'1');assert.equal(column('repo:cms'),'2');assert.equal(column('repo:DB'),'3','the tables every repository uses, last')
   assert.deepEqual([of('repo:cms').width,of('repo:fe').height],[300,101])
@@ -341,6 +342,18 @@ test('boundaries: a project\'s role comes from how its features were sorted, the
   const box={repo:'shop',label:'BE · shop',x:0,y:0,width:100,height:100}
   assert.deepEqual(boxAround(box,{},[{id:'DB/notes.py',x:200,y:40,width:50,height:40}],single),{...box,width:268},'its name stays as it grows')
 })
+test('a box goes by its repository\'s name, not its worktree folder, and SVG text is cut to its card with an ellipsis',async()=>{
+  const {boxLabel}=await import('../studio-ui/src/utils/repos.ts')
+  const roles=new Map([['shop-123-view','BE' as const]])
+  assert.equal(boxLabel('shop-123-view',roles,{'shop-123-view':'shop'}),'BE · shop')
+  assert.equal(boxLabel('web',undefined,{}),'web')
+  const {fitText,fitWidth}=await import('../studio-ui/src/utils/fitText.ts')
+  assert.equal(fitText('short',200,11),'short')
+  const korean='주문 상태를 확인하고 결제가 끝났는지 알려 주는 함수입니다. 실패하면 다시 시도합니다.'
+  const cut=fitText(korean,268,11)
+  assert.equal(cut.endsWith('…'),true);assert.ok(fitWidth(cut,11)<=268,'within the card');assert.ok(cut.length<30,'Korean counts wide')
+  assert.ok(fitText('a'.repeat(60),268,11).length>30,'Latin counts narrow')
+})
 test('a saved call drawing is drawn as SVG with no window: boxes named by role, tables apart, moved cards where they were left',async()=>{
   // The built file the MCP server loads (npm run build), from studio-ui/src/utils/drawing.ts.
   const {savedViewSvg}=await import('./view-svg.mjs')
@@ -364,11 +377,20 @@ test('a saved call drawing is drawn as SVG with no window: boxes named by role, 
   assert.deepEqual(drawn.boxes,['BE · shop','DB']);assert.equal(drawn.cards,2)
   assert.deepEqual(asked.find(([m])=>m==='graph.cards')[1],{workspaceId:'w1',mode:'ego',includeInferred:false,expanded:[],nodeId:'get',targetNodeId:undefined,depth:2},'asked as the window asks')
   for(const text of ['BE · shop','>DB</text>','views.py','>get()<','Reads the orders','look here','PK id'])assert.equal(drawn.svg.includes(text),true,text)
-  const at=(name:string)=>Number(new RegExp(`<g transform="translate\\(([-\\d.]+) [-\\d.]+\\)"><rect[^>]*/><text[^>]*>${name}<`).exec(drawn.svg)?.[1])
+  const at=(name:string,svg=drawn.svg)=>Number(new RegExp(`<g transform="translate\\(([-\\d.]+) [-\\d.]+\\)"><rect[^>]*/><text[^>]*>${name}<`).exec(svg)?.[1])
   assert.equal(at('DB')>at('BE · shop'),true,'the tables stand right of the code')
   const plain=await savedViewSvg(ask,'w1','shop (main)',{...view,cards:{...view.cards,boundaries:false,moves:undefined}})
   assert.deepEqual(plain.boxes,[],'one project without boundaries has no boxes, as before')
   await assert.rejects(savedViewSvg(ask,'w1','shop',{...view,lens:'flow'}),/lens dag/)
+  // Merged, with no line between the front end and the back end: still FE | BE | DB, each by its repository's name.
+  const two={...result,cards:[...result.cards.map((c:any)=>c.tables?c:{...c,file:'shop-1-view/orders/views.py'}),
+    {id:'p',file:'web-2/pages/Pay.tsx',layer:'화면',group:null,focus:false,further:null,rows:[row('pay','Pay()')],more:[]}],
+    links:[{...result.links[0],fromFile:'shop-1-view/orders/views.py'}]}
+  const askTwo=async(method:string,params:any)=>method==='features.list'?{areas:[{project:'shop-1-view',kind:'django'},{project:'web-2',kind:'web'}],units:[],missing:[],repos:{'shop-1-view':'shop','web-2':'web'}}:method==='graph.cards'?two:ask(method,params)
+  const merged=await savedViewSvg(askTwo,'merged:a,b','shop + web',view)
+  assert.deepEqual(merged.boxes.slice().sort(),['BE · shop','DB','FE · web'])
+  const fe=at('FE · web',merged.svg),be=at('BE · shop',merged.svg),db=at('DB',merged.svg)
+  assert.ok(fe<be&&be<db,`left to right: ${fe} ${be} ${db}`)
 })
 test('a line goes around a card in its way, not under it, and lines sharing a lane stand apart',async()=>{
   const {routeWires,roundedPath,CLEARANCE}=await import('../studio-ui/src/utils/route.ts')

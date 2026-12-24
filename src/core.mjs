@@ -125,7 +125,7 @@ export function createStudio({host, log = () => {}}) {
     if (!wanted) throw fail('Open a local workspace first');
     const workspace = (await localWorkspaces()).find(w => w.id === wanted);
     if (!workspace) throw fail('Only workspaces on this computer are supported');
-    return {id:workspace.id, name:title(workspace), root:await realpath(workspace.path), path:workspace.path};
+    return {id:workspace.id, name:title(workspace), repo:workspace.project || workspace.name, root:await realpath(workspace.path), path:workspace.path};
   }
   // A merged id lists its projects' folders, each looked up like any other.
   async function members(id) {
@@ -133,7 +133,7 @@ export function createStudio({host, log = () => {}}) {
     const wanted = id.slice(MERGED.length).split(',').map(decodeURIComponent), found = [];
     for (const w of await localWorkspaces()) {
       const root = await realpath(w.path).catch(() => null);
-      if (wanted.includes(root)) found.push({id:w.id, name:title(w), root, path:w.path});
+      if (wanted.includes(root)) found.push({id:w.id, name:title(w), repo:w.project || w.name, root, path:w.path});
     }
     if (found.length !== wanted.length) throw fail('One of the merged projects is not open in Orca any more. Merge again.');
     return wanted.map(root => found.find(w => w.root === root));
@@ -179,7 +179,7 @@ export function createStudio({host, log = () => {}}) {
     } catch (error) { log(`address calls: ${error.message}`); return []; }
   }
   // A backend file written by an older backend.py lacks what drawings now show: it is written again once.
-  const BACKEND_OUTPUT = 2, refreshed = new Set();
+  const BACKEND_OUTPUT = 3, refreshed = new Set();
   async function freshBackend(root, found) {
     if (!found?.backend || refreshed.has(root)) return found;
     refreshed.add(root);
@@ -382,14 +382,16 @@ export function createStudio({host, log = () => {}}) {
   const featureSets = new Map();
   async function featuresOf(id) {
     if (id?.startsWith('document:')) throw fail('Open the project itself to see its features');
-    const list = await members(id), names = [], projects = [], missing = [], folders = [];
+    const list = await members(id), names = [], projects = [], missing = [], folders = [], repos = [];
     for (const w of list) {
       const features = await featuresFor(w.root);
-      if (features) { projects.push({features}); names.push(path.basename(w.root)); folders.push(w.root); } else missing.push(w.name);
+      if (features) { projects.push({features}); names.push(path.basename(w.root)); folders.push(w.root); repos.push(w.repo || path.basename(w.root)); } else missing.push(w.name);
     }
     if (!projects.length) throw fail('No graph for this workspace yet. Run Scan first.');
     const merged = Boolean(id?.startsWith(MERGED)), unique = projectNames(names);
-    return {missing, roots:new Map(unique.map((name, i) => [name, folders[i]])), ...createFeatures(projects.map((p, i) => ({...p, name:unique[i]})), merged)};
+    // A worktree's folder is named for its branch: shown, a project goes by its repository's name, unless two share it.
+    const shown = unique.map((name, i) => repos.filter(r => r === repos[i]).length > 1 ? name : repos[i]);
+    return {missing, roots:new Map(unique.map((name, i) => [name, folders[i]])), repos:Object.fromEntries(unique.map((name, i) => [name, shown[i]])), ...createFeatures(projects.map((p, i) => ({...p, name:unique[i]})), merged)};
   }
   async function cachedFeatures(id, fresh) {
     const key = id ?? (await resolve(id)).id;
@@ -420,7 +422,7 @@ export function createStudio({host, log = () => {}}) {
     }
     return drawn;
   });
-  handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing}; });
+  handle('features.list', async ({workspaceId}) => { const set = await cachedFeatures(workspaceId, true); return {...set.list(), missing:set.missing, repos:set.repos ?? {}}; });
   // In a merged view a unit also uses what it reaches in the other projects through an address; without the merged graph (too big), only its own project's.
   handle('features.unit', async ({workspaceId, id}) => {
     const features = await cachedFeatures(workspaceId);

@@ -44,13 +44,13 @@ export const unitChoices = (units: FeatureList | null) => {
  * box of their own and name each box's role. `single` is the one project's name. */
 export function boxPlan(cards: CardsResult['cards'], merged: boolean, boundaries: boolean, single: string, units: FeatureList | null): BoxPlan | null {
   if (!merged && !boundaries) return null;
-  return { keyOf: keyOfCards(cards, merged ? null : single), ...(boundaries && { roles: rolesOf(units?.areas ?? []) }) };
+  return { keyOf: keyOfCards(cards, merged ? null : single), names: units?.repos ?? {}, ...(boundaries && { roles: rolesOf(units?.areas ?? []) }) };
 }
 /** The project's name as the features tab knows it, which is how its role is found. */
 export const singleName = (units: FeatureList | null, workspaceName: string): string => units?.areas[0]?.project ?? workspaceName;
 
 /** Each box with the name it shows. */
-export const labelled = (boxes: RepoBox[], plan: BoxPlan | null): RepoBox[] => boxes.map((box) => ({ ...box, label: boxLabel(box.repo, plan?.roles) }));
+export const labelled = (boxes: RepoBox[], plan: BoxPlan | null): RepoBox[] => boxes.map((box) => ({ ...box, label: boxLabel(box.repo, plan?.roles, plan?.names) }));
 
 /** Each line around the cards in its way, by edge id. */
 export function routesOf(result: CardsResult, placed: CardNode[], opened: Set<string>): Map<string, Point[]> {

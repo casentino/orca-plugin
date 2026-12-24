@@ -547,6 +547,8 @@ export interface FeatureList {
   units: FeatureUnit[];
   /** Projects without a graph yet. */
   missing: string[];
+  /** Each project's repository name, by the name its areas and merged ids use (a worktree's folder name). */
+  repos?: Record<string, string>;
 }
 export interface FeatureEntry {
   id: string | null;

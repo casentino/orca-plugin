@@ -38,7 +38,7 @@ DJANGO_RELATIONS = {"ForeignKey", "OneToOneField", "ManyToManyField"}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # Outside bases that make a class a Django model with a table of its own.
 # What this file writes; core.mjs reads a project again when its file is older. 2: tables have columns.
-OUTPUT_VERSION = 2
+OUTPUT_VERSION = 3
 MODEL_BASES = {"Model", "TimeStampedModel", "SoftDeletableModel", "StatusModel", "TimeFramedModel", "PolymorphicModel", "MPTTModel", "OrderedModel"}
 # Calls that are handed SQL as text.
 SQL_CALLS = {"execute", "executemany", "raw", "RawSQL", "text", "read_sql", "read_sql_query"}
@@ -617,6 +617,23 @@ class Project:
                                "community": self.communities.get(owner), "_origin": "table"}
         return key if key in self.nodes else None
 
+    def django_shaped(self, found):
+        """A model on a base from outside the project, as a company package's `CommonModel`: it or a project class it is
+        built on has `Meta.db_table`, or a field of Django's `models` (`models.CharField`), which forms and serializers do not."""
+        for module, name in self.bases(found)[0]:
+            node = self.node((module, name))
+            django = module.imports.get("models", (None, None))[:2] == ("django.db", "models")
+            for item in node.body:
+                if isinstance(item, ast.ClassDef) and item.name == "Meta":
+                    if any(isinstance(i, ast.Assign) and isinstance(i.targets[0], ast.Name) and i.targets[0].id == "db_table" and text(i.value) for i in item.body):
+                        return True
+                    continue
+                value = getattr(item, "value", None) if isinstance(item, (ast.Assign, ast.AnnAssign)) else None
+                func = value.func if isinstance(value, ast.Call) else None
+                if django and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "models" and (func.attr.endswith("Field") or func.attr in self.RELATIONS):
+                    return True
+        return False
+
     @staticmethod
     def app_of(path):
         """Django names a table after the app that holds the models module: `shop/models/order.py` is `shop`."""
@@ -636,7 +653,7 @@ class Project:
                 if named:
                     table, line = text(named.value), named.lineno
                 else:
-                    if not MODEL_BASES & set(self.bases((module, name))[1]):
+                    if not MODEL_BASES & set(self.bases((module, name))[1]) and not self.django_shaped((module, name)):
                         continue
                     meta = next((i for i in node.body if isinstance(i, ast.ClassDef) and i.name == "Meta"), None)
                     options = {i.targets[0].id: i.value for i in (meta.body if meta else ()) if isinstance(i, ast.Assign) and isinstance(i.targets[0], ast.Name)}
