@@ -1,5 +1,5 @@
 import {assert,test} from 'orca/testing'
-import {mkdir,mkdtemp,realpath,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,realpath,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createTools} from './mcp-tools.mjs'
@@ -26,7 +26,7 @@ async function setup(options:any={}){
       'graph.search':async(input:any)=>{calls.push(input);if(options.searchFailsOnce&&calls.length===1)throw Error('No graph yet');return {hits:[{id:'a_fn',label:'fn'},{id:'b_fn',label:'fn'},{id:'only',label:'only'}]}},
       'graph.nodeDetail':async({id}:any)=>id==='a_fn'||id==='only'?{id,label:'x'}:null,
       'views.list':async({project}:any)=>[{id:'saved-0001',name:'checkout flow '+(project??'everywhere'),memo:'m',lens:'flow',createdAt:1,updatedAt:2}],
-      'views.open':async({id}:any)=>({workspaceId:'f',entry:{id,name:'checkout flow',memo:'m',project:paths.feat,projectName:'checkout flow project',view:{lens:'dag',dagMode:'ego',dagFocusNodeId:'only',dagStartIds:['only'],dagTargetNodeId:null,pinned:[{id:'only',label:'x'}],cards:null}}}),
+      'views.open':async({id,keep}:any)=>(calls.push({open:{id,keep}}),{workspaceId:'f',entry:{id,name:'checkout flow',memo:'m',project:paths.feat,projectName:'checkout flow project',view:{lens:'dag',dagMode:'ego',dagFocusNodeId:'only',dagStartIds:['only'],dagTargetNodeId:null,pinned:[{id:'only',label:'x'}],cards:null}}}),
       'views.get':async({id}:any)=>({entry:{id,name:'checkout flow',project:paths.feat,projectName:'checkout flow project',view:{lens:'flow'}},markdown:'# checkout flow\n\n- start()'}),
       'views.update':async(input:any)=>{calls.push({update:input});return {ok:true}},
       'views.remove':async(input:any)=>{calls.push({remove:input});return {ok:true}},
@@ -40,9 +40,11 @@ async function setup(options:any={}){
     }
   }
   const shown:Array<[string,string]>=[]
-  const tools=createTools({studio,stateDirectory:state,openStudio:async(project:string,name:string)=>{shown.push([project,name])},version:'9.9.9',replyMs:150,pollMs:10,keepMs:0})
+  const exportsFolder=join(dir,'exports')
+  const svgOf=options.svgOf??(async(ask:any,workspaceId:string,name:string,view:any)=>{calls.push({drawn:{workspaceId,name,view,notes:await ask('notes.list',{workspaceId})}});return {svg:'<svg>'+name+'</svg>',cards:2,boxes:['BE · app','DB']}})
+  const tools=createTools({studio,stateDirectory:state,openStudio:async(project:string,name:string)=>{shown.push([project,name])},version:'9.9.9',replyMs:150,pollMs:10,keepMs:0,svgOf,exportsFolder,cwd:()=>dir})
   const call=async(name:string,args:any={})=>tools.call(name,args)
-  return {dir,state,paths,calls,counts,call,tools,opened:()=>shown.length,shown}
+  return {dir,state,paths,calls,counts,call,tools,opened:()=>shown.length,shown,exportsFolder}
 }
 const json=(r:any)=>JSON.parse(r.text)
 const later=(ms:number)=>new Promise(done=>setTimeout(done,ms))
@@ -274,6 +276,45 @@ test('views_save keeps any lens: a domain, drawn domains, a call drawing, pins a
   }finally{await rm(dir,{recursive:true})}
 })
 
+test('boundaries are saved with a call drawing and changed in place',async()=>{
+  const {dir,calls,call}=await setup()
+  const saved=async(args:any)=>{calls.length=0;const r=await call('views_save',{name:'n',...args});assert.equal(r.isError,undefined,r.text);return calls.find((c:any)=>c.save).save.view}
+  try{
+    let v=await saved({nodes:['only','a_fn'],boundaries:true})
+    assert.equal(v.cards.boundaries,true);assert.equal(v.cards.columns,false)
+    v=await saved({node:'only',mode:'ego',columns:true,boundaries:true})
+    assert.deepEqual([v.cards.columns,v.cards.boundaries],[true,true])
+    assert.equal((await saved({node:'only',mode:'ego'})).cards,null)
+    calls.length=0
+    assert.equal(json(await call('views_update',{id:'saved-0001',boundaries:true})).ok,true)
+    const {save}=calls.find((c:any)=>c.save)
+    assert.equal(save.view.cards.boundaries,true);assert.equal(save.view.cards.columns,undefined,'only what was asked changes')
+  }finally{await rm(dir,{recursive:true})}
+})
+test('views_export writes a saved call drawing as SVG and answers where, with no window and without reordering merged sets',async()=>{
+  const {dir,calls,call,exportsFolder,opened}=await setup()
+  try{
+    const first=json(await call('views_export',{id:'saved-0001'}))
+    assert.equal(first.path,join(exportsFolder,'checkout flow-saved-0001.svg'));assert.deepEqual(first.boxes,['BE · app','DB']);assert.equal(first.cards,2)
+    assert.equal(await readFile(first.path,'utf8'),'<svg>checkout flow project</svg>')
+    assert.deepEqual(calls.find((c:any)=>c.open).open,{id:'saved-0001',keep:false})
+    const {drawn}=calls.find((c:any)=>c.drawn)
+    assert.equal(drawn.workspaceId,'f');assert.equal(drawn.view.lens,'dag');assert.equal(drawn.notes.notes.only.text,'kept for f','the studio\'s requests are run for it')
+    assert.equal(opened(),0,'the window is not needed')
+    await mkdir(join(dir,'docs'))
+    assert.equal(json(await call('views_export',{id:'saved-0001',path:'docs/flow.svg'})).path,join(dir,'docs','flow.svg'),'a relative path is from the session\'s folder')
+    assert.equal(await readFile(join(dir,'docs','flow.svg'),'utf8'),'<svg>checkout flow project</svg>')
+    assert.match((await call('views_export',{id:'saved-0001',path:'docs/flow.png'})).text,/\.svg/)
+    assert.match((await call('views_export',{id:'saved-0001',path:'nowhere/flow.svg'})).text,/No folder/)
+  }finally{await rm(dir,{recursive:true})}
+})
+test('views_export draws only call drawings and says why it cannot',async()=>{
+  const {dir,call}=await setup({svgOf:async()=>{throw Error('이 화면은 지금 그릴 카드가 없습니다.')}})
+  try{
+    const r=await call('views_export',{id:'saved-0001'})
+    assert.equal(r.isError,true);assert.match(r.text,/그릴 카드가 없습니다/)
+  }finally{await rm(dir,{recursive:true})}
+})
 test('outside models are listed and set by project, and the answer says a sync draws them',async()=>{
   const {dir,calls,call}=await setup()
   try{

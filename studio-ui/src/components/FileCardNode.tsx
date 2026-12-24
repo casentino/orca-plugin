@@ -240,10 +240,10 @@ export function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, style, mark
 
 /** The box around one repository's cards in a merged drawing. It sits behind the cards and lines. */
 export function RepoBoxNode({ data }: NodeProps) {
-  const { repo } = data as { repo: string };
+  const { repo, label } = data as { repo: string; label?: string };
   return (
     <div className="gs-repo-box">
-      <span className="gs-repo-box-name" data-tip="끌면 이 레포의 카드가 함께 옮겨집니다.">{repo}</span>
+      <span className="gs-repo-box-name" data-tip="끌면 이 상자의 카드가 함께 옮겨집니다.">{label ?? repo}</span>
     </div>
   );
 }

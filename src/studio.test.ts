@@ -316,6 +316,60 @@ test('a card dragged moves alone, a box dragged takes its cards, and a box grows
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:20,y:40,width:100,height:50}]),box)
   assert.deepEqual(boxAround(box,{},[{id:'fe/a.ts',x:400,y:40,width:100,height:50},{id:'api/c.py',x:900,y:900,width:10,height:10}]),{repo:'fe',x:0,y:0,width:518,height:200})
 })
+test('boundaries: a project\'s role comes from how its features were sorted, the tables get a box, and FE, BE and DB stand left to right',async()=>{
+  const {rolesOf,keyOfCards,boxLabel,repoRoot}=await import('../studio-ui/src/utils/repos.ts')
+  const {dragTo,boxAround}=await import('../studio-ui/src/utils/moves.ts')
+  const area=(project:string,kind:string)=>({project,kind})
+  const roles=rolesOf([area('api','django'),area('web','web'),area('web','library'),area('mono','django'),area('mono','web'),area('lib','library'),area('svc','fastapi'),area('app','ios')])
+  assert.deepEqual([...roles].sort(),[['api','BE'],['app','FE'],['svc','BE'],['web','FE']],'a project of both, or only shared code, gets no role')
+  assert.deepEqual([boxLabel('api',roles),boxLabel('mono',roles),boxLabel('DB',roles),boxLabel('api')],['BE · api','mono','DB','api'])
+  const cards=[{file:'shop/views.py'},{file:'DB/main/orders',tables:true},{file:'DB/notes.py'}]
+  const single=keyOfCards(cards,'shop')
+  assert.deepEqual(cards.map(c=>single(c.file)),['shop','DB','shop'],'one project: its code in its box, a file in a DB folder too; tables apart')
+  const merged=keyOfCards([{file:'web/a.ts'},{file:'DB/orders',tables:true}],null)
+  assert.deepEqual([merged('web/a.ts'),merged('api/v.py'),merged('DB/orders')],['web','api','DB'])
+  const laid=(repo:string)=>({repo,laid:{id:repo,width:100,height:100,children:[]}})
+  const links=[{fromFile:'api/v.py',toFile:'svc/s.py',relation:'calls_api'},{fromFile:'web/a.ts',toFile:'api/v.py',relation:'calls_api'}]
+  const root=repoRoot(['DB','svc','api','web'].map(laid),links,{},merged,roles)
+  const column=(id:string)=>root.children.find((c:any)=>c.id===id).layoutOptions['elk.partitioning.partition']
+  assert.deepEqual(['repo:web','repo:api','repo:svc','repo:DB'].map(column),['0','2','2','3'],'a BE calling another BE stays with the BEs')
+  assert.equal(repoRoot(['api','svc'].map(laid),links,{},merged).children.find((c:any)=>c.id==='repo:api').layoutOptions['elk.partitioning.partition'],'1','without roles, as before: it calls and answers, so it stands between')
+  const one=repoRoot([laid('shop'),laid('DB')],[{fromFile:'shop/views.py',toFile:'DB/main/orders',relation:'queries'}],{},single,new Map([['shop','BE']]))
+  assert.deepEqual(one.edges.map((e:any)=>`${e.sources[0]}>${e.targets[0]}`),['repo:shop>repo:DB'],'the line from code to its tables crosses from one box to the other')
+  const files=cards.map(c=>c.file)
+  assert.deepEqual(dragTo({},'repo:DB',{x:0,y:0},{x:10,y:0},files,single),{'repo:DB':{x:10,y:0},'DB/main/orders':{x:10,y:0}},'a box takes its own cards along')
+  const box={repo:'shop',label:'BE · shop',x:0,y:0,width:100,height:100}
+  assert.deepEqual(boxAround(box,{},[{id:'DB/notes.py',x:200,y:40,width:50,height:40}],single),{...box,width:268},'its name stays as it grows')
+})
+test('a saved call drawing is drawn as SVG with no window: boxes named by role, tables apart, moved cards where they were left',async()=>{
+  // The built file the MCP server loads (npm run build), from studio-ui/src/utils/drawing.ts.
+  const {savedViewSvg}=await import('./view-svg.mjs')
+  const row=(id:string,label:string)=>({id,label,owner:null,line:1,addresses:[]})
+  const result={cards:[
+    {id:'v',file:'orders/views.py',layer:'처리',group:null,focus:true,further:null,rows:[row('get','.get()')],more:[]},
+    {id:'DB/orders',file:'DB/orders',layer:'DB 테이블',group:null,focus:false,further:null,tables:true,columns:[{name:'id',type:'int',pk:true}],columnCount:1,rows:[row('DB/orders','orders')],more:[]}],
+    links:[{from:'get',fromFile:'orders/views.py',to:'DB/orders',toFile:'DB/orders',relation:'queries',inferred:false,at:null,times:1}],inner:[],hidden:0}
+  const asked:any[]=[]
+  const ask=async(method:string,params:any)=>{
+    asked.push([method,params])
+    if(method==='features.list')return {areas:[{id:'0/a0',name:'shop',kind:'django',project:'shop',folder:''}],units:[],missing:[]}
+    if(method==='graph.cards')return result
+    if(method==='graph.comments')return {get:'Reads the orders'}
+    if(method==='notes.list')return {notes:{get:{text:'look here',updatedAt:1}},orphans:[]}
+    throw Error('not asked for: '+method)
+  }
+  const view:any={lens:'dag',language:null,folder:null,featureId:null,drawnUnitIds:[],selectedNodeId:null,dagMode:'ego',dagFocusNodeId:'get',dagStartIds:[],dagTargetNodeId:null,dagCommunityId:null,pinned:[],flow:null,
+    cards:{depth:2,includeInferred:false,targetNodeId:'',entryIds:[],expanded:[],opened:[],columns:true,boundaries:true,moves:{'repo:DB':{x:40,y:0}}}}
+  const drawn=await savedViewSvg(ask,'w1','shop (main)',view)
+  assert.deepEqual(drawn.boxes,['BE · shop','DB']);assert.equal(drawn.cards,2)
+  assert.deepEqual(asked.find(([m])=>m==='graph.cards')[1],{workspaceId:'w1',mode:'ego',includeInferred:false,expanded:[],nodeId:'get',targetNodeId:undefined,depth:2},'asked as the window asks')
+  for(const text of ['BE · shop','>DB</text>','views.py','>get()<','Reads the orders','look here','PK id'])assert.equal(drawn.svg.includes(text),true,text)
+  const at=(name:string)=>Number(new RegExp(`<g transform="translate\\(([-\\d.]+) [-\\d.]+\\)"><rect[^>]*/><text[^>]*>${name}<`).exec(drawn.svg)?.[1])
+  assert.equal(at('DB')>at('BE · shop'),true,'the tables stand right of the code')
+  const plain=await savedViewSvg(ask,'w1','shop (main)',{...view,cards:{...view.cards,boundaries:false,moves:undefined}})
+  assert.deepEqual(plain.boxes,[],'one project without boundaries has no boxes, as before')
+  await assert.rejects(savedViewSvg(ask,'w1','shop',{...view,lens:'flow'}),/lens dag/)
+})
 test('a line goes around a card in its way, not under it, and lines sharing a lane stand apart',async()=>{
   const {routeWires,roundedPath,CLEARANCE}=await import('../studio-ui/src/utils/route.ts')
   const cards=[{x:0,y:0,width:100,height:200},{x:300,y:50,width:100,height:100},{x:600,y:0,width:100,height:200}]

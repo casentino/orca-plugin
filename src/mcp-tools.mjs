@@ -1,10 +1,11 @@
 // The studio's features as MCP tools. Reads run at once; what changes a project waits for the
 // person to allow it in the Graph Studio window. Each call answers within `replyMs`: unfinished work keeps running,
 // and the same call made again picks it up.
-import {realpath} from 'node:fs/promises';
+import {mkdir,realpath,stat,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {approvalState,panelSeen,postNavigation,requestApproval} from './navigation.mjs';
 import {toolCatalogue} from './tools.mjs';
+import {home} from './location.mjs';
 
 const MAX_TEXT = 40_000;
 // Tools that need a password or key, or send the project to Claude, ask for things only the panel can.
@@ -12,6 +13,7 @@ const PANEL_ONLY = new Set(['label', 'documents']);
 const LENSES = ['features', 'flow', 'dag', 'radar'];
 
 const str = description => ({type:'string', description});
+const boundaries = {type:'boolean', description:'Call drawing: boxes that show where FE, BE and DB part, left to right, each named with its role (「BE · api」, 「DB」); a single project gets a box for its code and one for its tables. The role comes from how features_list sorted the project (Django or FastAPI: BE; web or app screens: FE); with both or neither, the box has the name alone.'};
 const project = str('Project: its folder path, its title as studio_projects lists it ("app (feat/x)"), or a repository name. Default: the session\'s own project.');
 const TOOLS = {
   studio_projects:{description:'Lists the projects Graph Studio can show, with linked worktrees under their repository, and whether each has a graph yet.', properties:{}},
@@ -35,12 +37,14 @@ const TOOLS = {
   views_save:{description:'Saves a view with a name and memo, to read (views_read) or open (views_open) later; with id, replaces that view instead of making another (same project or merged set only). warnings in the answer say what the drawing or the text leaves out (over 24 cards, 8 starts or 30 pins spelled out) and picks the graph does not have. Any lens: a flow from node (up: to it); a domain (features: one id from features_list); a call drawing (lens dag: node with mode ego or blast, or nodes to draw several starts together, such as the front end and back end of one ticket in a merged project; node + to for a path, community, or several features drawn together); radar. pins adds symbols to the pinned list. The lens is guessed when left out.',
     properties:{project, id:str('Id from views_list, to replace that view'), name:str('Name'), memo:str('What was found'), lens:{type:'string', enum:LENSES}, node:str('Symbol to start at'), nodes:{type:'array', items:{type:'string'}, description:'Several symbols to start at, drawn together (ego or blast)'}, up:{type:'boolean'}, to:str('Second symbol, for a path'),
       mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, community:str('Community id'), features:{type:'array', items:{type:'string'}, description:'Domain, screen or page ids from features_list'},
-      pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer, screens on the left to DB tables on the right (tables are always last)'}, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
+      pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer, screens on the left to DB tables on the right (tables are always last)'}, boundaries:boundaries, language:str('Only this language'), folder:str('Only this folder')}, required:['name']},
   views_update:{description:'Changes a saved view in place. name, memo and text (its markdown body, as views_read shows under the memo) change only those. The drawing changes in parts: add_starts and remove_starts (call drawing starts), add_pins and remove_pins, mode, to (path end; empty clears it) and columns; the text is then written again for the new drawing. To replace the whole view, views_save with its id.',
     properties:{id:str('Id from views_list'), name:str('New name'), memo:str('New memo'), text:str('New markdown body; replaces the text written for the view'),
       add_starts:{type:'array', items:{type:'string'}, description:'Symbols to draw from as well (call drawing)'}, remove_starts:{type:'array', items:{type:'string'}, description:'Symbols to stop drawing from'},
       add_pins:{type:'array', items:{type:'string'}, description:'Symbols to pin'}, remove_pins:{type:'array', items:{type:'string'}, description:'Symbols to unpin'},
-      mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, to:str('Path end; empty clears it'), columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer'}}, required:['id']},
+      mode:{type:'string', enum:['ego', 'blast', 'path', 'community']}, to:str('Path end; empty clears it'), columns:{type:'boolean', description:'Call drawing: cards stand in columns by layer'}, boundaries:boundaries}, required:['id']},
+  views_export:{description:'Writes a saved call drawing (lens dag) as an SVG file and answers its absolute path, drawn as the Graph Studio window draws the view when it is opened: boxes and their names, moved cards, notes and comments. The window need not be open; the view\'s projects must be open in Orca. path: where to write it (ends in .svg; a relative path is from this session\'s folder); default a file named after the view under ~/.local/share/local-graph-studio/exports.',
+    properties:{id:str('Id from views_list'), path:str('Where to write the .svg')}, required:['id']},
   views_delete:{description:'Deletes a saved view. The person allows it in the Graph Studio window first; call again with the same id until it answers.', properties:{id:str('Id from views_list')}, required:['id']},
   tables_map:{description:'Models from a package outside the project (an audit log model from a shared library, say) and the table each is stored in, so the code that uses one is drawn to that table. With model and table, adds or changes one pair; empty table removes it; without model, lists them. Takes effect on the next sync (graph_sync). One project, not a merged set.',
     properties:{project, model:str('Class name as imported (AuditLog), or its dotted import path'), table:str('Table name; empty removes the pair')}},
@@ -58,7 +62,11 @@ const offered = ([name, tool]) => !PANEL_ONLY.has(name) && !secret(tool);
 class Reply { constructor(text) { this.text = text; } }
 const short = text => text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… cut at ${MAX_TEXT} characters` : text;
 
-export function createTools({studio, stateDirectory, openStudio, version, replyMs = 50_000, pollMs = 500, keepMs = 60_000}) {
+// The call drawing as SVG with no window, built from the window's own code (studio-ui/src/utils/drawing.ts).
+const drawSaved = async (...args) => (await import('./view-svg.mjs')).savedViewSvg(...args);
+const EXPORTS = path.join(home, 'exports');
+
+export function createTools({studio, stateDirectory, openStudio, version, replyMs = 50_000, pollMs = 500, keepMs = 60_000, svgOf = drawSaved, exportsFolder = EXPORTS, cwd = () => process.cwd()}) {
   const h = studio.handlers, jobs = new Map(), asked = new Map();
 
   async function projects() { return h['workspaces.list']({}); }
@@ -206,6 +214,34 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         await bringForward(entry.project, entry.projectName);
         return {opened:String(args.id), name:entry.name, project:entry.projectName};
       }
+      case 'views_export': {
+        const id = String(args.id ?? '');
+        if (!id) throw fail('id is a view id from views_list.');
+        let file;
+        if (args.path !== undefined && String(args.path).trim()) {
+          file = path.resolve(cwd(), String(args.path).trim());
+          if (!/\.svg$/i.test(file)) throw fail('path must end in .svg.');
+          const folder = await stat(path.dirname(file)).catch(() => null);
+          if (!folder?.isDirectory()) throw fail(`No folder ${path.dirname(file)}: make it first, or leave path out.`);
+          if ((await stat(file).catch(() => null))?.isDirectory()) throw fail(`${file} is a folder.`);
+        }
+        // Found where it is open now without putting its merged set first in the list of projects, as opening it would.
+        const {workspaceId, entry} = await h['views.open']({id, keep:false});
+        if (entry.view?.lens !== 'dag') throw fail(`「${entry.name}」 is not a call drawing (lens dag), the only kind drawn as SVG. views_read gives it as text.`);
+        return read(key, async () => {
+          const drawn = await svgOf((method, params) => {
+            if (!h[method]) throw fail(`Unknown request ${method}`);
+            return h[method](params);
+          }, workspaceId, entry.projectName ?? '', entry.view);
+          if (!file) {
+            await mkdir(exportsFolder, {recursive:true, mode:0o700});
+            const name = String(entry.name ?? 'view').replace(/[\/\\:*?"<>|\x00-\x1f]+/g, '-').replace(/^[-.\s]+|[-.\s]+$/g, '').slice(0, 80) || 'view';
+            file = path.join(exportsFolder, `${name}-${entry.id ?? id}.svg`);
+          }
+          await writeFile(file, drawn.svg, 'utf8');
+          return {path:file, name:entry.name, cards:drawn.cards, boxes:drawn.boxes, bytes:Buffer.byteLength(drawn.svg)};
+        });
+      }
       case 'views_save': {
         const row = await pick(args.project), features = [args.features ?? []].flat().map(String);
         if (args.lens !== undefined && !LENSES.includes(args.lens)) throw fail(`lens is one of ${LENSES.join(', ')}`);
@@ -228,19 +264,19 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
         const view = {lens, language:args.language === undefined ? null : String(args.language), folder:args.folder === undefined ? null : String(args.folder),
           featureId:features[0] ?? null, drawnUnitIds:features, selectedNodeId:node, dagMode:mode, dagFocusNodeId:node, dagTargetNodeId:to, dagCommunityId:args.community === undefined ? null : String(args.community), dagStartIds:starts, pinned,
           flow:lens === 'flow' ? {up:args.up === true, toggled:{}, openAll:true} : null,
-          cards:lens === 'dag' && args.columns === true ? {depth:null, includeInferred:true, targetNodeId:to ?? '', entryIds:[], expanded:[], opened:[], columns:true} : null};
+          cards:lens === 'dag' && (args.columns === true || args.boundaries === true) ? {depth:null, includeInferred:true, targetNodeId:to ?? '', entryIds:[], expanded:[], opened:[], columns:args.columns === true, ...(args.boundaries === true && {boundaries:true})} : null};
         return {...await h['views.save']({workspaceId:row.id, ...(args.id && {id:String(args.id)}), name:String(args.name), memo:String(args.memo ?? ''), view}), lens};
       }
       case 'views_update': {
         const id = String(args.id), list = key => [args[key] ?? []].flat().map(String);
-        const drawing = ['add_starts', 'remove_starts', 'add_pins', 'remove_pins'].some(key => list(key).length) || args.mode !== undefined || args.to !== undefined || args.columns !== undefined;
+        const drawing = ['add_starts', 'remove_starts', 'add_pins', 'remove_pins'].some(key => list(key).length) || args.mode !== undefined || args.to !== undefined || args.columns !== undefined || args.boundaries !== undefined;
         let warnings = [];
         if (drawing) {
           // The drawing is changed where it is open now: its project, or its projects merged again.
           const {workspaceId, entry} = await h['views.open']({id}), v = structuredClone(entry.view ?? {});
           const ids = async key => { const found = []; for (const one of list(key)) found.push(await symbol(workspaceId, one)); return found; };
           if (args.mode !== undefined && !['ego', 'blast', 'path', 'community'].includes(args.mode)) throw fail('mode is one of ego, blast, path, community.');
-          if ((list('add_starts').length || list('remove_starts').length || args.mode !== undefined || args.to !== undefined || args.columns !== undefined) && v.lens !== 'dag') throw fail('add_starts, remove_starts, mode, to and columns change a call drawing (lens dag); this view is not one.');
+          if ((list('add_starts').length || list('remove_starts').length || args.mode !== undefined || args.to !== undefined || args.columns !== undefined || args.boundaries !== undefined) && v.lens !== 'dag') throw fail('add_starts, remove_starts, mode, to, columns and boundaries change a call drawing (lens dag); this view is not one.');
           const gone = new Set(await ids('remove_starts'));
           v.dagStartIds = [...new Set([...(v.dagStartIds ?? []).filter(x => !gone.has(x)), ...await ids('add_starts')])];
           if (gone.has(v.dagFocusNodeId)) v.dagFocusNodeId = v.dagStartIds[0] ?? null;
@@ -249,6 +285,7 @@ export function createTools({studio, stateDirectory, openStudio, version, replyM
           if (args.to !== undefined) v.dagTargetNodeId = args.to ? await symbol(workspaceId, String(args.to)) : null;
           if (args.to !== undefined && v.cards) v.cards = {...v.cards, targetNodeId:v.dagTargetNodeId ?? ''};
           if (args.columns !== undefined) v.cards = {depth:null, includeInferred:true, targetNodeId:v.dagTargetNodeId ?? '', entryIds:[], expanded:[], opened:[], ...v.cards, columns:args.columns === true};
+          if (args.boundaries !== undefined) v.cards = {depth:null, includeInferred:true, targetNodeId:v.dagTargetNodeId ?? '', entryIds:[], expanded:[], opened:[], ...v.cards, boundaries:args.boundaries === true};
           if (v.dagMode === 'path' && !(v.dagFocusNodeId && v.dagTargetNodeId)) throw fail('A path needs a start and to.');
           if ((v.dagMode === 'ego' || v.dagMode === 'blast') && !v.dagFocusNodeId) throw fail('The drawing needs at least one start: add_starts before removing the last.');
           const unpin = new Set(await ids('remove_pins')), pinned = (v.pinned ?? []).filter(p => !unpin.has(p.id));

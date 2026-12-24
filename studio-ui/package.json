@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --outDir ../studio --emptyOutDir && cp LICENSE ../studio/LICENSE"
+    "build": "vite build --outDir ../studio --emptyOutDir && cp LICENSE ../studio/LICENSE && vite build --config vite.headless.config.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.4",

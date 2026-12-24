@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardsResult, CardsViewState, FeatureList, GraphSummary, HostBridge, LensRestore, MainChanges, ProjectChanges, SubgraphMode } from './../protocol';
 import { Background, Controls, MiniMap, ReactFlow, type Node, type NodeChange as FlowChange, type ReactFlowInstance } from '@xyflow/react';
 import { ArrowLeft, GitCompare, Maximize2, RefreshCw, RotateCcw, X } from 'lucide-react';
-import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, middlesOf, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
+import { API_COLOR, CARD_WIDTH, edgesOf, fileNodeOf, layerColor, layoutCards, wayThrough, widthOf, type CardNode } from '../utils/cardLayout.js';
 import type { CommentMap, NoteMap } from '../utils/notes.js';
 import { removedKey, type CodeMap, type CodeView } from '../utils/codeView.js';
 import { NoteEditor } from './NoteEditor.js';
@@ -11,7 +11,8 @@ import { serializeCardsToSvg } from '../utils/exportHelpers.js';
 import { ChatTransferMenu } from './ChatTransferMenu.js';
 import { EntryList, type EntryGroup } from './EntryList.js';
 import { BesideEdge, FileCardNode, RepoBoxNode, RoutedEdge } from './FileCardNode.js';
-import { routeWires, type Point, type Wire } from '../utils/route.js';
+import type { Point } from '../utils/route.js';
+import { boxPlan, cardsAsk, commentIds, labelled, routesOf, singleName, unitChoices } from '../utils/drawing.js';
 import type { RepoBox } from '../utils/repos.js';
 import { BOX_NODE, boxAround, cleanMoves, dragTo, movedTo, type Moves } from '../utils/moves.js';
 import { UnitPicker } from './UnitPicker.js';
@@ -83,6 +84,7 @@ export function CardLens({
   const [editing, setEditing] = useState<{ id: string; label: string; x: number; y: number } | null>(null);
   const [showComments, setShowComments] = useState(true);
   const [byLayer, setByLayer] = useState(false);
+  const [boundaries, setBoundaries] = useState(false);
   // Read for the drawing they belong to; a new drawing waits for its own before it is laid out.
   const [comments, setComments] = useState<{ result: CardsResult; map: CommentMap } | null>(null);
   const [depth, setDepth] = useState<number | null>(null);
@@ -139,10 +141,7 @@ export function CardLens({
     if (externalTargetNodeId) setTargetNodeId(externalTargetNodeId);
   }, [externalTargetNodeId]);
 
-  const choices = useMemo(() => {
-    const own = (units?.units ?? []).filter((unit) => unit.kind !== 'shared');
-    return own.length ? own : (units?.units ?? []);
-  }, [units]);
+  const choices = useMemo(() => unitChoices(units), [units]);
   const shownUnits = useMemo(() => {
     if (communityId) return [];
     return shownUnitIds(unitIds, choices);
@@ -168,7 +167,7 @@ export function CardLens({
   useEffect(() => {
     const saved = pendingRef.current;
     setMoves(saved && Date.now() - saved.at < 5000 ? cleanMoves(saved.state.moves) : {});
-  }, [drawing, byLayer]);
+  }, [drawing, byLayer, boundaries]);
 
   useEffect(() => {
     if (mode !== 'community' || !shownUnits.length) {
@@ -191,7 +190,7 @@ export function CardLens({
   const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
   const viewRef = useRef<CardsViewState | null>(null);
   const noted = (found?.result?.cards ?? []).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id && notes[id]));
-  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, noted, ...(Object.keys(moves).length > 0 && { moves }) };
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, ...(boundaries && { boundaries }), noted, ...(Object.keys(moves).length > 0 && { moves }) };
   useEffect(() => {
     onRegisterView?.(() => viewRef.current!);
     return () => onRegisterView?.(null);
@@ -207,6 +206,7 @@ export function CardLens({
     setExpanded(state.expanded);
     setOpened(new Set(state.opened));
     setByLayer(state.columns === true);
+    setBoundaries(state.boundaries === true);
     setMoves(cleanMoves(state.moves));
   }, [restore]);
 
@@ -229,10 +229,7 @@ export function CardLens({
     let stale = false;
     setLoading(true);
     bridge
-      .request('graph.cards', {
-        workspaceId, mode: entry ? 'ego' : mode, includeInferred, expanded,
-        ...(entry ? { nodeIds: entry, depth: depth ?? undefined } : starts ? { nodeIds: starts, depth: depth ?? undefined } : mode === 'community' ? { unitIds: shownUnits, communityId: shownCommunity ?? undefined } : { nodeId: focusId, targetNodeId: mode === 'path' ? targetNodeId : undefined, depth: depth ?? undefined })
-      })
+      .request('graph.cards', cardsAsk({ workspaceId, mode, entry, starts, shownUnits, shownCommunity, focusId, targetNodeId, depth, includeInferred, expanded }))
       .then((next) => {
         if (stale) return;
         setFound({ drawing, result: next });
@@ -388,9 +385,8 @@ export function CardLens({
     if (!result?.cards.length || !current || !showComments || comments?.result === result) return;
     let stale = false;
     // A table with its columns on its card needs no comment listing them again.
-    const ids = result.cards.filter((card) => !card.columns?.length).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id));
     bridge
-      .request('graph.comments', { workspaceId, ids })
+      .request('graph.comments', { workspaceId, ids: commentIds(result) })
       .then((map) => !stale && setComments({ result, map }))
       .catch(() => !stale && setComments({ result, map: {} }));
     return () => {
@@ -440,13 +436,17 @@ export function CardLens({
     };
   }, [shownChanges]);
 
+  // Which box each card goes in: repositories when merged, and with boundaries the tables apart and each box named by its role.
+  const plan = useMemo(() => (result ? boxPlan(result.cards, merged, boundaries, singleName(units, summary.workspaceName), units) : null), [result, merged, boundaries, units, summary.workspaceName]);
+  const keyOf = plan?.keyOf;
+
   useEffect(() => {
     if (!result?.cards.length || !current || !commentsReady || !changesReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, merged, notes, shownComments, byLayer, code, shownChanges).then(({ places, boxes }) => {
+    void layoutCards(result, opened, plan, notes, shownComments, byLayer, code, shownChanges).then(({ places, boxes }) => {
       if (stale) return;
-      setBoxes(boxes);
+      setBoxes(labelled(boxes, plan));
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
@@ -474,33 +474,21 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, commentsReady, changesReady, shownComments, shownChanges, opened, drawing, listed, merged, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
+  }, [result, current, commentsReady, changesReady, shownComments, shownChanges, opened, drawing, listed, plan, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const placedNodes = useMemo(() => nodes.map((n) => (moves[n.id] ? { ...n, position: movedTo(n.position, moves, n.id) } : n)), [nodes, moves]);
   const shownBoxes = useMemo(() => {
     if (!Object.keys(moves).length) return boxes;
     const cards = placedNodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 }));
-    return boxes.map((box) => boxAround(box, moves, cards));
-  }, [boxes, moves, placedNodes]);
+    return boxes.map((box) => boxAround(box, moves, cards, keyOf));
+  }, [boxes, moves, placedNodes, keyOf]);
   const shownNodes = useMemo(() => placedNodes.map((n) => (n.data.lit === lit ? n : { ...n, data: { ...n.data, lit } })), [placedNodes, lit]);
   // Each line around the cards in its way, found again when cards move but not while one is being dragged.
   const [dragging, setDragging] = useState(false);
   const routes = useMemo(() => {
     if (!result || !placedNodes.length || dragging) return new Map<string, Point[]>();
-    const byId = new Map(placedNodes.map((n) => [n.id, n]));
-    const middles = new Map(placedNodes.map((n) => [n.id, middlesOf(n.data.card, n.data.open, n.data.notes, n.data.comments, n.data.code)]));
-    const wires: Wire[] = [];
-    for (const e of edgesOf(result, opened, null)) {
-      const from = byId.get(e.source);
-      const to = byId.get(e.target);
-      if (e.type === 'beside' || !from || !to) continue;
-      const fromY = middles.get(from.id)?.get(String(e.sourceHandle).slice('out:'.length));
-      const toY = middles.get(to.id)?.get(String(e.targetHandle).slice('in:'.length));
-      if (fromY === undefined || toY === undefined) continue;
-      wires.push({ id: e.id, from: { x: from.position.x + (from.width ?? 0), y: from.position.y + fromY }, to: { x: to.position.x, y: to.position.y + toY } });
-    }
-    return routeWires(placedNodes.map((n) => ({ x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 })), wires);
+    return routesOf(result, placedNodes, opened);
   }, [result, placedNodes, opened, dragging]);
   const edges = useMemo(
     () => (result && nodes.length ? edgesOf(result, opened, lit).map((e) => (e.type === 'beside' ? e : { ...e, type: 'routed', data: { points: routes.get(e.id) } })) : []),
@@ -512,7 +500,7 @@ export function CardLens({
       // Dragged by its name; the rest of it lets the drawing be panned through it.
       ...shownBoxes.map((box) => ({
         id: `${BOX_NODE}${box.repo}`, type: 'repo', position: { x: box.x, y: box.y }, width: box.width, height: box.height, zIndex: -1,
-        dragHandle: '.gs-repo-box-name', style: { pointerEvents: 'none' as const }, selectable: false, focusable: false, data: { repo: box.repo },
+        dragHandle: '.gs-repo-box-name', style: { pointerEvents: 'none' as const }, selectable: false, focusable: false, data: { repo: box.repo, label: box.label ?? box.repo },
         measured: { width: box.width, height: box.height }
       })),
       // Their size is known before they are drawn; React Flow needs it to drag them.
@@ -526,6 +514,8 @@ export function CardLens({
   const dragRef = useRef<{ id: string; from: { x: number; y: number }; moves: Moves } | null>(null);
   const movesRef = useRef(moves);
   movesRef.current = moves;
+  const keyOfRef = useRef(keyOf);
+  keyOfRef.current = keyOf;
   const onNodesChange = useCallback((changes: FlowChange[]) => {
     for (const change of changes) {
       if (change.type !== 'position') continue;
@@ -542,7 +532,7 @@ export function CardLens({
         dragRef.current = { id: change.id, from, moves: movesRef.current };
       }
       const { id, from, moves: before } = dragRef.current;
-      setMoves(dragTo(before, id, from, change.position, nodesRef.current.map((n) => n.id)));
+      setMoves(dragTo(before, id, from, change.position, nodesRef.current.map((n) => n.id), keyOfRef.current));
     }
   }, []);
 
@@ -654,6 +644,9 @@ export function CardLens({
         </button>
         <button type="button" className="gs-chip" data-tip={byLayer ? '카드를 레이어별 열에 세웠습니다: 화면 → API 호출 → 처리 → 서비스 → 저장소 → 모델 → DB 테이블. 레이어를 모르는 파일은 이어진 파일 옆에 섭니다. 누르면 선이 짧아지게 자유롭게 놓습니다.' : '카드를 선이 짧아지게 자유롭게 놓고, DB 테이블만 맨 오른쪽에 둡니다. 누르면 화면부터 DB까지 레이어별 열에 세웁니다.'} aria-pressed={byLayer} onClick={() => setByLayer((v) => !v)}>
           열 맞추기
+        </button>
+        <button type="button" className="gs-chip" data-tip={boundaries ? 'FE · BE · DB 경계를 상자로 보여 주고 있습니다. 상자마다 역할과 레포 이름이 붙고, 왼쪽부터 FE, BE, DB 순서로 섭니다. 역할은 기능 탭이 레포를 나눈 방식(Django·FastAPI는 BE, 웹·앱은 FE)으로 정하고, 둘 다이거나 알 수 없으면 레포 이름만 씁니다. 누르면 끕니다.' : '레포 하나를 그려도 코드와 DB 테이블을 상자로 나누고, 상자마다 FE · BE · DB 역할을 붙여 왼쪽부터 그 순서로 세웁니다. 경계를 넘는 호출선이 상자 테두리를 가로지릅니다.'} aria-pressed={boundaries} onClick={() => setBoundaries((v) => !v)}>
+          경계
         </button>
         <button type="button" className="gs-chip" data-tip={compare ? 'main과 다른 코드를 카드에 표시하고 있습니다. 누르면 끕니다.' : '이 그림의 코드가 main과 어떻게 다른지 봅니다: 새 코드, 바뀐 코드, 지운 코드. origin의 main을 받아 와서, 이 브랜치가 main에서 갈라진 곳과 지금 파일(커밋 안 한 수정 포함)을 비교합니다. PR에 나올 변경과 같습니다.'} aria-pressed={compare} onClick={turnCompare}>
           <GitCompare size={12} aria-hidden="true" /> main 비교
@@ -799,7 +792,7 @@ export function CardLens({
             {boxes.length > 0 && (
               <span>
                 <i className="gs-repo-swatch" />
-                레포 {boxes.length}개
+                {boundaries ? `경계 ${boxes.map((box) => box.label ?? box.repo).join(' | ')}` : `레포 ${boxes.length}개`}
               </span>
             )}
             {result.links.some((link) => link.relation === 'calls_api') && (

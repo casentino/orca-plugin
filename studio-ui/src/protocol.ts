@@ -887,6 +887,8 @@ export interface CardsViewState {
   opened: string[];
   /** Cards stand in columns by layer, from screens on the left to tables on the right. */
   columns?: boolean;
+  /** Boxes that show where FE, BE and DB part: a single project gets its box and the tables theirs, each box named with its role. */
+  boundaries?: boolean;
   /** Drawn code that has a note, so the saved text can carry them. */
   noted?: string[];
   /** Cards and repository boxes (`repo:<name>`) dragged by hand: how far each is from where the layout put it. */

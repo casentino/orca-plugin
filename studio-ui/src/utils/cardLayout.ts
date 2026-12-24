@@ -1,8 +1,8 @@
 // Turns the files and calls from the engine into a drawing: where each card sits, and which row a line leaves from.
 import type { CardRow, CardsResult, FileCard, MainChanges, RemovedCode } from './../protocol';
-import { MarkerType, type Edge, type Node } from '@xyflow/react';
+import type { Edge, MarkerType, Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
-import { flatPlaces, joinRepos, repoParts, repoRoot, type Place, type RepoBox } from './repos.js';
+import { flatPlaces, joinRepos, repoParts, repoRoot, type BoxPlan, type Place, type RepoBox } from './repos.js';
 import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
 import { columnsOf } from './columns.js';
 import { CODE_CARD_WIDTH, codeHeight, removedKey, widthWith, type CodeMap } from './codeView.js';
@@ -164,7 +164,8 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
     edges.set(id, {
       id, on, source: link.fromFile, target: link.toFile, sourceHandle: `out:${source}`, targetHandle: `in:${target}`,
       zIndex: lit && on ? 2 : 0,
-      markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
+      // The value of MarkerType.ArrowClosed: the package is not loaded for it, so this runs outside the window too.
+      markerEnd: { type: 'arrowclosed' as MarkerType, color, width: 14, height: 14 },
       style: { stroke: color, strokeWidth: (lit && on) || link.relation === 'calls_api' ? 2.2 : 1.4, opacity: on ? (lit ? 1 : 0.75) : 0.12, strokeDasharray: key ? '2 3' : link.inferred && link.relation !== 'calls_api' ? '5 4' : undefined }
     });
   }
@@ -183,8 +184,8 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
   return [...edges.values()];
 }
 
-/** With `byRepo` (a merged graph), each repository's cards are kept together in a box. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, byRepo = false, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}, changes: MainChanges | null = null): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+/** With a box plan (a merged graph, or boundaries asked for), the cards of each box are kept together in it. */
+export async function layoutCards(result: CardsResult, opened: Set<string>, plan: BoxPlan | null = null, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}, changes: MainChanges | null = null): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   // Columns are only kept when there is something to keep apart: tables, or layers asked for.
   const columns = byLayer || result.cards.some((card) => card.tables);
@@ -225,12 +226,12 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, byRe
     }))
   };
   // Several repositories: each laid out in its own box, then the boxes, callers of an API on the left.
-  const parts = byRepo ? repoParts(graph.children ?? [], result.links.map((link, i) => ({ ...graph.edges![i], sources: graph.edges![i].sources!, targets: graph.edges![i].targets!, fromFile: link.fromFile, toFile: link.toFile })), graph.layoutOptions ?? {}) : null;
+  const parts = plan ? repoParts(graph.children ?? [], result.links.map((link, i) => ({ ...graph.edges![i], sources: graph.edges![i].sources!, targets: graph.edges![i].targets!, fromFile: link.fromFile, toFile: link.toFile })), graph.layoutOptions ?? {}, plan.keyOf) : null;
   if (!parts) return { places: flatPlaces((await elk.layout(graph)) as Parameters<typeof flatPlaces>[0]), boxes: [] };
   const laid = await Promise.all(parts.map(async ({ repo, graph: part }) => {
     const placedPart = await elk.layout({ ...part, edges: part.edges.map(({ id, sources, targets }) => ({ id, sources, targets })) } as ElkNode);
     return { repo, laid: placedPart as Parameters<typeof joinRepos>[0][number]['laid'] };
   }));
-  const root = await elk.layout(repoRoot(laid, result.links, { ...graph.layoutOptions, 'elk.spacing.nodeNode': '40' }) as ElkNode);
+  const root = await elk.layout(repoRoot(laid, result.links, { ...graph.layoutOptions, 'elk.spacing.nodeNode': '40' }, plan!.keyOf, plan!.roles) as ElkNode);
   return joinRepos(laid, root as Parameters<typeof joinRepos>[1]);
 }

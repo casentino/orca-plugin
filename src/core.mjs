@@ -732,7 +732,8 @@ export function createStudio({host, log = () => {}}) {
   });
   handle('views.remove', async ({id}) => { await settled(); return {ok:await removeSaved(SAVED_FOLDER, String(id))}; });
   // Which workspace shows a saved view now: its project, or its projects merged again. Says which are closed.
-  handle('views.open', async ({id}) => {
+  // `keep: false` finds it without putting its merged set first in the list of projects, as an export does.
+  handle('views.open', async ({id, keep = true}) => {
     const {entry} = await savedEntry(id), roots = entry.roots ?? rootsOf(entry.project), open = new Map();
     for (const w of await localWorkspaces()) {
       const root = await realpath(w.path).catch(() => null);
@@ -740,7 +741,7 @@ export function createStudio({host, log = () => {}}) {
     }
     const closed = roots.filter(root => !open.has(root));
     if (closed.length) throw fail(`Orca에 열려 있지 않은 프로젝트가 있어 열 수 없습니다: ${closed.map(root => path.basename(root)).join(', ')}`);
-    return {workspaceId:roots.length === 1 ? open.get(roots[0]) : await keepMerge(roots), entry};
+    return {workspaceId:roots.length === 1 ? open.get(roots[0]) : keep ? await keepMerge(roots) : mergedId([...new Set(roots)].sort()), entry};
   });
 
   // Notes on code. A merged view names a node `<name>::<id>`; its note is kept with the project that name stands for.

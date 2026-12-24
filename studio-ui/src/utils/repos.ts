@@ -6,7 +6,10 @@ export const BOX_TOP = 34;
 export const BOX_SIDE = 18;
 
 export interface RepoBox {
+  /** What the box holds: a repository's name, or the tables. */
   repo: string;
+  /** The name shown on it, when it says more than `repo`: its role, as 「BE · api」. */
+  label?: string;
   x: number;
   y: number;
   width: number;
@@ -28,6 +31,46 @@ export const repoOf = (file: string): string => file.split('/')[0] ?? '';
 export const TABLES_BOX = 'DB';
 const BOX = 'repo:';
 
+/** Which box a card goes in, by its file. */
+export type KeyOf = (file: string) => string;
+/** What a repository is for, as the features tab sorted it. */
+export type Role = 'FE' | 'BE';
+/** How the cards are boxed: by repository in a merged graph, with each box's role once boundaries are asked for. */
+export interface BoxPlan {
+  keyOf: KeyOf;
+  roles?: Map<string, Role>;
+}
+
+/** The tables in one box; the rest by repository, or all in the one project's box (`single`, its name). */
+export function keyOfCards(cards: Array<{ file: string; tables?: boolean }>, single: string | null): KeyOf {
+  const tables = new Set(cards.filter((card) => card.tables).map((card) => card.file));
+  return (file) => (tables.has(file) ? TABLES_BOX : (single ?? repoOf(file)));
+}
+
+const BACK = new Set(['django', 'fastapi']);
+const FRONT = new Set(['web', 'rn', 'ios', 'android']);
+/** A project is BE when all it was sorted into is a server, FE when all is screens or pages. Both or neither: no role, rather than a guess. */
+export function rolesOf(areas: Array<{ project: string; kind: string }>): Map<string, Role> {
+  const kinds = new Map<string, Set<string>>();
+  for (const area of areas) {
+    if (area.kind === 'library' || area.kind === 'other') continue;
+    (kinds.get(area.project) ?? kinds.set(area.project, new Set()).get(area.project)!).add(area.kind);
+  }
+  const roles = new Map<string, Role>();
+  for (const [project, found] of kinds) {
+    if ([...found].every((kind) => BACK.has(kind))) roles.set(project, 'BE');
+    else if ([...found].every((kind) => FRONT.has(kind))) roles.set(project, 'FE');
+  }
+  return roles;
+}
+
+/** The name on a box: 「DB」, 「BE · api」, or the repository's name alone when its role is not known. */
+export const boxLabel = (repo: string, roles?: Map<string, Role>): string => {
+  if (repo === TABLES_BOX) return TABLES_BOX;
+  const role = roles?.get(repo);
+  return role ? `${role} · ${repo}` : repo;
+};
+
 export interface CardEdge {
   id: string;
   sources: string[];
@@ -43,10 +86,10 @@ export interface RepoLink {
 type Laid = { repo: string; laid: LaidNode };
 
 /** Each repository's cards with the lines among them, to lay out alone in its box. Only asked for in a merged view. */
-export function repoParts(children: LaidNode[], edges: CardEdge[], options: Record<string, string>): Array<{ repo: string; graph: LaidNode & { edges: CardEdge[] } }> | null {
+export function repoParts(children: LaidNode[], edges: CardEdge[], options: Record<string, string>, keyOf: KeyOf = repoOf): Array<{ repo: string; graph: LaidNode & { edges: CardEdge[] } }> | null {
   const byRepo = new Map<string, LaidNode[]>();
   for (const child of children) {
-    const repo = repoOf(child.id);
+    const repo = keyOf(child.id);
     (byRepo.get(repo) ?? byRepo.set(repo, []).get(repo)!).push(child);
   }
   // In a merged view even one repository gets its box, so a drawing always says whose code it is.
@@ -57,19 +100,20 @@ export function repoParts(children: LaidNode[], edges: CardEdge[], options: Reco
       id: repo,
       layoutOptions: { ...options, 'elk.padding': `[top=${BOX_TOP},left=${BOX_SIDE},bottom=${BOX_SIDE},right=${BOX_SIDE}]` },
       children: cards,
-      edges: edges.filter((e) => repoOf(e.fromFile) === repo && repoOf(e.toFile) === repo)
+      edges: edges.filter((e) => keyOf(e.fromFile) === repo && keyOf(e.toFile) === repo)
     }
   }));
 }
 
-/** The boxes as one drawing: a repository that calls another's API goes in the first column, one that only answers in the last. */
-export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<string, string>): LaidNode & { edges: Array<{ id: string; sources: string[]; targets: string[] }> } {
+/** The boxes as one drawing: a repository that calls another's API goes in the first column, one that only answers in the last.
+ * With roles, FE first and BE after it whatever they call; the tables are always last. */
+export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<string, string>, keyOf: KeyOf = repoOf, roles?: Map<string, Role>): LaidNode & { edges: Array<{ id: string; sources: string[]; targets: string[] }> } {
   const calls = new Set<string>();
   const answers = new Set<string>();
   const pairs = new Set<string>();
   for (const link of links) {
-    const from = repoOf(link.fromFile);
-    const to = repoOf(link.toFile);
+    const from = keyOf(link.fromFile);
+    const to = keyOf(link.toFile);
     if (from === to) continue;
     pairs.add(`${from}\n${to}`);
     if (link.relation === 'calls_api') {
@@ -78,7 +122,12 @@ export function repoRoot(parts: Laid[], links: RepoLink[], options: Record<strin
     }
   }
   // Columns, not first and last layers: a box that only answers can still use the tables, and two last layers cannot be joined.
-  const column = (repo: string) => (repo === TABLES_BOX ? 3 : calls.has(repo) && !answers.has(repo) ? 0 : answers.has(repo) && !calls.has(repo) ? 2 : 1);
+  const column = (repo: string) => {
+    if (repo === TABLES_BOX) return 3;
+    const role = roles?.get(repo);
+    if (role) return role === 'FE' ? 0 : 2;
+    return calls.has(repo) && !answers.has(repo) ? 0 : answers.has(repo) && !calls.has(repo) ? 2 : 1;
+  };
   return {
     id: 'root',
     layoutOptions: { ...options, 'elk.partitioning.activate': 'true' },

@@ -15,7 +15,7 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
   const top = Math.min(...nodes.map((n) => n.position.y), ...boxes.map((b) => b.y)) - pad;
   const width = Math.max(...nodes.map((n) => n.position.x + wide(n)), ...boxes.map((b) => b.x + b.width)) + pad - left;
   const height = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0)), ...boxes.map((b) => b.y + b.height)) + pad - top;
-  const repos = boxes.map((b) => `<g transform="translate(${b.x} ${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="#eef2ff" fill-opacity="0.55" stroke="#a5b4fc" stroke-dasharray="6 4" /><text x="14" y="22" font-family="sans-serif" font-size="13" font-weight="700" fill="#4338ca">${escapeXml(b.repo)}</text></g>`);
+  const repos = boxes.map((b) => `<g transform="translate(${b.x} ${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="#eef2ff" fill-opacity="0.55" stroke="#a5b4fc" stroke-dasharray="6 4" /><text x="14" y="22" font-family="sans-serif" font-size="13" font-weight="700" fill="#4338ca">${escapeXml(b.label ?? b.repo)}</text></g>`);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const rowY = (n: CardNode, handle: string): number => {
     const id = handle.slice(handle.indexOf(':') + 1);
