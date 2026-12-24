@@ -142,3 +142,18 @@ test('string enums and objects of strings are read as names; an object of anythi
   const names=enumsIn("export enum A { X = 'x', Y = \"y\" }\nexport const enum B { Z = `z` }\nexport const C = { P: 'p', 'q-r': 'q' } as const;\nconst D = { a: 1, b: 'b' };\n")
   assert.deepEqual([...names].sort(),[['A.X','x'],['A.Y','y'],['B.Z','z'],['C.P','p'],['C.q-r','q']])
 })
+test('a keyed table is found past a type that holds braces and arrows, and an enum past comments with commas in them',async()=>{
+  const {enumsIn,keyedIn}:any=await import('./web.mjs')
+  const names=enumsIn(["export enum API_NAME {","  ORDERS = 'orders',","","  /**","   * 주문 결제 확인, 상태 조회","   */","  PAY_STATUS = 'pay-status', // 결제, 상태","  /* 대기열 */ PAY_QUEUE = 'pay-queue',","  LINK = 'https://a.b/c',","}",''].join('\n'))
+  assert.deepEqual([...names].sort(),[['API_NAME.LINK','https://a.b/c'],['API_NAME.ORDERS','orders'],['API_NAME.PAY_QUEUE','pay-queue'],['API_NAME.PAY_STATUS','pay-status']])
+  const text=[
+    "export const parse = (config) => { const parsedConfig: AxiosRequestConfig = { ...config }; return parsedConfig; };",
+    "const API_URLS: { [val: string]: (...param: any) => AxiosRequestConfig } = {",
+    "  [API_NAME.PAY_QUEUE]: ({ orderCode }: Req): AxiosRequestConfig => ({ url: `/${API_NAME.ORDERS}/${orderCode}/${API_NAME.PAY_QUEUE}`, method: 'POST' }),",
+    "  [API_NAME.PAY_STATUS]: ({ orderCode }: Req): AxiosRequestConfig => ({ url: `/${API_NAME.ORDERS}/${orderCode}/${API_NAME.PAY_STATUS}` }),",
+    "};",
+    "export function generateRequestConfig<T>(apiName: API_NAME, param?: T) { return API_URLS[apiName](param); }",''].join('\n')
+  const {addresses,readers}=keyedIn(text,names)
+  assert.deepEqual([...readers].sort(),['API_URLS','generateRequestConfig'],'the object the entries are in, not one declared before it')
+  assert.deepEqual(Object.fromEntries(addresses),{'API_NAME.PAY_QUEUE':{path:'/orders/{}/pay-queue',method:'POST'},'API_NAME.PAY_STATUS':{path:'/orders/{}/pay-status',method:'GET'}})
+})

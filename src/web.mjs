@@ -3,7 +3,7 @@ import {access,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {TEST} from './flow.mjs';
 
-export const WEB_VERSION = 7;
+export const WEB_VERSION = 8;
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs|vue)$/, SKIPPED = /(^|\/)(__mocks__|mocks?|stories|storybook|node_modules|dist|\.[^/]+)\/|[.-](mock|mocks|stories|min|d)\.\w+$/i;
 const WORTH = /\/v\d+\/|\burl\s*:|\bfetch\s*\(|\.(get|post|put|patch|delete)\b|\bmakeEntry\.|\bendpoint\s*=|\.setEndpoint\s*\(/, MAX_CHARS = 1_000_000, AT_ONCE = 32;
 const VERBS = 'GET|POST|PUT|PATCH|DELETE';
@@ -156,9 +156,10 @@ const ENTRY_KEY = /\[\s*([\w$]+)\.([\w$]+)\s*\]\s*:/g;
 /** The string enums of a file, and objects of strings used like them: `API_NAME.ORDERS` → `orders`. */
 export function enumsIn(text, into = new Map()) {
   for (const [whole, name, body] of [...text.matchAll(ENUM), ...text.matchAll(ENUM_OBJECT)]) {
-    const members = body.split(',').map(part => part.trim()).filter(Boolean);
+    // Comments go first: a block comment can run over lines and hold commas of its own.
+    const members = body.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (found, quote) => quote ? found : ' ').split(',').map(part => part.trim()).filter(Boolean);
     const object = !whole.includes('enum'), pair = object ? /^([\w$]+|'[^']*'|"[^"]*")\s*:\s*(['"`])([^'"`]*)\2$/ : /^([\w$]+)\s*=\s*(['"`])([^'"`]*)\2$/;
-    const read = members.map(part => pair.exec(part.replace(/\/\/.*$|\/\*.*?\*\//g, '').trim()));
+    const read = members.map(part => pair.exec(part));
     // An object is taken only when every member is a string: anything else is not used as names.
     if (!read.length || (object && read.some(r => !r))) continue;
     for (const r of read) if (r) into.set(`${name}.${r[1].replace(/^['"]|['"]$/g, '')}`, r[3]);
@@ -178,6 +179,20 @@ function valueEnd(text, start) {
   return text.length;
 }
 
+/** The name of the object an entry at `at` is written in: `const API_URLS: {[k: string]: () => C} = {`, whatever its type says. */
+function tableName(text, at) {
+  let open = -1;
+  for (let i = at - 1, deep = 0; i >= 0; i--) {
+    const c = text[i];
+    if ('}])'.includes(c)) deep++;
+    else if ('{[('.includes(c)) { if (deep === 0) { open = c === '{' ? i : -1; break; } deep--; }
+  }
+  if (open < 0) return null;
+  const before = text.slice(Math.max(0, open - 2000), open);
+  if (!/=\s*$/.test(before)) return null;
+  return [...before.matchAll(/(?:const|let|var)\s+([\w$]+)/g)].at(-1)?.[1] ?? null;
+}
+
 /** The keyed addresses a file holds, by `ENUM.KEY`, and the names that read them: the table's and the functions that index it. */
 export function keyedIn(text, names) {
   const addresses = new Map(), readers = new Set(), spans = [];
@@ -195,8 +210,8 @@ export function keyedIn(text, names) {
     const said = /\bmethod\s*:\s*['"`](get|post|put|patch|delete)['"`]/i.exec(span);
     addresses.set(`${entry[1]}.${entry[2]}`, {path:address, method:said ? said[1].toUpperCase() : 'GET'});
     spans.push([start, end]);
-    const table = [...text.slice(Math.max(0, entry.index - 4000), entry.index).matchAll(/(?:const|let|var)\s+([\w$]+)\s*(?::[^;{]+?)?=\s*\{/g)].at(-1);
-    if (table) tables.add(table[1]);
+    const table = tableName(text, entry.index);
+    if (table) tables.add(table);
   }
   for (const table of tables) {
     readers.add(table);
