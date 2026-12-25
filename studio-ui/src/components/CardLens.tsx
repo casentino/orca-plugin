@@ -87,6 +87,8 @@ export function CardLens({
   const [boundaries, setBoundaries] = useState(false);
   // Read for the drawing they belong to; a new drawing waits for its own before it is laid out.
   const [comments, setComments] = useState<{ result: CardsResult; map: CommentMap } | null>(null);
+  // Comments and notes folded to two lines; the rest show all their text.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set<string>());
   const [depth, setDepth] = useState<number | null>(null);
   const [includeInferred, setIncludeInferred] = useState(true);
   const [targetNodeId, setTargetNodeId] = useState<string>(externalTargetNodeId ?? '');
@@ -190,7 +192,7 @@ export function CardLens({
   const pendingRef = useRef<{ state: CardsViewState; at: number } | null>(null);
   const viewRef = useRef<CardsViewState | null>(null);
   const noted = (found?.result?.cards ?? []).flatMap((card) => [fileNodeOf(card), ...card.rows.map((row) => row.id), ...card.more.map((row) => row.id)]).filter((id): id is string => Boolean(id && notes[id]));
-  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, ...(boundaries && { boundaries }), noted, ...(Object.keys(moves).length > 0 && { moves }) };
+  viewRef.current = { depth, includeInferred, targetNodeId, entryIds, expanded, opened: [...opened], columns: byLayer, ...(boundaries && { boundaries }), noted, ...(folded.size > 0 && { folded: [...folded] }), ...(Object.keys(moves).length > 0 && { moves }) };
   useEffect(() => {
     onRegisterView?.(() => viewRef.current!);
     return () => onRegisterView?.(null);
@@ -207,6 +209,7 @@ export function CardLens({
     setOpened(new Set(state.opened));
     setByLayer(state.columns === true);
     setBoundaries(state.boundaries === true);
+    setFolded(new Set(state.folded ?? []));
     setMoves(cleanMoves(state.moves));
   }, [restore]);
 
@@ -379,6 +382,17 @@ export function CardLens({
     if (!box) return;
     setEditing({ id, label, x: Math.max(8, Math.min(at.x - box.left - 20, box.width - 320)), y: Math.max(8, Math.min(at.y - box.top + 14, box.height - 150)) });
   }, []);
+  // The card a strip is on stays where it was on screen while it grows or shrinks.
+  const toggleFold = useCallback((key: string) => {
+    const id = key.slice(key.indexOf(':') + 1);
+    const node = nodesRef.current.find((n) => n.id === id || [n.data.card.id, ...n.data.card.rows.map((row) => row.id), ...n.data.card.more.map((row) => row.id)].includes(id));
+    anchorRef.current = node ? { file: node.id, x: node.position.x, y: node.position.y } : null;
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
   const goFurther = useCallback((side: 'up' | 'down', file: string) => setExpanded((prev) => [...prev, `${side}:${file}`]), []);
 
   useEffect(() => {
@@ -444,14 +458,14 @@ export function CardLens({
     if (!result?.cards.length || !current || !commentsReady || !changesReady) return;
     const ends = new Set(edgesOf(result, opened, null).flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     let stale = false;
-    void layoutCards(result, opened, plan, notes, shownComments, byLayer, code, shownChanges).then(({ places, boxes }) => {
+    void layoutCards(result, opened, plan, notes, shownComments, byLayer, code, shownChanges, folded).then(({ places, boxes }) => {
       if (stale) return;
       setBoxes(labelled(boxes, plan));
       const placed: CardNode[] = result.cards.map((card) => {
         const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
         return {
           id: card.file, type: 'file', position: { x: place.x, y: place.y }, width: widthOf(card, opened.has(card.file), code, shownChanges), height: place.height,
-          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, onEditNote: editNote, code, onToggleCode: toggleCode, changes: shownChanges, onToggleDiff: toggleDiff, onToggleRemoved: toggleRemoved }
+          data: { card, open: opened.has(card.file), ends, lit: null, onHover: setHovered, onPick: onSelectNode, onCenter: center, onOpenEditor, onToggleRows: toggleRows, onFurther: goFurther, notes, comments: shownComments, folded, onToggleFold: toggleFold, onEditNote: editNote, code, onToggleCode: toggleCode, changes: shownChanges, onToggleDiff: toggleDiff, onToggleRemoved: toggleRemoved }
         };
       });
       setNodes(placed);
@@ -474,7 +488,7 @@ export function CardLens({
     return () => {
       stale = true;
     };
-  }, [result, current, commentsReady, changesReady, shownComments, shownChanges, opened, drawing, listed, plan, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
+  }, [result, current, commentsReady, changesReady, shownComments, shownChanges, folded, toggleFold, opened, drawing, listed, plan, notes, onSelectNode, center, onOpenEditor, toggleRows, goFurther, frame, editNote, byLayer, code, toggleCode, toggleDiff, toggleRemoved]);
 
   const lit = useMemo(() => (result && hovered ? wayThrough(result, hovered) : null), [result, hovered]);
   const placedNodes = useMemo(() => nodes.map((n) => (moves[n.id] ? { ...n, position: movedTo(n.position, moves, n.id) } : n)), [nodes, moves]);
@@ -538,9 +552,9 @@ export function CardLens({
 
   const handleExport = useCallback(async () => {
     if (!result) return;
-    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(placedNodes, edgesOf(result, opened, null).map((e) => ({ ...e, data: { points: routes.get(e.id) } })), shownBoxes, notes, shownComments, code, shownChanges), encoding: 'utf8' });
+    const res = await bridge.saveExport({ filename: `graphify-${mode}.svg`, mimeType: 'image/svg+xml', content: serializeCardsToSvg(placedNodes, edgesOf(result, opened, null).map((e) => ({ ...e, data: { points: routes.get(e.id) } })), shownBoxes, notes, shownComments, code, shownChanges, folded), encoding: 'utf8' });
     if (res.saved) onToast(`graphify-${mode}.svg로 저장했습니다`);
-  }, [bridge, mode, placedNodes, shownBoxes, notes, shownComments, result, opened, onToast, code, shownChanges, routes]);
+  }, [bridge, mode, placedNodes, shownBoxes, notes, shownComments, result, opened, onToast, code, shownChanges, routes, folded]);
   useEffect(() => {
     onRegisterExport(nodes.length ? handleExport : null);
     return () => onRegisterExport(null);

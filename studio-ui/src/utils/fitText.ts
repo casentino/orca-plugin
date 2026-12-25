@@ -19,3 +19,43 @@ export function fitText(text: string, room: number, size: number): string {
   }
   return text;
 }
+/** The text broken into the lines it takes in `room` pixels at a font size: at its own line breaks, at spaces, and between
+ * wide letters (a browser breaks Hangul and CJK anywhere); a word wider than the room is broken where it runs out.
+ * `measure` gives a text's width: the real font's where there is one to measure, else the estimate above. */
+export function wrapText(text: string, room: number, size: number, measure: (text: string, size: number) => number = fitWidth): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    let used = 0;
+    for (const token of paragraph.match(/\s+|[^\s]/gu)?.reduce<string[]>((all, c) => {
+      const last = all.at(-1);
+      // Letters that are not wide stay together as one word; wide ones and spaces stand alone.
+      if (last !== undefined && !WIDE.test(c) && !/\s/.test(c) && !/\s/.test(last) && !WIDE.test(last.at(-1)!)) all[all.length - 1] = last + c;
+      else all.push(c);
+      return all;
+    }, []) ?? []) {
+      const width = measure(token, size);
+      if (used + width <= room) {
+        line += token;
+        used += width;
+        continue;
+      }
+      if (/^\s+$/.test(token)) continue;
+      if (line.trim()) lines.push(line.trimEnd());
+      line = '';
+      used = 0;
+      for (const c of token) {
+        const w = measure(c, size);
+        if (used + w > room && line) {
+          lines.push(line);
+          line = '';
+          used = 0;
+        }
+        line += c;
+        used += w;
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines;
+}

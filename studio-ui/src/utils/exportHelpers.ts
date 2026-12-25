@@ -4,12 +4,12 @@ import { roundedPath, type Point } from './route.js';
 import type { MainChanges } from './../protocol';
 import { COLUMN_HEIGHT, FEW_COLUMNS, HEAD_HEIGHT, MORE, ROW_HEIGHT, columnsShown, columnsTop, fileNodeOf, layerColor, middlesOf, ownerOf, removedOf, removedTop, rowText, rowsOf, widthOf, type CardNode } from './cardLayout.js';
 import { fitText, fitWidth } from './fitText.js';
-import { NOTE_HEIGHT, type CommentMap, type NoteMap } from './notes.js';
+import { NOTE_FONT, NOTE_LINE, commentKey, noteKey, noteLines, noteRoom, stripHeight, type CommentMap, type Folded, type NoteMap } from './notes.js';
 import { CODE_HEAD, CODE_LINE, CODE_SHOWN, codeHeight, removedKey, type CodeMap } from './codeView.js';
 
 const escapeXml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}, code: CodeMap = {}, changes: MainChanges | null = null): string {
+export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: RepoBox[] = [], notes: NoteMap = {}, comments: CommentMap = {}, code: CodeMap = {}, changes: MainChanges | null = null, folded: Folded = new Set()): string {
   const pad = 40;
   const wide = (n: CardNode): number => widthOf(n.data.card, n.data.open, code, changes);
   const left = Math.min(...nodes.map((n) => n.position.x), ...boxes.map((b) => b.x)) - pad;
@@ -20,7 +20,7 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const rowY = (n: CardNode, handle: string): number => {
     const id = handle.slice(handle.indexOf(':') + 1);
-    return n.position.y + (middlesOf(n.data.card, n.data.open, notes, comments, code).get(id) ?? HEAD_HEIGHT + ROW_HEIGHT / 2);
+    return n.position.y + (middlesOf(n.data.card, n.data.open, notes, comments, code, changes, folded).get(id) ?? HEAD_HEIGHT + ROW_HEIGHT / 2);
   };
   const lines = edges.map((e) => {
     const from = byId.get(e.source);
@@ -42,10 +42,15 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     const parts = card.file.split('/');
     const name = parts.pop() ?? card.file;
     const color = layerColor(card.layer);
-    const middles = middlesOf(card, open, notes, comments, code);
+    const middles = middlesOf(card, open, notes, comments, code, changes, folded);
     const width = wide(n);
-    const strip = (top: number, text: string, comment = false) =>
-      `<rect x="6" y="${top + 2}" width="${width - 12}" height="${NOTE_HEIGHT - 4}" rx="4" fill="${comment ? '#f1f5f9' : '#fef3c7'}" /><text x="14" y="${top + 22}" font-family="sans-serif" font-size="11" fill="${comment ? '#475569' : '#78350f'}">${escapeXml(fitText(text.replace(/\s+/g, ' '), width - 28, 11))}</text>`;
+    // All its lines, or the first two when it was folded, the second ending where the text was cut.
+    const strip = (top: number, text: string, shut: boolean, comment = false) => {
+      const all = noteLines(text, width);
+      const shown = shut && all.length > 2 ? [all[0], fitText(`${all[1]}…`, noteRoom(width), NOTE_FONT).replace(/…?…$/, '…')] : all;
+      const lines = shown.map((line, i) => `<tspan x="14" y="${top + 4 + NOTE_FONT + i * NOTE_LINE}">${escapeXml(line)}</tspan>`).join('');
+      return `<rect x="6" y="${top + 2}" width="${width - 12}" height="${stripHeight(text, width, shut) - 4}" rx="4" fill="${comment ? '#f1f5f9' : '#fef3c7'}" /><text font-family="sans-serif" font-size="${NOTE_FONT}" fill="${comment ? '#475569' : '#78350f'}" xml:space="preserve">${lines}</text>`;
+    };
     // Under a head or row: its comment, then its note.
     // Opened code: the lines seen on screen, cut at the card's edge.
     const codeOf = (top: number, id: string) => {
@@ -64,8 +69,10 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
       const text = lines.map((line, i) => `<text x="12" y="${at(i)}" font-family="monospace" font-size="10.5" fill="#0f172a" xml:space="preserve">${fit(`${first === null ? '' : `${String(first + i).padStart(4)}  `}${line}`)}</text>`);
       return `<rect x="0" y="${top}" width="${width}" height="${codeHeight(view)}" fill="#f1f5f9" /><text x="12" y="${top + 16}" font-family="sans-serif" font-size="10" fill="#64748b">${first === null ? '' : `${first}–${first + lines.length - 1}번째 줄`}</text>${text.join('')}`;
     };
-    const under = (top: number, id: string) =>
-      codeOf(top, id) + (comments[id] ? strip(top + codeHeight(code[id]), comments[id], true) : '') + (notes[id] ? strip(top + codeHeight(code[id]) + (comments[id] ? NOTE_HEIGHT : 0), notes[id].text) : '');
+    const under = (top: number, id: string) => {
+      const said = comments[id], shut = folded.has(commentKey(id)), y = top + codeHeight(code[id]);
+      return codeOf(top, id) + (said ? strip(y, said, shut, true) : '') + (notes[id] ? strip(y + (said ? stripHeight(said, width, shut) : 0), notes[id].text, folded.has(noteKey(id))) : '');
+    };
     const own = fileNodeOf(card);
     const rows = rowsOf(card, open).map((row) => {
       const { method, text } = rowText(row, ownerOf(card));
@@ -76,12 +83,12 @@ export function serializeCardsToSvg(nodes: CardNode[], edges: Edge[], boxes: Rep
     });
     if (own) rows.unshift(under(HEAD_HEIGHT, own));
     // A table's columns, under its rows and the line that opens the rest.
-    const below = columnsTop(card, open, notes, comments, code);
+    const below = columnsTop(card, open, notes, comments, code, changes, folded);
     const columns = (card.columns ?? []).slice(0, columnsShown(card, open)).map((column, i) =>
       `<text x="12" y="${below + 3 + (i + 1) * COLUMN_HEIGHT - 5}" font-family="monospace" font-size="10.5" fill="#0f172a">${escapeXml(fitText(`${column.pk ? 'PK ' : column.ref ? 'FK ' : '   '}${column.name}  ${column.ref ? `→ ${column.ref}` : column.type}`, width - 24, 10.5))}</text>`);
     if ((card.columnCount ?? 0) > FEW_COLUMNS && !open) columns.push(`<text x="12" y="${below + 3 + (columns.length + 1) * COLUMN_HEIGHT - 5}" font-family="sans-serif" font-size="10" fill="#64748b">+ 컬럼 ${(card.columnCount ?? 0) - FEW_COLUMNS}개</text>`);
     // Code main had that this file lost, at the bottom of the card.
-    let gone = removedTop(card, open, notes, comments, code, changes);
+    let gone = removedTop(card, open, notes, comments, code, changes, folded);
     const removed = removedOf(card, changes).map((r) => {
       const y = gone;
       gone += ROW_HEIGHT + codeHeight(code[removedKey(card.file, r.name)]);

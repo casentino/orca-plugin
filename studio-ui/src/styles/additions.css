@@ -1133,38 +1133,47 @@ span.gs-flow-fold {
   color: color-mix(in srgb, #6366f1 80%, var(--gs-fg));
 }
 
-/* Notes on code. On a card a strip is exactly NOTE_HEIGHT (utils/notes.ts) tall, so lines still leave from the right row. */
+/* Notes on code. On a card a strip is exactly as tall as stripHeight (utils/notes.ts) makes it, so lines still leave from the right row. */
 .gs-note-strip {
   box-sizing: border-box;
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
   inline-size: 100%;
-  padding: 4px 10px;
-  border: 0;
+  padding: 4px 6px 4px 10px;
+  overflow: hidden;
   background: color-mix(in srgb, #f59e0b 16%, var(--gs-surface));
   color: var(--gs-fg);
-  font: inherit;
   font-size: 11px;
   line-height: 14px;
+}
+.gs-strip-body {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   text-align: start;
   cursor: pointer;
 }
-.gs-note-strip > svg {
+.gs-strip-body > svg {
   flex: none;
   margin-block-start: 1px;
   color: #d97706;
 }
-.gs-note-strip > span {
+.gs-strip-body > span {
+  min-inline-size: 0;
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: pre-wrap;
   word-break: break-word;
-}
-.gs-file-card .gs-note-strip {
-  block-size: 36px;
 }
 .gs-note-strip:hover {
   background: color-mix(in srgb, #f59e0b 26%, var(--gs-surface));
@@ -1173,8 +1182,30 @@ span.gs-flow-fold {
 .gs-flow-note.gs-note-strip {
   border-radius: 6px;
 }
-.gs-note-strip--open > span {
+.gs-note-strip--open .gs-strip-body > span,
+.gs-strip--open .gs-strip-body > span,
+.gs-comment-strip.gs-strip--open > span {
   -webkit-line-clamp: unset;
+}
+/* Folds a long comment or note to two lines and back. */
+.gs-strip-fold {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 16px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-strip-fold:hover {
+  background: color-mix(in srgb, var(--gs-fg) 10%, transparent);
+  color: var(--gs-fg);
 }
 .gs-flow-note {
   margin: 2px 0 4px 22px;
@@ -1288,7 +1319,8 @@ span.gs-flow-fold {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 4px 6px 4px 10px;
+  overflow: hidden;
   background: color-mix(in srgb, var(--gs-muted) 12%, var(--gs-surface));
   color: var(--gs-muted);
   font-size: 11px;
@@ -1299,15 +1331,14 @@ span.gs-flow-fold {
   margin-block-start: 1px;
 }
 .gs-comment-strip > span {
+  flex: 1;
+  min-inline-size: 0;
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: pre-wrap;
   word-break: break-word;
-}
-.gs-file-card .gs-comment-strip {
-  block-size: 36px;
 }
 .gs-flow-comment {
   margin: 1px 0 2px 22px;

@@ -382,6 +382,17 @@ test('a saved call drawing is drawn as SVG with no window: boxes named by role, 
   const plain=await savedViewSvg(ask,'w1','shop (main)',{...view,cards:{...view.cards,boundaries:false,moves:undefined}})
   assert.deepEqual(plain.boxes,[],'one project without boundaries has no boxes, as before')
   await assert.rejects(savedViewSvg(ask,'w1','shop',{...view,lens:'flow'}),/lens dag/)
+  // A long comment: every line in the SVG and the card taller, or two lines when the view kept it folded.
+  const said=Array.from({length:8},(_,i)=>`step ${i} of the order`).join('\n')
+  const askLong=async(method:string,params:any)=>method==='graph.comments'?{get:said}:ask(method,params)
+  const cardHeight=(svg:string)=>Number(/translate\([-\d.]+ [-\d.]+\)"><rect width="[\d.]+" height="([\d.]+)"[^>]*stroke="#0284c7"/.exec(svg)?.[1])
+  const full=await savedViewSvg(askLong,'w1','shop',view)
+  for(let i=0;i<8;i++)assert.equal(full.svg.includes(`step ${i} of the order`),true,`line ${i}`)
+  const shut=await savedViewSvg(askLong,'w1','shop',{...view,cards:{...view.cards,folded:['comment:get']}})
+  assert.equal(shut.svg.includes('step 0 of the order'),true)
+  assert.equal(shut.svg.includes('step 5 of the order'),false,'folded: the rest left out')
+  assert.match(shut.svg,/step 1 of the order…/)
+  assert.ok(cardHeight(full.svg)-cardHeight(shut.svg)>=6*14,`the card grows: ${cardHeight(full.svg)} ${cardHeight(shut.svg)}`)
   // Merged, with no line between the front end and the back end: still FE | BE | DB, each by its repository's name.
   const two={...result,cards:[...result.cards.map((c:any)=>c.tables?c:{...c,file:'shop-1-view/orders/views.py'}),
     {id:'p',file:'web-2/pages/Pay.tsx',layer:'화면',group:null,focus:false,further:null,rows:[row('pay','Pay()')],more:[]}],
@@ -445,9 +456,29 @@ test('a note or comment under a card row pushes the rows below it down by its ow
   const none=()=>0
   assert.deepEqual(rowMiddles(['a','b','more'],0,none,46,26),[59,85,111],'nothing under the rows: as before')
   assert.equal(notesHeight(['a','b'],0,none),0)
-  const strips=(id:string)=>id==='a'?2:0
-  assert.deepEqual(rowMiddles(['a','b','more'],1,strips,46,26),[59+NOTE_HEIGHT,85+3*NOTE_HEIGHT,111+3*NOTE_HEIGHT])
-  assert.equal(notesHeight(['a','b','more'],1,strips),3*NOTE_HEIGHT)
+  const strips=(id:string)=>id==='a'?2*NOTE_HEIGHT:0
+  assert.deepEqual(rowMiddles(['a','b','more'],NOTE_HEIGHT,strips,46,26),[59+NOTE_HEIGHT,85+3*NOTE_HEIGHT,111+3*NOTE_HEIGHT])
+  assert.equal(notesHeight(['a','b','more'],NOTE_HEIGHT,strips),3*NOTE_HEIGHT)
+})
+
+test('a comment or note shows all its text on a card unless folded to two lines, and the card grows to hold it',async()=>{
+  const {wrapText,fitWidth}=await import('../studio-ui/src/utils/fitText.ts')
+  assert.deepEqual(wrapText('short',200,11),['short'])
+  assert.deepEqual(wrapText('one\ntwo',200,11),['one','two'],'its own line breaks stay')
+  const words=wrapText('alpha beta gamma delta epsilon',80,11)
+  assert.ok(words.length>1&&words.every(line=>fitWidth(line,11)<=80),'broken at spaces, each line in the room')
+  assert.equal(words.join(' '),'alpha beta gamma delta epsilon','no word lost or split')
+  const korean=wrapText('주문 상태를 확인하고 결제가 끝났는지 알려 주는 함수입니다.',100,11)
+  assert.ok(korean.length>2&&korean.every(line=>fitWidth(line,11)<=100))
+  assert.ok(wrapText('x'.repeat(100),60,11).every(line=>fitWidth(line,11)<=60),'a word longer than the room is broken')
+  const {NOTE_HEIGHT,NOTE_LINE,stripHeight,foldable}=await import('../studio-ui/src/utils/notes.ts')
+  const long=Array.from({length:6},(_,i)=>`line ${i}`).join('\n')
+  assert.equal(stripHeight('short',296,false),NOTE_HEIGHT,'a short one is as before')
+  assert.equal(foldable('short',296),false,'and has nothing to fold')
+  assert.equal(stripHeight(long,296,false),6*NOTE_LINE+8,'every line shown')
+  assert.equal(stripHeight(long,296,true),NOTE_HEIGHT,'folded: two lines')
+  assert.equal(foldable(long,296),true)
+  assert.ok(stripHeight('가'.repeat(60),296,false)>stripHeight('가'.repeat(60),600,false),'a wider card wraps less')
 })
 
 test('moving to linked code remembers where it came from, so it can go back step by step',async()=>{

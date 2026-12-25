@@ -893,6 +893,8 @@ export interface CardsViewState {
   boundaries?: boolean;
   /** Drawn code that has a note, so the saved text can carry them. */
   noted?: string[];
+  /** Comments and notes folded to two lines (`comment:<id>`, `note:<id>`); the others show all their text. */
+  folded?: string[];
   /** Cards and repository boxes (`repo:<name>`) dragged by hand: how far each is from where the layout put it. */
   moves?: Record<string, { x: number; y: number }>;
 }

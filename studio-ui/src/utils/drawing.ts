@@ -55,7 +55,7 @@ export const labelled = (boxes: RepoBox[], plan: BoxPlan | null): RepoBox[] => b
 /** Each line around the cards in its way, by edge id. */
 export function routesOf(result: CardsResult, placed: CardNode[], opened: Set<string>): Map<string, Point[]> {
   const byId = new Map(placed.map((n) => [n.id, n]));
-  const middles = new Map(placed.map((n) => [n.id, middlesOf(n.data.card, n.data.open, n.data.notes, n.data.comments, n.data.code)]));
+  const middles = new Map(placed.map((n) => [n.id, middlesOf(n.data.card, n.data.open, n.data.notes, n.data.comments, n.data.code, n.data.changes ?? null, n.data.folded)]));
   const wires: Wire[] = [];
   for (const e of edgesOf(result, opened, null)) {
     const from = byId.get(e.source);
@@ -107,16 +107,17 @@ export async function savedViewSvg(ask: Ask, workspaceId: string, workspaceName:
   const notes: NoteMap = workspaceId.startsWith('document:') ? {} : ((await ask('notes.list', { workspaceId }).catch(() => null))?.notes ?? {});
   const opened = new Set(state.opened);
   const plan = boxPlan(result.cards, workspaceId.startsWith('merged:'), state.boundaries === true, singleName(units, workspaceName), units);
-  const { places, boxes } = await layoutCards(result, opened, plan, notes, comments, state.columns === true);
+  const folded = new Set(state.folded ?? []);
+  const { places, boxes } = await layoutCards(result, opened, plan, notes, comments, state.columns === true, {}, null, folded);
   const moves = cleanMoves(state.moves);
   const placed = result.cards.map((card) => {
     const place = places.get(card.file) ?? { x: 0, y: 0, height: 120 };
     const open = opened.has(card.file);
-    return { id: card.file, type: 'file', position: movedTo({ x: place.x, y: place.y }, moves, card.file), width: widthOf(card, open), height: place.height, data: { card, open, notes, comments, code: {} } } as unknown as CardNode;
+    return { id: card.file, type: 'file', position: movedTo({ x: place.x, y: place.y }, moves, card.file), width: widthOf(card, open), height: place.height, data: { card, open, notes, comments, code: {}, changes: null, folded } } as unknown as CardNode;
   });
   const cards = placed.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 }));
   const shownBoxes = labelled(Object.keys(moves).length ? boxes.map((box) => boxAround(box, moves, cards, plan?.keyOf)) : boxes, plan);
   const routes = routesOf(result, placed, opened);
   const edges = edgesOf(result, opened, null).map((e) => ({ ...e, data: { points: routes.get(e.id) } }));
-  return { svg: serializeCardsToSvg(placed, edges, shownBoxes, notes, comments, {}, null), cards: placed.length, boxes: shownBoxes.map((box) => box.label ?? box.repo) };
+  return { svg: serializeCardsToSvg(placed, edges, shownBoxes, notes, comments, {}, null, folded), cards: placed.length, boxes: shownBoxes.map((box) => box.label ?? box.repo) };
 }

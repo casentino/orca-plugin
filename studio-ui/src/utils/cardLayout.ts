@@ -3,7 +3,7 @@ import type { CardRow, CardsResult, FileCard, MainChanges, RemovedCode } from '.
 import type { Edge, MarkerType, Node } from '@xyflow/react';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { flatPlaces, joinRepos, repoParts, repoRoot, type BoxPlan, type Place, type RepoBox } from './repos.js';
-import { notesHeight, rowMiddles, type CommentMap, type NoteMap } from './notes.js';
+import { commentKey, noteKey, notesHeight, rowMiddles, stripHeight, type CommentMap, type Folded, type NoteMap } from './notes.js';
 import { columnsOf } from './columns.js';
 import { CODE_CARD_WIDTH, codeHeight, removedKey, widthWith, type CodeMap } from './codeView.js';
 
@@ -40,6 +40,9 @@ export interface FileCardData extends Record<string, unknown> {
   notes: NoteMap;
   /** The comments in the source, shown when the person wants them. */
   comments: CommentMap;
+  /** Comments and notes folded to two lines; the others show all their text. */
+  folded: Folded;
+  onToggleFold: (key: string) => void;
   /** Opens the note editor for a node, beside the place that was clicked. */
   onEditNote: (id: string, label: string, at: { x: number; y: number }) => void;
   /** Code opened under rows. */
@@ -87,12 +90,14 @@ export const rowsOf = (card: FileCard, open: boolean): CardRow[] => (open ? [...
 export const fileNodeOf = (card: FileCard): string | null => ([...card.rows, ...card.more].some((row) => row.id === card.id) ? null : card.id);
 /** The rows drawn and the folded rest, as connection points. */
 export const pointsOf = (card: FileCard, open: boolean): string[] => [...rowsOf(card, open).map((row) => row.id), ...(card.more.length ? [MORE] : [])];
-/** A comment and a note each take a strip under the head or row they are on. */
-const stripsOf = (notes: NoteMap, comments: CommentMap) => (id: string | null): number => (id ? (notes[id] ? 1 : 0) + (comments[id] ? 1 : 0) : 0);
+/** A comment and a note each take a strip under the head or row they are on, as tall as their text on a card `width` wide unless folded. */
+const stripsOf = (notes: NoteMap, comments: CommentMap, folded: Folded, width: number) => (id: string | null): number =>
+  id ? (comments[id] ? stripHeight(comments[id], width, folded.has(commentKey(id))) : 0) + (notes[id] ? stripHeight(notes[id].text, width, folded.has(noteKey(id))) : 0) : 0;
+const NONE: Folded = new Set();
 /** The middle of each connection point from the top of the card, the strips under rows included. */
-export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap = {}, code: CodeMap = {}): Map<string, number> => {
+export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap = {}, code: CodeMap = {}, changes: MainChanges | null = null, folded: Folded = NONE): Map<string, number> => {
   const ids = pointsOf(card, open);
-  const strips = stripsOf(notes, comments);
+  const strips = stripsOf(notes, comments, folded, widthOf(card, open, code, changes));
   const middles = rowMiddles(ids, strips(fileNodeOf(card)), strips, HEAD_HEIGHT, ROW_HEIGHT, (id) => codeHeight(code[id]));
   return new Map(ids.map((id, i) => [id, middles[i]]));
 };
@@ -100,17 +105,17 @@ export const middlesOf = (card: FileCard, open: boolean, notes: NoteMap, comment
 export const removedOf = (card: FileCard, changes: MainChanges | null): RemovedCode[] => changes?.files[card.file]?.removed ?? [];
 export const removedHeight = (card: FileCard, changes: MainChanges | null, code: CodeMap): number =>
   removedOf(card, changes).reduce((sum, gone) => sum + ROW_HEIGHT + codeHeight(code[removedKey(card.file, gone.name)]), 0);
-export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}, changes: MainChanges | null = null): number => {
-  const strips = stripsOf(notes, comments);
+export const heightOf = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}, changes: MainChanges | null = null, folded: Folded = NONE): number => {
+  const strips = stripsOf(notes, comments, folded, widthOf(card, open, code, changes));
   return HEAD_HEIGHT + (card.rows.length + (open ? card.more.length : 0)) * ROW_HEIGHT + (card.more.length ? ROW_HEIGHT : 0) + (card.further ? FOOT_HEIGHT : 0) + PADDING +
     notesHeight(pointsOf(card, open), strips(fileNodeOf(card)), strips) + rowsOf(card, open).reduce((sum, row) => sum + codeHeight(code[row.id]), 0) + columnsHeight(card, open) + removedHeight(card, changes, code);
 };
 /** Where the removed code starts, from the top of its card. */
-export const removedTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap, changes: MainChanges | null): number =>
-  heightOf(card, open, notes, comments, code, changes) - removedHeight(card, changes, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
+export const removedTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap, changes: MainChanges | null, folded: Folded = NONE): number =>
+  heightOf(card, open, notes, comments, code, changes, folded) - removedHeight(card, changes, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
 /** Where a table's columns start, from the top of its card: under its rows and what hangs under them. */
-export const columnsTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}): number =>
-  heightOf(card, open, notes, comments, code) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
+export const columnsTop = (card: FileCard, open: boolean, notes: NoteMap, comments: CommentMap, code: CodeMap = {}, changes: MainChanges | null = null, folded: Folded = NONE): number =>
+  heightOf(card, open, notes, comments, code, changes, folded) - columnsHeight(card, open) - (card.further ? FOOT_HEIGHT : 0) - PADDING;
 /** A card is wider while code is open in it. */
 export const widthOf = (card: FileCard, open: boolean, code: CodeMap = {}, changes: MainChanges | null = null): number =>
   removedOf(card, changes).some((gone) => code[removedKey(card.file, gone.name)]) ? CODE_CARD_WIDTH : widthWith(rowsOf(card, open), code, CARD_WIDTH);
@@ -185,7 +190,7 @@ export function edgesOf(result: CardsResult, opened: Set<string>, lit: Set<strin
 }
 
 /** With a box plan (a merged graph, or boundaries asked for), the cards of each box are kept together in it. */
-export async function layoutCards(result: CardsResult, opened: Set<string>, plan: BoxPlan | null = null, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}, changes: MainChanges | null = null): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
+export async function layoutCards(result: CardsResult, opened: Set<string>, plan: BoxPlan | null = null, notes: NoteMap = {}, comments: CommentMap = {}, byLayer = false, code: CodeMap = {}, changes: MainChanges | null = null, folded: Folded = NONE): Promise<{ places: Map<string, Place>; boxes: RepoBox[] }> {
   const handle = handles(result, opened);
   // Columns are only kept when there is something to keep apart: tables, or layers asked for.
   const columns = byLayer || result.cards.some((card) => card.tables);
@@ -204,12 +209,12 @@ export async function layoutCards(result: CardsResult, opened: Set<string>, plan
     },
     children: result.cards.map((card) => {
       const open = opened.has(card.file);
-      const middles = middlesOf(card, open, notes, comments, code);
+      const middles = middlesOf(card, open, notes, comments, code, changes, folded);
       const width = widthOf(card, open, code, changes);
       return {
         id: card.file,
         width,
-        height: heightOf(card, open, notes, comments, code, changes),
+        height: heightOf(card, open, notes, comments, code, changes, folded),
         layoutOptions: { 'elk.portConstraints': 'FIXED_POS', ...(column && { 'elk.partitioning.partition': String(column.get(card.file)) }) },
         ports: [...middles].flatMap(([id, y]) => {
           return [

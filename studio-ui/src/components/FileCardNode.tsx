@@ -5,6 +5,7 @@ import { FEW_COLUMNS, MORE, columnsShown, fileNodeOf, layerColor, ownerOf, remov
 import { codeHeight, removedKey, type CodeView } from '../utils/codeView.js';
 import type { NodeChange } from './../protocol';
 import { CommentStrip, NoteStrip } from './NoteEditor.js';
+import { commentKey, foldable, noteKey, stripHeight } from '../utils/notes.js';
 import { roundedPath, type Point } from '../utils/route.js';
 
 const Ends = ({ id, file, ends }: { id: string; file: string; ends: Set<string> }) => (
@@ -77,7 +78,7 @@ function DiffBadge({ change, open, onToggle }: { change: NodeChange; open: boole
 const FILE_STATUS = { added: ['새 파일', 'main에 없던 파일입니다.'], modified: ['바뀜', 'main과 다른 파일입니다.'], renamed: ['옮김', 'main에서 이름이나 자리가 바뀐 파일입니다.'] } as const;
 
 export function FileCardNode({ data }: NodeProps) {
-  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, onEditNote, code, onToggleCode, changes, onToggleDiff, onToggleRemoved } = data as FileCardData;
+  const { card, open, ends, lit, onHover, onPick, onCenter, onOpenEditor, onToggleRows, onFurther, notes, comments, folded, onToggleFold, onEditNote, code, onToggleCode, changes, onToggleDiff, onToggleRemoved } = data as FileCardData;
   const fileChange = changes?.files[card.file] ?? null;
   const removed = removedOf(card, changes);
   const own = fileNodeOf(card);
@@ -89,8 +90,20 @@ export function FileCardNode({ data }: NodeProps) {
   const color = layerColor(card.layer);
   const owner = ownerOf(card);
   const faded = lit && ![...card.rows, ...card.more].some((row) => lit.has(row.id));
+  const width = widthOf(card, open, code, changes);
+  // A row's or the file's comment, then its note: each as tall as the layout made it, with a fold button when it is long.
+  const fold = (key: string, text: string) => {
+    const shut = folded.has(key);
+    return { height: stripHeight(text, width, shut), folded: shut, onToggleFold: foldable(text, width) ? () => onToggleFold(key) : undefined };
+  };
+  const strips = (id: string, label: string) => (
+    <>
+      {comments[id] && <CommentStrip text={comments[id]} {...fold(commentKey(id), comments[id])} />}
+      {notes[id] && <NoteStrip className={id === own ? 'gs-note-strip--file' : undefined} text={notes[id].text} onEdit={edit(id, label)} {...fold(noteKey(id), notes[id].text)} />}
+    </>
+  );
   return (
-    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}${fileChange ? ` gs-file-card--${fileChange.status}` : ''}`} style={{ borderBlockStartColor: color, inlineSize: widthOf(card, open, code, changes) }}>
+    <div className={`gs-file-card${card.focus ? ' gs-file-card--focus' : ''}${faded ? ' gs-file-card--faded' : ''}${fileChange ? ` gs-file-card--${fileChange.status}` : ''}`} style={{ borderBlockStartColor: color, inlineSize: width }}>
       <div className="gs-file-card-head" data-tip={card.tables ? `테이블 ${name}${database ? ` · DB ${database}` : ''}\n${card.columnsFrom === 'db' ? '컬럼은 DB에서 읽었습니다.' : card.columnsFrom === 'code' ? '컬럼은 코드의 모델에서 읽었습니다. 실제 DB와 다를 수 있습니다.' : '컬럼을 알 수 없습니다. 모델이 프로젝트 밖에 있으면 DB 구조를 읽으면(db_schema) 보입니다.'}` : card.file}>
         <div className="gs-file-card-name">
           <strong>{name}</strong>
@@ -123,8 +136,7 @@ export function FileCardNode({ data }: NodeProps) {
           </button>
         )}
       </div>
-      {own && comments[own] && <CommentStrip text={comments[own]} />}
-      {own && notes[own] && <NoteStrip className="gs-note-strip--file" text={notes[own].text} onEdit={edit(own, name)} />}
+      {own && strips(own, name)}
       {rowsOf(card, open).map((row) => {
         const { method, text, full } = rowText(row, owner);
         const note = notes[row.id];
@@ -151,8 +163,7 @@ export function FileCardNode({ data }: NodeProps) {
             )}
           </div>
           {code[row.id] && <CodeBlock view={code[row.id]} onOpen={(line) => onOpenEditor(card.file, line)} onClose={() => onToggleCode(row.id)} />}
-          {comments[row.id] && <CommentStrip text={comments[row.id]} />}
-          {note && <NoteStrip text={note.text} onEdit={edit(row.id, `${method ? `${method} ` : ''}${text}`)} />}
+          {strips(row.id, `${method ? `${method} ` : ''}${text}`)}
           </div>
         );
       })}

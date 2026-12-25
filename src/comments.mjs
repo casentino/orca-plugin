@@ -1,7 +1,7 @@
 // The comment the author wrote on a piece of code: the one right above it, and a Python docstring.
 // Read as text, never run. Markers (//, #, /** */, """) are taken off.
 
-const HASH = /\.(py|pyi|rb|sh|ya?ml|toml|r)$/i, MOST_LINES = 12, MOST_CHARS = 800;
+const HASH = /\.(py|pyi|rb|sh|ya?ml|toml|r)$/i, MOST_LINES = 40, MOST_CHARS = 4000;
 const QUOTES = /^[rRbBuU]{0,2}("""|''')/;
 
 const clean = lines => {
